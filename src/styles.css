@@ -222,6 +222,25 @@ label.check input { width: auto; margin: 0; }
 .modal p { margin: 0 0 14px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
+/* ---------- analysis ---------- */
+.analysis { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 14px; }
+@media (min-width: 1000px) { .analysis { grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); align-items: start; } }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-bottom: 8px; }
+.chip-group { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); width: 54px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 2px 8px; border: 1px solid var(--border-strong); border-radius: 12px; cursor: pointer; background: var(--surface); }
+.chip input { display: none; }
+.chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.chip .icon { padding: 0 2px; min-width: 0; height: auto; }
+.filters-row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin: 10px 0 6px; }
+.filter-add { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.summary-text p { margin: 0 0 6px; line-height: 1.45; }
+.table-wrap { overflow-x: auto; margin-bottom: 10px; }
+table.data { border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 12px; min-width: 100%; }
+table.data th, table.data td { padding: 4px 8px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+table.data th:first-child { text-align: left; position: sticky; left: 0; background: var(--surface); }
+table.data thead th { color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--border-strong); }
+table.data tr.total th, table.data tr.total td { font-weight: 700; border-top: 1px solid var(--border-strong); }
+table.data td.neg { color: var(--bad); }
 .case-values { margin-bottom: 10px; }
 .cv-head, .cv-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 80px 30px; gap: 6px; align-items: center; }
 .cv-head { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
