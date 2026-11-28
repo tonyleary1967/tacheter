@@ -76,12 +76,11 @@ window.T = window.T || {};
     const styles = [];
     const put = (row, col, v) => { const r = row - 2, c = col - 2; while (grid.length <= r) grid.push([]); while (grid[r].length <= c) grid[r].push(''); grid[r][c] = v; };
     put(2, 2, title);
-    put(3, 2, note);
+    put(3, 2, note + (versions.length ? ' Versions in use: ' + versions.join(', ') + '.' : ' No versions in use: leave the version blank.'));
     put(4, 2, 'Scenario'); put(4, 3, opts.scenario || 'Forecast');
     put(5, 2, 'Version'); put(5, 3, '');
     put(6, 2, 'Compare with'); put(6, 3, 'Budget');
     put(7, 2, 'Compare version'); put(7, 3, '');
-    put(4, 5, versions.length ? 'Versions: ' + versions.join(', ') : 'No versions in use - leave the version blank');
     put(HEAD_ROW, 2, opts.headLabel || '£');
     for (const c of cols) put(HEAD_ROW, c.col, c.head);
     let row = FIRST_ROW;
@@ -111,7 +110,6 @@ window.T = window.T || {};
       { address: 'B3', italic: true, color: '#595959' },
       { address: 'B4:B7', bold: true },
       { address: 'C4:C7', fill: '#FFF2CC' },
-      { address: 'E4', italic: true, color: '#595959' },
       { address: `B${HEAD_ROW}:${lastCol.letter}${HEAD_ROW}`, bold: true, fill: '#1F4E79', color: '#FFFFFF', align: 'Right' },
       { address: `C${HEAD_ROW}:${cols.filter(c => c.kind === 'month').pop().letter}${HEAD_ROW}`, numberFormat: 'mmm yy' });
     // Office.js column widths are in points (Excel's own "column width" is in characters: 1 character is about 7 points)
@@ -120,7 +118,7 @@ window.T = window.T || {};
     const validations = [{ address: 'C4', source: '=_Scenarios' }, { address: 'C6', source: '=_Scenarios' }];
     if (versions.length) validations.push({ address: 'C5', source: versions.join(',') }, { address: 'C7', source: versions.join(',') });
     return { sheet: name, grid, styles: styles.filter(s => !s.indent), widths, validations, keep: 'C4:C7', freeze: { rows: HEAD_ROW, columns: 2 },
-      autofit: `B${HEAD_ROW}:${lastCol.letter}${row}` };
+      autofit: `C${HEAD_ROW}:${lastCol.letter}${row}`, after: { B: 230 } };   // figures fitted; labels fixed (row 3's long note would widen B)
   }
 
   T.reportSheets = function (ledger, values, stamp) {

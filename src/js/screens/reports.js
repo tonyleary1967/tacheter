@@ -64,7 +64,11 @@ T.screens = T.screens || {};
           ledger = result.rows;
           btn.textContent = 'Writing reports…';
           await store.ensureNames(T.REPORT_NAMES);
-          for (const spec of T.reportSheets(ledger, inputs.values, stamp)) await store.writeSheet(spec);
+          for (const spec of T.reportSheets(ledger, inputs.values, stamp)) {
+            btn.textContent = `Writing ${spec.sheet}…`;
+            try { await store.writeSheet(spec); }
+            catch (e) { throw new Error(`${spec.sheet} sheet: ${e.message || e}`); }
+          }
           const parts = Object.entries(result.counts).map(([k, c]) => `${c} ${k.toLowerCase()}`).join(', ');
           renderStatus(`${result.rows.length} rows written (${parts}).` + (result.warnings.length ? ' ' + result.warnings.join('. ') + '.' : ''));
           T.toast('Model built');
