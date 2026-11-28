@@ -12,7 +12,10 @@ window.T = window.T || {};
     { id: 'entities', title: 'Customers and suppliers', text: 'Who you trade with, and the contract terms that apply', icon: '👥' },
     { id: 'terms', title: 'Commercial terms', text: 'The library of payment, returns, fee and other terms', icon: '📄' },
     { id: 'products', title: 'Products', text: 'Products, their elements and supplier costs', icon: '📦' },
-    { id: 'orders', title: 'Orders', text: 'Sales and returns: budget, forecast and actual', icon: '🧾' }
+    { id: 'orders', title: 'Orders', text: 'Sales and returns: budget, forecast and actual', icon: '🧾' },
+    { id: 'overheads', title: 'Overheads', text: 'Operating costs by account, and the chart of accounts', icon: '🏢' },
+    { id: 'payroll', title: 'Payroll', text: 'Employees, salaries, pension and benefits', icon: '🧑‍💼' },
+    { id: 'funding', title: 'Funding', text: 'Equity, loans and grants', icon: '💷' }
   ];
 
   let current = null;

@@ -69,7 +69,12 @@ window.T = window.T || {};
     productElement: { prefix: 'PE', width: 3 },
     element: { prefix: 'E', width: 3 },
     source: { prefix: 'ES', width: 3 },
-    order: { prefix: 'O', width: 3 }
+    order: { prefix: 'O', width: 3 },
+    overhead: { prefix: 'OH', width: 4 },
+    account: { prefix: 'A', width: 3 },
+    group: { prefix: 'G', width: 2 },
+    employee: { prefix: 'EM', width: 3 },
+    funding: { prefix: 'F', width: 3 }
   };
 
   /** Parameters the workbook reads by name (Entities[Currency] and Entities[PaymentDays] use TERMVALUE),

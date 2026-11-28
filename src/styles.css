@@ -214,6 +214,13 @@ label.check input { width: auto; margin: 0; }
 }
 .master > * { flex-shrink: 0; }
 .master > .list { flex-shrink: 1; }
+
+/* ---------- record screens (overheads, accounts, payroll, funding) ---------- */
+.view-tabs { margin-bottom: 12px; max-width: 420px; }
+.filters { display: flex; flex-direction: column; gap: 8px; }
+.filters:empty { display: none; }
+.filters .segmented button { flex: 1; }
+.detail textarea { width: 100%; font: inherit; }
 @media (max-width: 420px) {
   .bom-row { grid-template-columns: minmax(0, 1fr) 84px 30px; }
   .bom-row .li-main { grid-column: 1 / -1; }
