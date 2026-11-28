@@ -14,7 +14,10 @@ window.T = window.T || {};
 (function (T) {
   'use strict';
 
-  T.LEDGER_COLUMNS = ['Scenario', 'Version', 'Source', 'SourceID', 'Section', 'Line', 'Account', 'Period', 'Amount', 'VAT', 'CashPeriod', 'Cash', 'Balance'];
+  // The detail columns come last: Ledger tables built before 28/11/2026 have only the first 13, and get the rest added.
+  T.LEDGER_COLUMNS = ['Scenario', 'Version', 'Source', 'SourceID', 'Section', 'Line', 'Account', 'Period', 'Amount', 'VAT', 'CashPeriod', 'Cash', 'Balance',
+    'Case', 'Customer', 'CustomerType', 'Product', 'Quantity', 'Supplier', 'Status'];
+  T.BASE_CASE = 'Base';
   T.SECTIONS_PL = ['Revenue', 'Cost of sales', 'Payroll', 'Overheads', 'Finance', 'Other income'];
 
   // ---------- dates ----------
@@ -35,9 +38,14 @@ window.T = window.T || {};
 
   /**
    * inputs: { tables: { Orders, Overheads, Accounts, AccountGroups, Employees, Funding, Scenarios, Entities, AppliedFx }, values: { parameter: value } }
+   * opts: { caseName, baseValues } - every row is tagged with the case (default Base); baseValues are the Dashboard
+   *       values, when inputs.values are a case's (the order dates in the workbook were calculated with them)
    * returns { rows, warnings, counts }
    */
-  T.buildLedger = function (inputs) {
+  T.buildLedger = function (inputs, opts = {}) {
+    const caseName = opts.caseName || T.BASE_CASE;
+    const baseV = opts.baseValues || inputs.values;   // the workbook's own values, which its calculated order dates use
+    const debtorShift = n(inputs.values._DebtorDelay) - n(baseV._DebtorDelay), creditorShift = n(inputs.values._CreditorDelay) - n(baseV._CreditorDelay);
     const tb = inputs.tables, v = inputs.values;
     const rows = [], warnings = [], counts = {};
     const planStart = n(v._PlanStart), planEnd = n(v.Plan_End);
@@ -54,11 +62,13 @@ window.T = window.T || {};
       const row = {
         Scenario: r.Scenario, Version: r.Version || null, Source: r.Source, SourceID: r.SourceID, Section: r.Section, Line: r.Line, Account: r.Account || null,
         Period: T.monthStart(r.Period), Amount: round2(r.Amount || 0), VAT: round2(r.VAT || 0),
-        CashPeriod: r.CashPeriod === null || r.CashPeriod === undefined ? null : T.monthStart(r.CashPeriod), Cash: round2(r.Cash || 0), Balance: r.Balance
+        CashPeriod: r.CashPeriod === null || r.CashPeriod === undefined ? null : T.monthStart(r.CashPeriod), Cash: round2(r.Cash || 0), Balance: r.Balance,
+        Case: caseName, Customer: r.Customer || null, CustomerType: r.CustomerType || null, Product: r.Product || null,
+        Quantity: r.Quantity ? Math.round(r.Quantity * 1000) / 1000 : null, Supplier: r.Supplier || null, Status: r.Status || null
       };
       if (row.Period === null) row.Period = row.CashPeriod;
       if (row.CashPeriod === null) row.CashPeriod = row.Period;
-      if (row.Amount === 0 && row.VAT === 0 && row.Cash === 0) return;
+      if (row.Amount === 0 && row.VAT === 0 && row.Cash === 0 && !row.Quantity) return;
       rows.push(row);
       counts[r.Source] = (counts[r.Source] || 0) + 1;
     }
@@ -81,13 +91,15 @@ window.T = window.T || {};
       const times = step ? Math.max(1, Math.round(n(o.Repeats)) || 1) : 1;
       for (let k = 0; k < times; k++) {
         const sh = T.addMonths(o['Shipment Date'], k * step);
-        const settle = T.addMonths(o['Customer Settlement Date'], k * step) ?? sh;
-        const paySupp = T.addMonths(o['Purchase Settlement Date'], k * step) ?? sh;
+        // a case that changes the debtor/creditor delay moves the workbook's settlement dates by the difference
+        const settle = (o['Customer Settlement Date'] ? T.addMonths(o['Customer Settlement Date'], k * step) + debtorShift : null) ?? sh;
+        const paySupp = (o['Purchase Settlement Date'] ? T.addMonths(o['Purchase Settlement Date'], k * step) + creditorShift : null) ?? sh;
         const retBy = o['Latest Returns Date'] ? T.addMonths(o['Latest Returns Date'], k * step) : sh;
-        const base = { Scenario: sc, Version: o.Version, Source: 'Order', SourceID: times > 1 ? `${o.ID}/${k + 1}` : o.ID };
+        const base = { Scenario: sc, Version: o.Version, Source: 'Order', SourceID: times > 1 ? `${o.ID}/${k + 1}` : o.ID,
+          Customer: o.Customer, CustomerType: o['Cust Type'], Product: o['Product Ordered'], Status: o.Status };
         // Sales, invoiced on shipment
         const gross = V * (1 + vatRate);
-        add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: sh, Amount: V, VAT: V * vatRate, Balance: 'Debtors', Cash: 0 }));
+        add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: sh, Amount: V, VAT: V * vatRate, Balance: 'Debtors', Cash: 0, Quantity: n(o.Quantity) * (o.Type === 'Return' ? -1 : 1) }));
         if (factoring) {
           add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: sh, CashPeriod: sh, Cash: gross * fd, Balance: 'Debtors' }));
           add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: settle, CashPeriod: settle, Cash: gross * fs, Balance: 'Debtors' }));
@@ -123,6 +135,8 @@ window.T = window.T || {};
     const accById = new Map(tb.Accounts.rows.map(a => [a.AccountID, a]));
     const grpById = new Map((tb.AccountGroups ? tb.AccountGroups.rows : []).map(g => [g.GroupID, g]));
     const suppDays = new Map(tb.Entities.rows.map(e => [e.EntityID, e.PaymentDays]));
+    const entName = new Map(tb.Entities.rows.map(e => [e.EntityID, e.Name]));
+    const isMarketing = (grp, name) => grp.GroupID === 'G09' || name === 'ADVERTISING_PROMOTION';   // by ID, so renaming the group keeps it
     for (const o of tb.Overheads.rows) {
       if (!o.OverheadID || !o.Scenario || !n(o.StartDate)) continue;
       const acc = accById.get(o.AccountID);
@@ -131,7 +145,7 @@ window.T = window.T || {};
       const section = grp.Section || acc.Section || 'Overheads';
       const group = grp.Name || acc.Group || '';
       let amount = toGBP(n(o.Amount), o.Currency);
-      if (adjusted(o.Scenario)) amount *= (1 + OOC) * (group === 'ADVERTISING_PROMOTION' ? 1 + MKT : 1);
+      if (adjusted(o.Scenario)) amount *= (1 + OOC) * (isMarketing(grp, group) ? 1 + MKT : 1);
       const vat = amount * n(o.VatRate);
       const days = o.PayDays !== null && o.PayDays !== '' && o.PayDays !== undefined ? n(o.PayDays)
         : (o.SupplierID && n(suppDays.get(o.SupplierID)) ? n(suppDays.get(o.SupplierID)) : n(v._CreditorDelay));
@@ -140,7 +154,8 @@ window.T = window.T || {};
       dates.forEach((d, i) => add({
         Scenario: o.Scenario, Version: o.Version, Source: 'Overhead', SourceID: dates.length > 1 ? `${o.OverheadID}/${i + 1}` : o.OverheadID,
         Section: section === 'Other income' ? 'Other income' : section, Line: group, Account: acc.Name,
-        Period: d, Amount: -amount, VAT: -vat, CashPeriod: d + days, Cash: -(amount + vat), Balance: 'Creditors'
+        Period: d, Amount: -amount, VAT: -vat, CashPeriod: d + days, Cash: -(amount + vat), Balance: 'Creditors',
+        Supplier: o.SupplierID ? entName.get(o.SupplierID) : null
       }));
     }
 
@@ -150,7 +165,11 @@ window.T = window.T || {};
       const scs = !e.Scenario || e.Scenario === 'All' ? scenarios : [e.Scenario];
       const from = Math.max(n(e.StartDate), planStart), to = Math.min(n(e.EndDate) || planEnd, planEnd);
       if (from > to) continue;
-      const parts = [['Salaries', n(e.MonthlySalary)], ['Employer NI', n(e.EmployerNI)], ['Employer pension', n(e.Pension)], ['Bonus and benefits', n(e.Benefits)]];
+      // worked out here (not read from the Employees columns) so a case can change the pay review or NI;
+      // the same formulas as the Employees sheet: salary after Pay_Adjust, employer NI above the weekly threshold
+      const adjSal = n(e.Salary) * (1 + n(v.Pay_Adjust));
+      const parts = [['Salaries', adjSal / 12], ['Employer NI', Math.max(0, adjSal / 52 - n(v._NIEmployer)) * n(v._NIEmployerRate) * 52 / 12],
+        ['Employer pension', adjSal * n(e.PensionPct) / 12], ['Bonus and benefits', (n(e.Bonus) + n(e.Healthcare) + n(e.OtherBenefit)) / 12]];
       for (const sc of scs) for (const m of T.monthsBetween(from, to)) for (const [line, amt] of parts) {
         if (amt) add({ Scenario: sc, Source: 'Payroll', SourceID: e.EmployeeID, Section: 'Payroll', Line: line, Account: e.Name, Period: m, Amount: -amt, CashPeriod: m, Cash: -amt, Balance: 'Bank' });
       }
@@ -202,8 +221,9 @@ window.T = window.T || {};
   };
 
   /** Month-end balances for one scenario/version from ledger rows (also used to check the ledger balances) */
-  T.ledgerBalances = function (rows, scenario, version, monthEnds, openingBank) {
-    const pick = rows.filter(r => r.Scenario === scenario && (!r.Version || r.Version === (version || null) || (version && r.Version === version)));
+  T.ledgerBalances = function (rows, scenario, version, monthEnds, openingBank, caseName) {
+    const cs = caseName || T.BASE_CASE;
+    const pick = rows.filter(r => (r.Case || T.BASE_CASE) === cs && r.Scenario === scenario && (!r.Version || r.Version === (version || null) || (version && r.Version === version)));
     return monthEnds.map(m => {
       const b = { month: m, Bank: openingBank, Debtors: 0, Creditors: 0, VAT: 0, Loans: 0, Equity: 0, Retained: 0 };
       for (const r of pick) {

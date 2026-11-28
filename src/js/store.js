@@ -134,7 +134,7 @@ window.T = window.T || {};
     }
 
     /** Creates the sheet and an empty table (header at B5) if the table doesn't exist yet */
-    async ensureTable(sheetName, tableName, columns, title, note) {
+    async ensureTable(sheetName, tableName, columns, title, note, startCol = 'B') {
       return Excel.run(async ctx => {
         const existing = ctx.workbook.tables.getItemOrNullObject(tableName);
         await ctx.sync();
@@ -142,16 +142,29 @@ window.T = window.T || {};
         let ws = ctx.workbook.worksheets.getItemOrNullObject(sheetName);
         await ctx.sync();
         if (ws.isNullObject) ws = ctx.workbook.worksheets.add(sheetName);
-        ws.getRange('B2').values = [[title]];
-        ws.getRange('B2').format.font.size = 16; ws.getRange('B2').format.font.bold = true;
+        if (title) { ws.getRange('B2').values = [[title]]; ws.getRange('B2').format.font.size = 16; ws.getRange('B2').format.font.bold = true; }
         if (note) { ws.getRange('B3').values = [[note]]; ws.getRange('B3').format.font.italic = true; }
-        const last = String.fromCharCode(65 + columns.length);   // B + n - 1
-        const header = ws.getRange(`B5:${last}5`);
+        const last = T.colLetter(T.colNumber(startCol) + columns.length - 1);
+        const header = ws.getRange(`${startCol}5:${last}5`);
         header.values = [columns];
-        const t = ws.tables.add(`'${sheetName}'!B5:${last}5`, true);
+        const t = ws.tables.add(`'${sheetName}'!${startCol}5:${last}5`, true);
         t.name = tableName;
         await ctx.sync();
         return true;
+      });
+    }
+
+    /** Adds any of `columns` the table doesn't have yet, at its right-hand end */
+    async ensureColumns(tableName, columns) {
+      return Excel.run(async ctx => {
+        const t = ctx.workbook.tables.getItem(tableName);
+        const header = t.getHeaderRowRange().load('values');
+        await ctx.sync();
+        const have = header.values[0];
+        const missing = columns.filter(c => !have.includes(c));
+        for (const c of missing) t.columns.add(null, null, c);
+        await ctx.sync();
+        return missing;
       });
     }
 
@@ -195,6 +208,18 @@ window.T = window.T || {};
       });
     }
 
+    /** Defines workbook names, replacing any existing definition: { name: '=formula' } */
+    async setNames(map) {
+      return Excel.run(async ctx => {
+        const items = Object.keys(map).map(n => [n, ctx.workbook.names.getItemOrNullObject(n)]);
+        await ctx.sync();
+        for (const [, item] of items) if (!item.isNullObject) item.delete();
+        await ctx.sync();
+        for (const [n] of items) ctx.workbook.names.add(n, map[n]);
+        await ctx.sync();
+      });
+    }
+
     /** Writes a report sheet: clears it (keeping the cells in spec.keep), writes spec.grid from B2, applies styles.
      *  spec: { sheet, grid: [[value|formula]], keep: 'C4:C7', styles: [{ address, bold, italic, color, fill, numberFormat, align }],
      *          widths: { B: 34, ... }, validations: [{ address, source }], freeze: { rows, columns } } */
@@ -209,7 +234,12 @@ window.T = window.T || {};
         const rows = spec.grid.length, cols = Math.max(...spec.grid.map(r => r.length));
         const grid = spec.grid.map(r => { const a = r.slice(); while (a.length < cols) a.push(''); return a.map(v => (v === null || v === undefined ? '' : v)); });
         ws.getRange('B2').getResizedRange(rows - 1, cols - 1).formulas = grid;
-        if (kept) ws.getRange(spec.keep).values = kept.map(r => r.map(v => (v === null ? '' : v)));
+        if (kept) {
+          // keep what the user chose; an empty kept cell takes the new default from the grid (e.g. a picker added later)
+          const m = spec.keep.match(/^([A-Z]+)(\d+)/);
+          const c0 = T.colNumber(m[1]) - 2, r0 = +m[2] - 2;
+          ws.getRange(spec.keep).values = kept.map((r, i) => r.map((v, j) => (v === null || v === '' ? ((grid[r0 + i] || [])[c0 + j] ?? '') : v)));
+        }
         for (const s of spec.styles || []) {
           const r = ws.getRange(s.address);
           if (s.numberFormat) { const dims = T.rangeDims(s.address); r.numberFormat = Array.from({ length: dims.rows }, () => Array(dims.cols).fill(s.numberFormat)); }
@@ -325,6 +355,8 @@ window.T = window.T || {};
       t.rows = records.map(rec => Object.fromEntries(t.columns.map(c => [c, rec[c] ?? null])));
     }
     async ensureNames(map) { this.names = Object.assign({}, map, this.names || {}); }
+    async setNames(map) { this.names = Object.assign({}, this.names || {}, map); }
+    async ensureColumns(name, columns) { const t = this.tables[name]; const missing = columns.filter(c => !t.columns.includes(c)); t.columns.push(...missing); return missing; }
     async writeSheet(spec) { this.sheets = this.sheets || {}; this.sheets[spec.sheet] = spec; }
     async activateSheet() {}
   }

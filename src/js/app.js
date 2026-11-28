@@ -16,6 +16,7 @@ window.T = window.T || {};
     { id: 'overheads', title: 'Overheads', text: 'Operating costs by account, and the chart of accounts', icon: '🏢' },
     { id: 'payroll', title: 'Payroll', text: 'Employees, salaries, pension and benefits', icon: '🧑‍💼' },
     { id: 'funding', title: 'Funding', text: 'Equity, loans and grants', icon: '💷' },
+    { id: 'cases', title: 'Parameter cases', text: 'Named sets of parameter changes to model and compare', icon: '🧪' },
     { id: 'reports', title: 'Reports', text: 'Build the model and see profit, cash and funding needed', icon: '📊' }
   ];
 

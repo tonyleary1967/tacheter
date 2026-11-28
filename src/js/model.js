@@ -55,6 +55,28 @@ window.T = window.T || {};
     }
   ];
 
+  /** Parameters a case can override - the ones the model (ledger.js) reads. ref = defined name. */
+  T.CASE_PARAMS = [
+    { ref: 'SP_Adjust', label: 'Sell price adjust', kind: 'pct', group: 'Trading' },
+    { ref: 'CP_Adjust', label: 'Cost price adjust', kind: 'pct', group: 'Trading' },
+    { ref: 'OOC_Adjust', label: 'Overheads adjust', kind: 'pct', group: 'Overheads' },
+    { ref: 'Mktg_Adjust', label: 'Marketing adjust', kind: 'pct', group: 'Overheads' },
+    { ref: 'MarketingSpendPct', label: 'Marketing spend (% of revenue)', kind: 'pct', group: 'Overheads' },
+    { ref: 'Pay_Adjust', label: 'Pay review', kind: 'pct', group: 'Payroll' },
+    { ref: '_NIEmployer', label: 'Employer NI threshold (weekly)', kind: 'money', group: 'Payroll' },
+    { ref: '_NIEmployerRate', label: 'Employer NI rate', kind: 'pct', group: 'Payroll' },
+    { ref: '_DebtorDelay', label: 'Debtor delay', kind: 'days', group: 'Cash flow' },
+    { ref: '_CreditorDelay', label: 'Creditor delay', kind: 'days', group: 'Cash flow' },
+    { ref: 'Factor_OnDelivery', label: 'Factored on delivery', kind: 'pct', group: 'Cash flow' },
+    { ref: 'Factor_OnSettlement', label: 'Factored on settlement', kind: 'pct', group: 'Cash flow' },
+    { ref: 'OPENING_BANK', label: 'Opening bank', kind: 'money', group: 'Cash flow' },
+    { ref: 'VatRate', label: 'VAT rate (sales and product cost)', kind: 'pct', group: 'General' }
+  ];
+  T.CASE_TABLES = {
+    Cases: ['CaseID', 'Name', 'Description', 'Active'],
+    CaseValues: ['CaseValueID', 'CaseID', 'Parameter', 'Value']
+  };
+
   /** Rate partners of the NI thresholds, read and written with them */
   T.PARAMETER_PAIRS = { _NILowerRate: 'pct', _NIUpperRate: 'pct', _NIEmployerRate: 'pct' };
 
@@ -74,7 +96,9 @@ window.T = window.T || {};
     account: { prefix: 'A', width: 3 },
     group: { prefix: 'G', width: 2 },
     employee: { prefix: 'EM', width: 3 },
-    funding: { prefix: 'F', width: 3 }
+    funding: { prefix: 'F', width: 3 },
+    caseSet: { prefix: 'CS', width: 2 },
+    caseValue: { prefix: 'CV', width: 3 }
   };
 
   /** Parameters the workbook reads by name (Entities[Currency] and Entities[PaymentDays] use TERMVALUE),

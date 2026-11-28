@@ -6,17 +6,18 @@ T.screens = T.screens || {};
 (function (T) {
   'use strict';
   const { h } = T;
-  const INPUT_TABLES = ['Orders', 'Overheads', 'Accounts', 'AccountGroups', 'Employees', 'Funding', 'Scenarios', 'Entities', 'AppliedFx'];
+  const INPUT_TABLES = ['Orders', 'Overheads', 'Accounts', 'AccountGroups', 'Employees', 'Funding', 'Scenarios', 'Entities', 'AppliedFx', 'Cases', 'CaseValues'];
   const PARAMS = ['_PlanStart', 'Plan_End', 'OPENING_BANK', 'VatRate', 'SP_Adjust', 'CP_Adjust', 'OOC_Adjust', 'Mktg_Adjust',
-    '_DebtorDelay', '_CreditorDelay', 'Factor_OnDelivery', 'Factor_OnSettlement', 'MarketingSpendPct'];
+    '_DebtorDelay', '_CreditorDelay', 'Factor_OnDelivery', 'Factor_OnSettlement', 'MarketingSpendPct', 'Pay_Adjust', '_NIEmployer', '_NIEmployerRate'];
   const BUILT = "'Ledger'!F2", PRINT = "'Ledger'!F3";
   const FORMATS = { Period: 'mmm yyyy', CashPeriod: 'mmm yyyy', Amount: '#,##0.00;[Red]-#,##0.00', VAT: '#,##0.00;[Red]-#,##0.00', Cash: '#,##0.00;[Red]-#,##0.00' };
 
   T.screens.reports = {
     async mount(root, store) {
-      let inputs, ledger = null, built = null, scenario = 'Budget', version = '';
+      let inputs, ledger = null, built = null, scenario = 'Budget', version = '', caseName = T.BASE_CASE;
 
       async function readInputs() {
+        await T.ensureCaseTables(store);
         const tables = await store.loadTables(INPUT_TABLES);
         const values = await store.readValues(PARAMS);
         return { tables, values };
@@ -53,9 +54,18 @@ T.screens = T.screens || {};
         const btn = status.querySelector('#build'); btn.disabled = true; btn.textContent = 'Building…';
         try {
           inputs = await readInputs();
+          // Base (the Dashboard values) and every active case
           const result = T.buildLedger(inputs);
+          const sets = T.caseValueSets(inputs.tables.Cases, inputs.tables.CaseValues, inputs.values);
+          for (const cs of sets) {
+            btn.textContent = `Modelling ${cs.name}…`;
+            const r = T.buildLedger({ tables: inputs.tables, values: cs.values }, { caseName: cs.name, baseValues: inputs.values });
+            result.rows.push(...r.rows);
+          }
+          result.cases = [T.BASE_CASE, ...sets.map(s => s.name)];
           await store.ensureTable('Ledger', 'Ledger', T.LEDGER_COLUMNS, 'Ledger - every amount in the model by month',
             'Built by Tacheter (Reports > Build model). Do not type here: it is replaced on each build. Amount = P&L (income +, cost -); Cash = money in (+) or out (-).');
+          await store.ensureColumns('Ledger', T.LEDGER_COLUMNS);   // tables built before the detail columns existed
           await store.replaceRows('Ledger', result.rows, FORMATS);
           const when = new Date();
           const stamp = `${T.formatDate(T.dateToSerial(new Date(Date.UTC(when.getFullYear(), when.getMonth(), when.getDate()))))} ${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`;
@@ -63,14 +73,14 @@ T.screens = T.screens || {};
           built = { when: stamp, print: T.ledgerFingerprint(inputs) };
           ledger = result.rows;
           btn.textContent = 'Writing reports…';
-          await store.ensureNames(T.REPORT_NAMES);
+          await store.setNames(T.REPORT_NAMES);   // replaced each build, so formula changes reach older workbooks
           for (const spec of T.reportSheets(ledger, inputs.values, stamp)) {
             btn.textContent = `Writing ${spec.sheet}…`;
             try { await store.writeSheet(spec); }
             catch (e) { throw new Error(`${spec.sheet} sheet: ${e.message || e}`); }
           }
           const parts = Object.entries(result.counts).map(([k, c]) => `${c} ${k.toLowerCase()}`).join(', ');
-          renderStatus(`${result.rows.length} rows written (${parts}).` + (result.warnings.length ? ' ' + result.warnings.join('. ') + '.' : ''));
+          renderStatus(`${result.rows.length} rows written for ${result.cases.length === 1 ? 'Base only' : result.cases.join(', ')} (${parts}).` + (result.warnings.length ? ' ' + result.warnings.join('. ') + '.' : ''));
           T.toast('Model built');
           renderPickers(); renderSummary();
         } catch (e) {
@@ -86,7 +96,11 @@ T.screens = T.screens || {};
         if (!scs.includes(scenario)) scenario = scs[0];
         const vers = [...new Set(ledger.filter(r => r.Scenario === scenario && r.Version).map(r => r.Version))].sort();
         if (version && !vers.includes(version)) version = '';
+        const cases = [...new Set(ledger.map(r => r.Case || T.BASE_CASE))];
+        if (!cases.includes(caseName)) caseName = T.BASE_CASE;
         pickers.append(...[
+          cases.length > 1 ? h('select', { 'aria-label': 'Case', onchange: ev => { caseName = ev.target.value; renderSummary(); } },
+            cases.map(c => h('option', { value: c, selected: c === caseName }, c === T.BASE_CASE ? 'Base case' : c))) : null,
           h('div.segmented', scs.map(s => h('button', { class: s === scenario ? 'on' : null, onclick: () => { scenario = s; renderPickers(); renderSummary(); } }, s))),
           vers.length ? h('select', { 'aria-label': 'Version', onchange: ev => { version = ev.target.value; renderSummary(); } },
             h('option', { value: '' }, 'No version'), vers.map(v => h('option', { value: v, selected: v === version }, v))) : null].filter(Boolean));
@@ -98,13 +112,14 @@ T.screens = T.screens || {};
         const v = inputs.values;
         const months = T.monthsBetween(v._PlanStart, v.Plan_End);
         const inPlan = r => r.Period >= months[0] && r.Period <= months[months.length - 1];
-        const pick = ledger.filter(r => r.Scenario === scenario && (!r.Version || r.Version === version));
+        const pick = ledger.filter(r => (r.Case || T.BASE_CASE) === caseName && r.Scenario === scenario && (!r.Version || r.Version === version));
         const sum = (rows, f) => rows.reduce((s, r) => s + (Number(r[f]) || 0), 0);
         const pl = sec => sum(pick.filter(r => inPlan(r) && r.Section === sec), 'Amount');
         const revenue = pl('Revenue'), cos = pl('Cost of sales'), gp = revenue + cos;
         const net = gp + pl('Payroll') + pl('Overheads') + pl('Finance') + pl('Other income');
         const monthEnds = months.map(m => T.addMonths(m, 1) - 1);
-        const bal = T.ledgerBalances(ledger, scenario, version, months, Number(v.OPENING_BANK) || 0);
+        const cv = T.caseValueSets(inputs.tables.Cases, inputs.tables.CaseValues, v).find(c => c.name === caseName);
+        const bal = T.ledgerBalances(ledger, scenario, version, months, Number((cv ? cv.values : v).OPENING_BANK) || 0, caseName);
         const low = bal.reduce((a, b) => (b.Bank < a.Bank ? b : a), bal[0]);
         const last = bal[bal.length - 1];
         const unbalanced = bal.filter(b => Math.abs(b.check) > 0.05);
@@ -112,7 +127,7 @@ T.screens = T.screens || {};
         const pct = (a, b) => (b ? T.formatPct(a / b) : '—');
         summary.append(
           h('section.card',
-            h('h3', `${scenario}${version ? ' · ' + version : ''}: ${T.formatDate(months[0]).slice(3)} to ${T.formatDate(monthEnds[monthEnds.length - 1]).slice(3)}`),
+            h('h3', `${caseName !== T.BASE_CASE ? caseName + ' · ' : ''}${scenario}${version ? ' · ' + version : ''}:${T.formatDate(months[0]).slice(3)} to ${T.formatDate(monthEnds[monthEnds.length - 1]).slice(3)}`),
             h('div.stats',
               stat('Revenue', T.formatMoney(revenue, 0)),
               stat('Gross profit', T.formatMoney(gp, 0), `${pct(gp, revenue)} margin`, gp < 0),
