@@ -50,6 +50,7 @@ window.T = window.T || {};
   function renderHome(main) {
     main.append(
       h('p.lead', 'Choose what to enter or change. Everything you save goes straight into the Tacheter workbook.'),
+      document.body.dataset.version ? h('p.hint.version', 'Version ' + document.body.dataset.version) : null,
       h('div.tiles', MENU.map(m => h('button.tile' + (m.soon ? '.soon' : ''), { onclick: () => T.go(m.id), disabled: m.soon },
         h('span.tile-icon', { 'aria-hidden': 'true' }, m.icon),
         h('span.tile-text', h('strong', m.title), h('span', m.text)),
