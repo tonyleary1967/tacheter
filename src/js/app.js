@@ -18,6 +18,7 @@ window.T = window.T || {};
     { id: 'funding', title: 'Funding', text: 'Equity, loans and grants', icon: '💷' },
     { id: 'cases', title: 'Parameter cases', text: 'Named sets of parameter changes to model and compare', icon: '🧪' },
     { id: 'analysis', title: 'Analysis', text: 'Any figure, any breakdown, any period - with summary and comparison', icon: '🔎' },
+    { id: 'dashboards', title: 'Dashboards', text: 'Saved reports together on one page', icon: '📈' },
     { id: 'reports', title: 'Reports', text: 'Build the model and see profit, cash and funding needed', icon: '📊' }
   ];
 

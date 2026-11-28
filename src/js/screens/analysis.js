@@ -34,7 +34,7 @@ T.screens = T.screens || {};
       measures: ['revenue', 'grossProfit', 'netProfit', 'closingBank'],
       filters: { Case: T.BASE_CASE, Scenario: dimValues.Scenario.includes('Forecast') ? 'Forecast' : (dimValues.Scenario[0] || ''), Version: '' },
       by: null,
-      window: { from: T.monthStart(values._PlanStart), to: T.monthStart(values.Plan_End), grain: 'total' },
+      window: { preset: 'plan', from: T.monthStart(values._PlanStart), to: T.monthStart(values.Plan_End), grain: 'total' },
       compare: null,
       view: { show: { tiles: true, text: true, chart: true, table: true }, chart: 'auto' }
     };
@@ -86,8 +86,10 @@ T.screens = T.screens || {};
       const periodCard = h('section.card',
         h('h3', 'Period and comparison'),
         h('div.grid2',
-          h('div.field', h('label', 'From'), h('input', { type: 'month', value: isoMonth(def.window.from), onchange: ev => { def.window.from = fromIsoMonth(ev.target.value) || def.window.from; changed(); } })),
-          h('div.field', h('label', 'To'), h('input', { type: 'month', value: isoMonth(def.window.to), onchange: ev => { def.window.to = fromIsoMonth(ev.target.value) || def.window.to; changed(); } })),
+          sel('Period', def.window.preset || 'fixed', T.periodPresets(data.values), v => { def.window.preset = v; if (v === 'fixed') Object.assign(def.window, (({ from, to }) => ({ from, to }))(T.resolveDef(Object.assign({}, def, { window: Object.assign({}, def.window, { preset: 'plan' }) }), data.values).window)); }, true),
+          h('div.field'),
+          (def.window.preset || 'fixed') === 'fixed' ? h('div.field', h('label', 'From'), h('input', { type: 'month', value: isoMonth(def.window.from), onchange: ev => { def.window.from = fromIsoMonth(ev.target.value) || def.window.from; changed(); } })) : null,
+          (def.window.preset || 'fixed') === 'fixed' ? h('div.field', h('label', 'To'), h('input', { type: 'month', value: isoMonth(def.window.to), onchange: ev => { def.window.to = fromIsoMonth(ev.target.value) || def.window.to; changed(); } })) : null,
           h('div.field.span2', h('label', 'Figures'), h('div.segmented', GRAINS.map(([g, l]) => h('button', { class: def.window.grain === g ? 'on' : null, onclick: () => { def.window.grain = g; changed(true); } }, l)))),
           sel('Compare with', cmpField, [['', 'Nothing'], ['Case', 'Another case'], ['Scenario', 'Another scenario'], ['Version', 'Another version']],
             v => { def.compare = v ? { field: v, value: v === 'Case' ? T.BASE_CASE : v === 'Scenario' ? (dimValues.Scenario.find(s => s !== f.Scenario) || '') : '' } : null; }, true),
@@ -107,8 +109,9 @@ T.screens = T.screens || {};
   };
 
   /** Runs a definition and draws it into `output` */
-  T.showReport = function (output, def, data) {
+  T.showReport = function (output, saved, data) {
     T.clear(output);
+    const def = T.resolveDef(saved, data.values);   // presets (whole plan, a year) become dates
     if (!def.measures.length) { output.append(h('p.empty', 'Choose at least one figure to show.')); return null; }
     if (def.window.to < def.window.from) { output.append(h('p.empty', '"To" is before "From".')); return null; }
     const res = T.runReport(data.ledger, def, { openingBank: data.values.openingBank });
@@ -124,12 +127,76 @@ T.screens = T.screens || {};
           h('button.primary', { onclick: () => T.go('reports') }, 'Go to Reports'));
         return { isDirty: () => false };
       }
-      const def = T.defaultReportDef(data.values, data.dimValues);
+      let saved = await T.loadSaved(store);
+      let current = null;            // { id, name } of the saved report being edited, or null for a new one
+      let def = T.defaultReportDef(data.values, data.dimValues);
+      let savedText = null;          // the definition as last saved/opened, to tell unsaved changes
+      const isDirty = () => !!current && JSON.stringify(def) !== savedText;
+
+      const bar = h('div.report-bar');
+      const formHost = h('div');
       const output = h('div.analysis-out');
-      const run = () => T.showReport(output, def, data);
-      root.replaceChildren(h('div.analysis', T.reportBuilder(def, data, run), output));
-      run();
-      return { isDirty: () => false };
+      root.replaceChildren(bar, h('div.analysis', formHost, output));
+      const run = () => { T.showReport(output, def, data); renderBar(); };
+      const renderForm = () => formHost.replaceChildren(T.reportBuilder(def, data, run));
+
+      function renderBar() {
+        const picker = h('select', { 'aria-label': 'Saved reports', onchange: ev => open(ev.target.value) },
+          h('option', { value: '' }, current ? '— New report —' : 'New report (not saved)'),
+          saved.reports.slice().sort((a, b) => a.name.localeCompare(b.name)).map(r => h('option', { value: r.id, selected: current && current.id === r.id }, r.name)));
+        bar.replaceChildren(...[
+          picker,
+          h('button.primary.small', { onclick: save, disabled: !!current && !isDirty() }, current ? 'Save' : 'Save as report…'),
+          current ? h('button.small', { onclick: saveAs }, 'Save as…') : null,
+          current ? h('button.small.danger', { onclick: remove }, 'Delete') : null,
+          h('span.status', current ? (isDirty() ? `${current.name}: unsaved changes` : current.name) : '')].filter(Boolean));
+      }
+      async function open(id) {
+        if (isDirty() && !(await T.confirmDiscard(`Discard your changes to "${current.name}"?`))) { renderBar(); return; }
+        if (!id) { current = null; def = T.defaultReportDef(data.values, data.dimValues); savedText = null; }
+        else {
+          const r = saved.reports.find(x => x.id === id);
+          current = { id: r.id, name: r.name };
+          def = Object.assign(T.defaultReportDef(data.values, data.dimValues), JSON.parse(JSON.stringify(r.def)));
+          savedText = JSON.stringify(def);
+        }
+        renderForm(); run();
+      }
+      const nameOk = (name, exceptId) => (saved.reports.some(r => r.id !== exceptId && r.name.toLowerCase() === name.toLowerCase()) ? 'A report already has that name' : null);
+      async function save() {
+        if (!current) return saveAs();
+        try {
+          await T.saveReport(store, saved, current.id, current.name, def);
+          savedText = JSON.stringify(def);
+          saved = await T.loadSaved(store);
+          T.toast(`Saved ${current.name}`); renderBar();
+        } catch (e) { T.toast('Couldn’t save: ' + (e.message || e), 'bad'); }
+      }
+      async function saveAs() {
+        const name = await T.askText('Report name', { title: 'Save report', ok: 'Save', value: current ? current.name + ' copy' : '', validate: n => nameOk(n, null) });
+        if (!name) return;
+        try {
+          const id = await T.saveReport(store, saved, null, name, def);
+          saved = await T.loadSaved(store);
+          current = { id, name }; savedText = JSON.stringify(def);
+          T.toast(`Saved ${name}`); renderBar();
+        } catch (e) { T.toast('Couldn’t save: ' + (e.message || e), 'bad'); }
+      }
+      async function remove() {
+        if (!(await T.confirmDelete(`the report "${current.name}"`))) return;
+        const inDash = saved.dashboards.filter(d => d.items.some(i => i.report === current.id)).map(d => d.name);
+        try {
+          await T.deleteReport(store, current.id);
+          saved = await T.loadSaved(store);
+          T.toast(`Deleted ${current.name}` + (inDash.length ? ` (it's no longer shown on ${inDash.join(', ')})` : ''));
+          current = null; savedText = null; renderBar();
+        } catch (e) { T.toast('Couldn’t delete: ' + (e.message || e), 'bad'); }
+      }
+
+      // opened from a dashboard: show that report
+      const pending = T.pendingReport; T.pendingReport = null;
+      if (pending && saved.reports.some(r => r.id === pending)) { await open(pending); return { isDirty }; }
+      renderForm(); run();
+      return { isDirty };
     }
-  };
-})(window.T);
+  };})(window.T);

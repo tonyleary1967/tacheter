@@ -127,6 +127,32 @@ window.T = window.T || {};
       (opts.danger ? cancel : ok).focus();
     });
   };
+  /** Asks for a line of text in the panel (window.prompt is blocked in Office panels too).
+   *  Resolves the trimmed text, or null if cancelled. opts: { title, ok, value, validate(text) -> error|null } */
+  T.askText = function (message, opts = {}) {
+    return new Promise(resolve => {
+      let done = false;
+      const input = T.h('input', { value: opts.value || '', maxlength: opts.maxlength || 60 });
+      const err = T.h('span.field-error');
+      const close = answer => { if (done) return; done = true; document.removeEventListener('keydown', onKey, true); overlay.remove(); resolve(answer); };
+      const submit = () => {
+        const v = input.value.trim();
+        const e = !v ? 'Enter a name' : (opts.validate ? opts.validate(v) : null);
+        if (e) { err.textContent = e; input.classList.add('invalid'); return; }
+        close(v);
+      };
+      const onKey = ev => { if (ev.key === 'Escape') { ev.preventDefault(); close(null); } else if (ev.key === 'Enter') { ev.preventDefault(); submit(); } };
+      const overlay = T.h('div.modal-overlay', { onclick: ev => { if (ev.target === overlay) close(null); } },
+        T.h('div.modal', { role: 'dialog', 'aria-modal': 'true', 'aria-label': opts.title || message },
+          opts.title ? T.h('h3', opts.title) : null,
+          T.h('div.field', T.h('label', message), input, err),
+          T.h('div.modal-actions', T.h('button', { onclick: () => close(null) }, 'Cancel'), T.h('button.primary', { onclick: submit }, opts.ok || 'OK'))));
+      document.body.append(overlay);
+      document.addEventListener('keydown', onKey, true);
+      input.focus(); input.select();
+    });
+  };
+
   /** The standard "discard unsaved changes?" question */
   T.confirmDiscard = message => T.confirm(message || 'Discard your unsaved changes?', { ok: 'Discard changes', cancel: 'Keep editing' });
   /** The standard delete question */
