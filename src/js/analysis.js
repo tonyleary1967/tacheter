@@ -72,12 +72,13 @@ window.T = window.T || {};
   T.monthLabel = m => { const d = T.serialToDate(m); return d ? d.toLocaleString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : ''; };
 
   // ---------- filtering ----------
-  function matcher(filters) {
+  function matcher(filters, by) {
     const f = filters || {};
     const cs = f.Case || T.BASE_CASE, sc = f.Scenario, ver = f.Version || '';
     const lists = Object.entries(f).filter(([k, v]) => !['Case', 'Scenario', 'Version'].includes(k) && Array.isArray(v) && v.length).map(([k, v]) => [k, new Set(v)]);
     return {
-      core: r => (r.Case || T.BASE_CASE) === cs && (!sc || r.Scenario === sc) && (!r.Version || r.Version === ver),
+      // breaking down by case or scenario shows them all, so that filter is set aside
+      core: r => (by === 'Case' || (r.Case || T.BASE_CASE) === cs) && (by === 'Scenario' || !sc || r.Scenario === sc) && (!r.Version || r.Version === ver),
       dims: r => lists.every(([k, set]) => set.has(r[k] ?? '(none)')),
       hasDims: lists.length > 0
     };
@@ -98,21 +99,23 @@ window.T = window.T || {};
   }
 
   function evaluate(ledger, def, ctx) {
-    const m = matcher(def.filters);
+    const m = matcher(def.filters, def.by);
     const pers = periods(def.window);
     const all = ledger.filter(r => m.core(r) && m.dims(r));
     const keys = def.by ? [...new Set(all.map(r => r[def.by] ?? '(none)'))] : [];
     const caseName = (def.filters && def.filters.Case) || T.BASE_CASE;
     const opening = ctx.openingBank && ctx.openingBank[caseName] !== undefined ? ctx.openingBank[caseName] : (ctx.openingBank ? ctx.openingBank[T.BASE_CASE] || 0 : 0);
-    const series = pers.length ? bankSeries(ledger, m, pers[0].from, pers[pers.length - 1].to, opening) : [];
+    // a bank balance across several cases or scenarios added together means nothing, so none then
+    const series = pers.length && !['Case', 'Scenario'].includes(def.by) ? bankSeries(ledger, m, pers[0].from, pers[pers.length - 1].to, opening) : [];
 
     // value of one measure for some rows over one period; balance measures are whole-business only (null on breakdown rows)
-    function calc(rows, measure, p, isRow) {
+    // rowSeries: a breakdown row's own bank series (rows by case or by scenario are each a whole business)
+    function calc(rows, measure, p, isRow, rowSeries) {
       const M = T.MEASURES[measure];
-      if (M.type === 'ratio') { const a = calc(rows, M.of[0], p, isRow), b = calc(rows, M.of[1], p, isRow); return a === null || !b ? null : a / b; }
+      if (M.type === 'ratio') { const a = calc(rows, M.of[0], p, isRow, rowSeries), b = calc(rows, M.of[1], p, isRow, rowSeries); return a === null || !b ? null : a / b; }
       if (M.type === 'balance') {
-        if (isRow) return null;
-        const s = series.filter(x => x.month >= p.from && x.month <= p.to);
+        if (isRow && !rowSeries) return null;
+        const s = (rowSeries || series).filter(x => x.month >= p.from && x.month <= p.to);
         if (!s.length) return null;
         if (measure === 'closingBank') return s[s.length - 1].bank;
         const low = Math.min(...s.map(x => x.bank));
@@ -123,12 +126,16 @@ window.T = window.T || {};
     }
     const whole = pers.length ? { from: pers[0].from, to: pers[pers.length - 1].to } : null;
     // { measure: { per: [value per period], whole: value over the whole window } }
-    const block = (rows, isRow) => Object.fromEntries(def.measures.map(ms => [ms, {
-      per: pers.map(p => calc(rows, ms, p, isRow)), whole: whole ? calc(rows, ms, whole, isRow) : null }]));
+    const block = (rows, isRow, rowSeries) => Object.fromEntries(def.measures.map(ms => [ms, {
+      per: pers.map(p => calc(rows, ms, p, isRow, rowSeries)), whole: whole ? calc(rows, ms, whole, isRow, rowSeries) : null }]));
+    const wholeBusiness = ['Case', 'Scenario'].includes(def.by);
+    const openingFor = k => (def.by === 'Case' && ctx.openingBank && ctx.openingBank[k] !== undefined ? ctx.openingBank[k] : opening);
     const out = { periods: pers, total: block(all, false), rows: [] };
     if (def.by) {
       for (const k of keys) {
-        const values = block(all.filter(r => (r[def.by] ?? '(none)') === k), true);
+        const rs = wholeBusiness && whole && def.measures.some(ms => T.MEASURES[ms].type === 'balance')
+          ? bankSeries(ledger, matcher(Object.assign({}, def.filters, { [def.by]: k })), whole.from, whole.to, openingFor(k)) : null;
+        const values = block(all.filter(r => (r[def.by] ?? '(none)') === k), true, rs);
         // leave out breakdown rows with nothing to show (e.g. payroll rows have no product)
         if (def.measures.some(ms => values[ms].per.some(x => x) || values[ms].whole)) out.rows.push({ key: k, label: k === '(none)' ? `(no ${T.DIMENSIONS[def.by].toLowerCase()})` : String(k), values });
       }

@@ -30,7 +30,8 @@ T.screens = T.screens || {};
           picker,
           editing ? null : h('button.primary.small', { onclick: () => edit(null) }, '+ New dashboard'),
           editing || !currentId ? null : h('button.small', { onclick: () => edit(currentId) }, 'Edit'),
-          editing ? null : h('button.small', { onclick: () => T.go('analysis') }, 'Reports in Analysis')
+          editing ? null : h('button.small', { onclick: () => T.go('analysis') }, 'Reports in Analysis'),
+          editing ? null : h('button.small', { onclick: addStandard, title: 'Adds ready-made reports and an Overview dashboard (existing ones are kept)' }, 'Add ready-made reports')
         ].filter(Boolean));
 
         T.clear(body);
@@ -39,8 +40,8 @@ T.screens = T.screens || {};
         const d = saved.dashboards.find(x => x.id === currentId);
         if (!d) {
           body.append(h('div.notice', saved.reports.length
-            ? 'A dashboard shows several saved reports together. Click "+ New dashboard" and choose which reports to show.'
-            : 'A dashboard is made from saved reports. First build a report in Analysis and click "Save as report…", then come back here.'));
+            ? 'A dashboard shows several saved reports together. Click "+ New dashboard" and choose which reports to show, or "Add ready-made reports" for a starter Overview.'
+            : 'A dashboard is made from saved reports. Click "Add ready-made reports" for a starter set and an Overview dashboard, or build your own in Analysis and click "Save as report…".'));
           return;
         }
         if (d.description) body.append(h('p.lead', d.description));
@@ -57,6 +58,17 @@ T.screens = T.screens || {};
         }
         if (!d.items.length) grid.append(h('p.empty', 'This dashboard has no reports yet - click Edit to add some.'));
         body.append(grid);
+      }
+
+      async function addStandard() {
+        try {
+          const r = await T.addStandardReports(store, data.dimValues.Scenario);
+          saved = await T.loadSaved(store);
+          const ov = saved.dashboards.find(d => d.name.toLowerCase() === 'overview');
+          if (ov) currentId = ov.id;
+          T.toast(r.added || r.dashboard ? `Added ${r.added} report${r.added === 1 ? '' : 's'}${r.dashboard ? ' and the Overview dashboard' : ''}` : 'The ready-made reports are already there');
+          render();
+        } catch (e) { T.toast('Couldn’t add them: ' + (e.message || e), 'bad'); }
       }
 
       // ---------- editor ----------
