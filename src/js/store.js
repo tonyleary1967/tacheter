@@ -231,9 +231,17 @@ window.T = window.T || {};
         if (ws.isNullObject) ws = ctx.workbook.worksheets.add(spec.sheet);
         else if (spec.keep) { kept = ws.getRange(spec.keep).load('values'); await ctx.sync(); kept = kept.values; }
         ws.getRange().clear(Excel.ClearApplyTo.all);
+        if (spec.charts) {   // a report sheet: its old charts go too
+          const old = ws.charts.load('items/name');
+          await ctx.sync();
+          for (const c of old.items) c.delete();
+        }
         const rows = spec.grid.length, cols = Math.max(...spec.grid.map(r => r.length));
         const grid = spec.grid.map(r => { const a = r.slice(); while (a.length < cols) a.push(''); return a.map(v => (v === null || v === undefined ? '' : v)); });
-        ws.getRange('B2').getResizedRange(rows - 1, cols - 1).formulas = grid;
+        // report sheets hold text and numbers only (a label like '-£5' must not become a formula)
+        if (spec.charts) ws.getRange('B2').getResizedRange(rows - 1, cols - 1).values = grid;
+        else ws.getRange('B2').getResizedRange(rows - 1, cols - 1).formulas = grid;
+        if (spec.marker) { const a1 = ws.getRange('A1'); a1.values = [[spec.marker]]; a1.format.font.color = '#BFBFBF'; a1.format.font.size = 8; }
         if (kept) {
           // keep what the user chose; an empty kept cell takes the new default from the grid (e.g. a picker added later)
           const m = spec.keep.match(/^([A-Z]+)(\d+)/);
@@ -252,6 +260,11 @@ window.T = window.T || {};
           if (s.borderTop) r.format.borders.getItem('EdgeTop').style = 'Continuous';
         }
         for (const [col, w] of Object.entries(spec.widths || {})) ws.getRange(`${col}:${col}`).format.columnWidth = w;
+        for (const c of spec.charts || []) {
+          const ch = ws.charts.add(c.type, ws.getRange(c.source), Excel.ChartSeriesBy.columns);
+          ch.title.text = c.title;
+          ch.setPosition(c.from, c.to);
+        }
         const api = v => window.Office && Office.context && Office.context.requirements && Office.context.requirements.isSetSupported('ExcelApi', v);
         if (spec.validations && api('1.8')) {
           for (const v of spec.validations) {
@@ -280,6 +293,18 @@ window.T = window.T || {};
           });
         } catch (e) { console.warn('Column fitting skipped on ' + spec.sheet, e); }
       }
+    }
+
+    /** null if the sheet doesn't exist, otherwise the text in its A1 (report sheets have a marker there) */
+    async sheetMarker(name) {
+      return Excel.run(async ctx => {
+        const ws = ctx.workbook.worksheets.getItemOrNullObject(name);
+        await ctx.sync();
+        if (ws.isNullObject) return null;
+        const a1 = ws.getRange('A1').load('values');
+        await ctx.sync();
+        return String(a1.values[0][0] ?? '');
+      });
     }
 
     async activateSheet(name) {
@@ -359,6 +384,7 @@ window.T = window.T || {};
     async ensureColumns(name, columns) { const t = this.tables[name]; const missing = columns.filter(c => !t.columns.includes(c)); t.columns.push(...missing); return missing; }
     async writeSheet(spec) { this.sheets = this.sheets || {}; this.sheets[spec.sheet] = spec; }
     async activateSheet() {}
+    async sheetMarker(name) { const s = (this.sheets || {})[name]; return s ? (s.marker || '') : null; }
   }
 
   T.createStore = function (inExcel) {

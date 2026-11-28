@@ -79,8 +79,25 @@ T.screens = T.screens || {};
             try { await store.writeSheet(spec); }
             catch (e) { throw new Error(`${spec.sheet} sheet: ${e.message || e}`); }
           }
+          // saved reports that were sent to a sheet are refreshed too
+          let refreshed = 0;
+          try {
+            const saved = await T.loadSaved(store);
+            const sent = saved.reports.filter(r => r.def && r.def.sheet);
+            if (sent.length) {
+              const openingBank = { [T.BASE_CASE]: Number(inputs.values.OPENING_BANK) || 0 };
+              for (const cs of sets) openingBank[cs.name] = Number(cs.values.OPENING_BANK) || 0;
+              const data = { ledger, values: Object.assign({}, inputs.values, { openingBank }) };
+              for (const r of sent) {
+                btn.textContent = `Refreshing ${r.name}…`;
+                const d = Object.assign(T.defaultReportDef(inputs.values, { Scenario: [] }), r.def);
+                try { await T.sendReportToSheet(store, d, data, r.name, r.def.sheet, stamp); refreshed++; }
+                catch (e) { result.warnings.push(`Report "${r.name}" not refreshed: ${e.message || e}`); }
+              }
+            }
+          } catch (e) { result.warnings.push('Saved report sheets not refreshed: ' + (e.message || e)); }
           const parts = Object.entries(result.counts).map(([k, c]) => `${c} ${k.toLowerCase()}`).join(', ');
-          renderStatus(`${result.rows.length} rows written for ${result.cases.length === 1 ? 'Base only' : result.cases.join(', ')} (${parts}).` + (result.warnings.length ? ' ' + result.warnings.join('. ') + '.' : ''));
+          renderStatus(`${result.rows.length} rows written for ${result.cases.length === 1 ? 'Base only' : result.cases.join(', ')} (${parts}).${refreshed ? ` ${refreshed} report sheet${refreshed > 1 ? 's' : ''} refreshed.` : ''}` + (result.warnings.length ? ' ' + result.warnings.join('. ') + '.' : ''));
           T.toast('Model built');
           renderPickers(); renderSummary();
         } catch (e) {

@@ -149,6 +149,7 @@ T.screens = T.screens || {};
           h('button.primary.small', { onclick: save, disabled: !!current && !isDirty() }, current ? 'Save' : 'Save as report…'),
           current ? h('button.small', { onclick: saveAs }, 'Save as…') : null,
           current ? h('button.small.danger', { onclick: remove }, 'Delete') : null,
+          h('button.small', { onclick: send, title: 'Write this report, with Excel charts, to its own worksheet' }, 'Send to sheet'),
           h('span.status', current ? (isDirty() ? `${current.name}: unsaved changes` : current.name) : '')].filter(Boolean));
       }
       async function open(id) {
@@ -181,6 +182,18 @@ T.screens = T.screens || {};
           current = { id, name }; savedText = JSON.stringify(def);
           T.toast(`Saved ${name}`); renderBar();
         } catch (e) { T.toast('Couldn’t save: ' + (e.message || e), 'bad'); }
+      }
+      async function send() {
+        const title = current ? current.name : 'Analysis';
+        const sheet = (current && def.sheet) || T.reportSheetName(title);
+        try {
+          if (current && def.sheet !== sheet) { def.sheet = sheet; }   // remembered, so Build model refreshes it
+          if (current && isDirty()) await save();
+          const name = await T.sendReportToSheet(store, def, data, title, sheet, T.nowStamp());
+          await store.activateSheet(name).catch(() => {});
+          T.toast(`Sent to sheet "${name}"` + (current ? ' - Build model will keep it up to date' : ''));
+          renderBar();
+        } catch (e) { T.toast('Couldn’t send: ' + (e.message || e), 'bad'); }
       }
       async function remove() {
         if (!(await T.confirmDelete(`the report "${current.name}"`))) return;
