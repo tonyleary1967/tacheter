@@ -119,7 +119,8 @@ window.T = window.T || {};
     for (const c of cols) widths[c.letter] = c.kind === 'month' ? 72 : 86;
     const validations = [{ address: 'C4', source: '=_Scenarios' }, { address: 'C6', source: '=_Scenarios' }];
     if (versions.length) validations.push({ address: 'C5', source: versions.join(',') }, { address: 'C7', source: versions.join(',') });
-    return { sheet: name, grid, styles: styles.filter(s => !s.indent), widths, validations, keep: 'C4:C7', freeze: { rows: HEAD_ROW, columns: 2 } };
+    return { sheet: name, grid, styles: styles.filter(s => !s.indent), widths, validations, keep: 'C4:C7', freeze: { rows: HEAD_ROW, columns: 2 },
+      autofit: `B${HEAD_ROW}:${lastCol.letter}${row}` };
   }
 
   T.reportSheets = function (ledger, values, stamp) {

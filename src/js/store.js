@@ -222,6 +222,13 @@ window.T = window.T || {};
           if (s.borderTop) r.format.borders.getItem('EdgeTop').style = 'Continuous';
         }
         for (const [col, w] of Object.entries(spec.widths || {})) ws.getRange(`${col}:${col}`).format.columnWidth = w;
+        // and let Excel fit the columns to what they show (after calculating), so nothing is hidden whatever the units
+        if (spec.autofit) {
+          await ctx.sync();
+          ctx.workbook.application.calculate('Recalculate');
+          await ctx.sync();
+          ws.getRange(spec.autofit).format.autofitColumns();
+        }
         const api = v => window.Office && Office.context && Office.context.requirements && Office.context.requirements.isSetSupported('ExcelApi', v);
         if (spec.validations && api('1.8')) {
           for (const v of spec.validations) {
