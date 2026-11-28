@@ -44,7 +44,9 @@ T.screens = T.screens || {};
           h('p', built && built.when
             ? [`Last built ${built.when}. `, fresh ? h('span.badge.customer', 'Up to date') : h('span.badge.warn', 'Out of date - data or parameters have changed')]
             : 'Not built yet.'),
-          message ? h('p.small' + (kind === 'bad' ? '.status.bad' : '.muted'), message) : null].filter(Boolean));
+          message ? h('p.small' + (kind === 'bad' ? '.status.bad' : '.muted'), message) : null,
+          built && built.when ? h('div.report-links', h('span.muted.small', 'Open: '),
+            ['P&L', 'Income & expenditure', 'Cash flow', 'Balance sheet', 'Ledger'].map(s => h('button.link', { onclick: () => store.activateSheet(s).catch(e => T.toast(e.message || String(e), 'bad')) }, s))) : null].filter(Boolean));
       }
 
       async function build() {
@@ -60,6 +62,9 @@ T.screens = T.screens || {};
           await store.writeValues({ "'Ledger'!E2": 'Last built', [BUILT]: stamp, "'Ledger'!E3": 'Fingerprint', [PRINT]: T.ledgerFingerprint(inputs) });
           built = { when: stamp, print: T.ledgerFingerprint(inputs) };
           ledger = result.rows;
+          btn.textContent = 'Writing reports…';
+          await store.ensureNames(T.REPORT_NAMES);
+          for (const spec of T.reportSheets(ledger, inputs.values, stamp)) await store.writeSheet(spec);
           const parts = Object.entries(result.counts).map(([k, c]) => `${c} ${k.toLowerCase()}`).join(', ');
           renderStatus(`${result.rows.length} rows written (${parts}).` + (result.warnings.length ? ' ' + result.warnings.join('. ') + '.' : ''));
           T.toast('Model built');

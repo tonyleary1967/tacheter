@@ -143,6 +143,17 @@ window.T = window.T || {};
     return prefix + String(max + 1).padStart(width, '0');
   };
 
+  // ---------- A1 addresses ----------
+  T.colLetter = function (n) { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
+  T.colNumber = function (letters) { let n = 0; for (const ch of letters.toUpperCase()) n = n * 26 + ch.charCodeAt(0) - 64; return n; };
+  /** rows and columns in an address like "C10:AB24" or "D5" */
+  T.rangeDims = function (address) {
+    const parts = address.replace(/\$/g, '').split('!').pop().split(':');
+    const p = s => { const m = s.match(/^([A-Z]+)(\d+)$/i); return { c: T.colNumber(m[1]), r: +m[2] }; };
+    const a = p(parts[0]), b = p(parts[1] || parts[0]);
+    return { rows: b.r - a.r + 1, cols: b.c - a.c + 1 };
+  };
+
   T.byKey = function (rows, key) {
     const m = new Map();
     for (const r of rows) m.set(r[key], r);

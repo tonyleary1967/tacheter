@@ -185,6 +185,61 @@ window.T = window.T || {};
       });
     }
 
+    /** Adds workbook names (e.g. LAMBDA helpers) that don't exist yet: { name: '=formula' } */
+    async ensureNames(map) {
+      return Excel.run(async ctx => {
+        const items = Object.keys(map).map(n => [n, ctx.workbook.names.getItemOrNullObject(n)]);
+        await ctx.sync();
+        for (const [n, item] of items) if (item.isNullObject) ctx.workbook.names.add(n, map[n]);
+        await ctx.sync();
+      });
+    }
+
+    /** Writes a report sheet: clears it (keeping the cells in spec.keep), writes spec.grid from B2, applies styles.
+     *  spec: { sheet, grid: [[value|formula]], keep: 'C4:C7', styles: [{ address, bold, italic, color, fill, numberFormat, align }],
+     *          widths: { B: 34, ... }, validations: [{ address, source }], freeze: { rows, columns } } */
+    async writeSheet(spec) {
+      return Excel.run(async ctx => {
+        let ws = ctx.workbook.worksheets.getItemOrNullObject(spec.sheet);
+        await ctx.sync();
+        let kept = null;
+        if (ws.isNullObject) ws = ctx.workbook.worksheets.add(spec.sheet);
+        else if (spec.keep) { kept = ws.getRange(spec.keep).load('values'); await ctx.sync(); kept = kept.values; }
+        ws.getRange().clear(Excel.ClearApplyTo.all);
+        const rows = spec.grid.length, cols = Math.max(...spec.grid.map(r => r.length));
+        const grid = spec.grid.map(r => { const a = r.slice(); while (a.length < cols) a.push(''); return a.map(v => (v === null || v === undefined ? '' : v)); });
+        ws.getRange('B2').getResizedRange(rows - 1, cols - 1).formulas = grid;
+        if (kept) ws.getRange(spec.keep).values = kept.map(r => r.map(v => (v === null ? '' : v)));
+        for (const s of spec.styles || []) {
+          const r = ws.getRange(s.address);
+          if (s.numberFormat) { const dims = T.rangeDims(s.address); r.numberFormat = Array.from({ length: dims.rows }, () => Array(dims.cols).fill(s.numberFormat)); }
+          if (s.bold !== undefined) r.format.font.bold = s.bold;
+          if (s.italic !== undefined) r.format.font.italic = s.italic;
+          if (s.color) r.format.font.color = s.color;
+          if (s.size) r.format.font.size = s.size;
+          if (s.fill) r.format.fill.color = s.fill;
+          if (s.align) r.format.horizontalAlignment = s.align;
+          if (s.borderTop) r.format.borders.getItem('EdgeTop').style = 'Continuous';
+        }
+        for (const [col, w] of Object.entries(spec.widths || {})) ws.getRange(`${col}:${col}`).format.columnWidth = w;
+        const api = v => window.Office && Office.context && Office.context.requirements && Office.context.requirements.isSetSupported('ExcelApi', v);
+        if (spec.validations && api('1.8')) {
+          for (const v of spec.validations) {
+            const r = ws.getRange(v.address);
+            r.dataValidation.clear();
+            r.dataValidation.rule = { list: { inCellDropDown: true, source: v.source } };
+          }
+        }
+        if (spec.freeze && api('1.7')) { ws.freezePanes.unfreeze(); ws.freezePanes.freezeAt(ws.getRange('A1').getResizedRange(spec.freeze.rows - 1, spec.freeze.columns - 1)); }
+        await ctx.sync();
+        await recalcIfManual(ctx);
+      });
+    }
+
+    async activateSheet(name) {
+      return Excel.run(async ctx => { ctx.workbook.worksheets.getItem(name).activate(); await ctx.sync(); });
+    }
+
     async deleteRows(tableName, keyCol, keysToDelete) {
       if (!keysToDelete.length) return;
       return Excel.run(async ctx => {
@@ -253,6 +308,9 @@ window.T = window.T || {};
       const t = this.tables[name];
       t.rows = records.map(rec => Object.fromEntries(t.columns.map(c => [c, rec[c] ?? null])));
     }
+    async ensureNames(map) { this.names = Object.assign({}, map, this.names || {}); }
+    async writeSheet(spec) { this.sheets = this.sheets || {}; this.sheets[spec.sheet] = spec; }
+    async activateSheet() {}
   }
 
   T.createStore = function (inExcel) {
