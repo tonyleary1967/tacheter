@@ -1,0 +1,128 @@
+/* Tacheter add-in: Business parameters screen. Reads and writes the named cells on the Model Parameters Dashboard. */
+window.T = window.T || {};
+T.screens = T.screens || {};
+
+(function (T) {
+  'use strict';
+  const { h } = T;
+
+  T.screens.parameters = {
+    async mount(root, store) {
+      const items = T.PARAMETER_GROUPS.flatMap(g => g.items);
+      const refs = items.map(i => i.ref).concat(Object.keys(T.PARAMETER_PAIRS));
+      const [values, fx] = await Promise.all([store.readValues(refs), store.loadTables(['Fx'])]);
+      const currencies = fx.Fx.rows.map(r => r.Currency).filter(Boolean);
+      const kinds = Object.assign({}, ...items.map(i => ({ [i.ref]: i.kind })), T.PARAMETER_PAIRS);
+
+      const original = Object.assign({}, values);
+      const edited = Object.assign({}, values);
+      const errors = {};
+
+      // ---------- conversions between stored value and what the user types ----------
+      const toInput = (ref, v) => {
+        switch (kinds[ref]) {
+          case 'pct': return v === null || v === '' ? '' : +(Number(v) * 100).toFixed(4);
+          case 'date': return T.serialToIso(v);
+          default: return v ?? '';
+        }
+      };
+      const fromInput = (ref, raw) => {
+        const kind = kinds[ref];
+        if (kind === 'date') { const s = T.isoToSerial(raw); if (s === null) throw new Error('Enter a date'); return s; }
+        if (kind === 'yesno' || kind === 'currency') return raw;
+        const n = T.num(raw);
+        if (n === null) throw new Error('Enter a number');
+        if (kind === 'days' && (n < 0 || n !== Math.round(n))) throw new Error('Enter whole days, 0 or more');
+        if (kind === 'pct') return n / 100;
+        return n;
+      };
+
+      // ---------- layout ----------
+      const saveBtn = h('button.primary', { onclick: save, disabled: true }, 'Save changes');
+      const resetBtn = h('button', { onclick: reset, disabled: true }, 'Undo changes');
+      const status = h('span.status');
+      const form = h('div.param-groups');
+      root.replaceChildren(
+        h('p.lead', 'These settings drive the whole forecast. Changes apply as soon as you save.'),
+        form,
+        h('div.action-bar', status, h('span.spacer'), resetBtn, saveBtn)
+      );
+
+      function field(ref, kind, labelText, opts = {}) {
+        const id = 'p_' + ref.replace(/\W/g, '_');
+        let input;
+        if (kind === 'yesno') {
+          input = h('select', { id }, ['NO', 'YES'].map(o => h('option', { value: o, selected: edited[ref] === o }, o === 'YES' ? 'Yes' : 'No')));
+        } else if (kind === 'currency') {
+          input = h('select', { id }, currencies.map(c => h('option', { value: c, selected: edited[ref] === c }, c)));
+        } else {
+          input = h('input', { id, type: kind === 'date' ? 'date' : 'text', inputmode: kind === 'date' ? null : 'decimal', value: toInput(ref, edited[ref]) });
+        }
+        const suffix = { pct: '%', days: 'days', money: '£' }[kind];
+        const err = h('span.field-error');
+        input.addEventListener(kind === 'yesno' || kind === 'currency' || kind === 'date' ? 'change' : 'input', () => {
+          try {
+            edited[ref] = fromInput(ref, input.value);
+            delete errors[ref]; err.textContent = ''; input.classList.remove('invalid');
+          } catch (e) {
+            errors[ref] = e.message; err.textContent = e.message; input.classList.add('invalid');
+          }
+          refresh();
+        });
+        const wrap = h('div.input-wrap' + (kind === 'money' ? '.prefix' : ''),
+          kind === 'money' ? h('span.affix', '£') : null, input, suffix && kind !== 'money' ? h('span.affix', suffix) : null);
+        return h('div.field' + (opts.compact ? '.compact' : ''),
+          labelText ? h('label', { for: id }, labelText) : null, wrap, err);
+      }
+
+      function render() {
+        T.clear(form);
+        for (const g of T.PARAMETER_GROUPS) {
+          form.append(h('section.card',
+            h('h2', g.title),
+            g.items.map(it => h('div.param-row',
+              h('div.param-main',
+                field(it.ref, it.kind, it.label),
+                it.pair ? field(it.pair, 'pct', 'Rate', { compact: true }) : null
+              ),
+              it.help ? h('p.help', it.help) : null
+            ))
+          ));
+        }
+      }
+
+      function changedRefs() {
+        return Object.keys(edited).filter(r => String(edited[r]) !== String(original[r]));
+      }
+      function refresh() {
+        const changed = changedRefs();
+        const hasErrors = Object.keys(errors).length > 0;
+        saveBtn.disabled = !changed.length || hasErrors;
+        resetBtn.disabled = !changed.length;
+        status.textContent = hasErrors ? 'Fix the highlighted values' : changed.length ? `${changed.length} unsaved change${changed.length > 1 ? 's' : ''}` : '';
+        status.className = 'status' + (hasErrors ? ' bad' : '');
+      }
+      function reset() {
+        Object.assign(edited, original);
+        for (const k of Object.keys(errors)) delete errors[k];
+        render(); refresh();
+      }
+      async function save() {
+        const changed = changedRefs();
+        saveBtn.disabled = true; status.textContent = 'Saving…';
+        try {
+          await store.writeValues(Object.fromEntries(changed.map(r => [r, edited[r]])));
+          Object.assign(original, edited);
+          refresh();
+          T.toast(`Saved ${changed.length} parameter${changed.length > 1 ? 's' : ''}`);
+        } catch (e) {
+          status.textContent = 'Couldn’t save: ' + (e.message || e); status.className = 'status bad';
+          saveBtn.disabled = false;
+        }
+      }
+
+      render(); refresh();
+      return { isDirty: () => changedRefs().length > 0 };
+    }
+  };
+})(window.T);

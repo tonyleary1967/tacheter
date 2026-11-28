@@ -1,0 +1,117 @@
+/* Tacheter add-in: small shared helpers. Plain script (no build step); everything hangs off window.T. */
+window.T = window.T || {};
+
+(function (T) {
+  'use strict';
+
+  // ---------- dates: Excel stores days since 30/12/1899 ----------
+  const EXCEL_EPOCH_MS = Date.UTC(1899, 11, 30);
+  const DAY_MS = 86400000;
+
+  T.serialToDate = function (serial) {
+    if (serial === null || serial === '' || isNaN(serial)) return null;
+    return new Date(EXCEL_EPOCH_MS + Math.round(Number(serial) * DAY_MS));
+  };
+  T.dateToSerial = function (d) {
+    return d ? Math.round((d.getTime() - EXCEL_EPOCH_MS) / DAY_MS) : null;
+  };
+  /** dd/mm/yyyy, always UK, whatever the computer's region */
+  T.formatDate = function (serial) {
+    const d = T.serialToDate(serial);
+    if (!d) return '';
+    const p = n => String(n).padStart(2, '0');
+    return `${p(d.getUTCDate())}/${p(d.getUTCMonth() + 1)}/${d.getUTCFullYear()}`;
+  };
+  /** for <input type="date"> (yyyy-mm-dd) */
+  T.serialToIso = function (serial) {
+    const d = T.serialToDate(serial);
+    return d ? d.toISOString().slice(0, 10) : '';
+  };
+  T.isoToSerial = function (iso) {
+    if (!iso) return null;
+    const [y, m, d] = iso.split('-').map(Number);
+    return T.dateToSerial(new Date(Date.UTC(y, m - 1, d)));
+  };
+
+  // ---------- numbers ----------
+  T.num = function (v) {
+    if (v === null || v === undefined || v === '') return null;
+    const n = Number(String(v).replace(/[£,%\s]/g, ''));
+    return isNaN(n) ? null : n;
+  };
+  T.formatMoney = function (v, dp = 2) {
+    const n = T.num(v);
+    if (n === null) return '';
+    return (n < 0 ? '-£' : '£') + Math.abs(n).toLocaleString('en-GB', { minimumFractionDigits: dp, maximumFractionDigits: dp });
+  };
+  T.formatPct = function (fraction, dp = 1) {
+    const n = T.num(fraction);
+    if (n === null) return '';
+    return (n * 100).toLocaleString('en-GB', { maximumFractionDigits: dp }) + '%';
+  };
+  /** Formats a term parameter by its unit (%, days, £, number, text) */
+  T.formatByUnit = function (value, unit) {
+    if (value === null || value === undefined || value === '') return '';
+    switch (unit) {
+      case '%': return T.formatPct(value, 2);
+      case 'days': return `${value} days`;
+      case '£': return T.formatMoney(value);
+      default: return String(value);
+    }
+  };
+
+  // ---------- DOM ----------
+  /** h('div.card#x', {onclick}, child, ...) - tiny element builder */
+  T.h = function (tag, attrs, ...children) {
+    const m = tag.match(/^([a-z0-9]+)((?:[.#][\w-]+)*)$/i);
+    const el = document.createElement(m ? m[1] : tag);
+    if (m && m[2]) {
+      m[2].replace(/([.#])([\w-]+)/g, (_, kind, name) => {
+        if (kind === '.') el.classList.add(name); else el.id = name;
+      });
+    }
+    if (attrs && (typeof attrs !== 'object' || attrs instanceof Node || Array.isArray(attrs))) {
+      children.unshift(attrs); attrs = null;
+    }
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
+      else if (k === 'class') el.className = v;
+      else if (k === 'value') el.value = v;
+      else if (k === 'checked' || k === 'disabled' || k === 'selected') el[k] = !!v;
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    for (const c of children.flat(Infinity)) {
+      if (c === null || c === undefined || c === false) continue;
+      el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+    }
+    return el;
+  };
+
+  T.clear = function (el) { while (el.firstChild) el.removeChild(el.firstChild); return el; };
+
+  T.toast = function (message, kind = 'ok') {
+    const host = document.getElementById('toast');
+    const t = T.h('div.toast-item.' + kind, message);
+    host.append(t);
+    setTimeout(() => t.classList.add('leaving'), 2800);
+    setTimeout(() => t.remove(), 3200);
+  };
+
+  /** Returns the next ID like C894 / ET1822 / CT010 given existing IDs with the same prefix */
+  T.nextId = function (existingIds, prefix, width) {
+    let max = 0;
+    for (const id of existingIds) {
+      if (typeof id !== 'string' || !id.startsWith(prefix)) continue;
+      const n = parseInt(id.slice(prefix.length), 10);
+      if (!isNaN(n) && n > max) max = n;
+    }
+    return prefix + String(max + 1).padStart(width, '0');
+  };
+
+  T.byKey = function (rows, key) {
+    const m = new Map();
+    for (const r of rows) m.set(r[key], r);
+    return m;
+  };
+})(window.T);
