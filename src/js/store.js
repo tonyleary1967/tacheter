@@ -133,6 +133,58 @@ window.T = window.T || {};
       });
     }
 
+    /** Creates the sheet and an empty table (header at B5) if the table doesn't exist yet */
+    async ensureTable(sheetName, tableName, columns, title, note) {
+      return Excel.run(async ctx => {
+        const existing = ctx.workbook.tables.getItemOrNullObject(tableName);
+        await ctx.sync();
+        if (!existing.isNullObject) return false;
+        let ws = ctx.workbook.worksheets.getItemOrNullObject(sheetName);
+        await ctx.sync();
+        if (ws.isNullObject) ws = ctx.workbook.worksheets.add(sheetName);
+        ws.getRange('B2').values = [[title]];
+        ws.getRange('B2').format.font.size = 16; ws.getRange('B2').format.font.bold = true;
+        if (note) { ws.getRange('B3').values = [[note]]; ws.getRange('B3').format.font.italic = true; }
+        const last = String.fromCharCode(65 + columns.length);   // B + n - 1
+        const header = ws.getRange(`B5:${last}5`);
+        header.values = [columns];
+        const t = ws.tables.add(`'${sheetName}'!B5:${last}5`, true);
+        t.name = tableName;
+        await ctx.sync();
+        return true;
+      });
+    }
+
+    /** Replaces every row of a table (the table itself stays, so formulas that use it keep working) */
+    async replaceRows(tableName, records, formats) {
+      return Excel.run(async ctx => {
+        const t = ctx.workbook.tables.getItem(tableName);
+        const header = t.getHeaderRowRange().load('values');
+        const body = t.getDataBodyRange().load('rowCount');
+        await ctx.sync();
+        const columns = header.values[0];
+        if (body.rowCount > 1) t.getDataBodyRange().getOffsetRange(1, 0).getResizedRange(-1, 0).delete(Excel.DeleteShiftDirection.up);
+        const first = t.getDataBodyRange().getRow(0);
+        first.clear(Excel.ClearApplyTo.contents);
+        await ctx.sync();
+        const rows = records.map(rec => columns.map(c => (rec[c] === undefined || rec[c] === null ? '' : rec[c])));
+        if (rows.length) first.values = [rows[0]];
+        const CHUNK = 1000;
+        for (let i = 1; i < rows.length; i += CHUNK) {
+          t.rows.add(null, rows.slice(i, i + CHUNK));
+          await ctx.sync();
+        }
+        if (formats && rows.length) {
+          for (const [col, fmt] of Object.entries(formats)) {
+            const ci = columns.indexOf(col); if (ci < 0) continue;
+            t.columns.getItemAt(ci).getDataBodyRange().numberFormat = rows.map(() => [fmt]);
+          }
+        }
+        await ctx.sync();
+        await recalcIfManual(ctx);
+      });
+    }
+
     async deleteRows(tableName, keyCol, keysToDelete) {
       if (!keysToDelete.length) return;
       return Excel.run(async ctx => {
@@ -191,6 +243,15 @@ window.T = window.T || {};
       const t = this.tables[name];
       const wanted = new Set(keys);
       t.rows = t.rows.filter(r => !wanted.has(r[keyCol]));
+    }
+    async ensureTable(sheetName, name, columns) {
+      if (this.tables[name]) return false;
+      this.tables[name] = { columns: columns.slice(), formulaColumns: [], rows: [] };
+      return true;
+    }
+    async replaceRows(name, records) {
+      const t = this.tables[name];
+      t.rows = records.map(rec => Object.fromEntries(t.columns.map(c => [c, rec[c] ?? null])));
     }
   }
 

@@ -15,7 +15,8 @@ window.T = window.T || {};
     { id: 'orders', title: 'Orders', text: 'Sales and returns: budget, forecast and actual', icon: '🧾' },
     { id: 'overheads', title: 'Overheads', text: 'Operating costs by account, and the chart of accounts', icon: '🏢' },
     { id: 'payroll', title: 'Payroll', text: 'Employees, salaries, pension and benefits', icon: '🧑‍💼' },
-    { id: 'funding', title: 'Funding', text: 'Equity, loans and grants', icon: '💷' }
+    { id: 'funding', title: 'Funding', text: 'Equity, loans and grants', icon: '💷' },
+    { id: 'reports', title: 'Reports', text: 'Build the model and see profit, cash and funding needed', icon: '📊' }
   ];
 
   let current = null;

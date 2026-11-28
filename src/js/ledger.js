@@ -1,0 +1,231 @@
+/* Tacheter add-in: the Ledger - every amount the business model produces, month by month.
+ * T.buildLedger(inputs) turns orders, overheads, payroll and funding into ledger rows. The report
+ * sheets (P&L, cash flow, balance sheet) are SUMIFS over the Ledger table. Rules: docs/ledger-rules.md.
+ *
+ * Each row: Scenario, Version, Source, SourceID, Section, Line, Account,
+ *   Period (1st of the month the P&L/VAT effect falls in), Amount (P&L: income +, cost -), VAT (output +, input -),
+ *   CashPeriod (1st of the month the cash moves), Cash (in +, out -),
+ *   Balance: which balance sheet line holds the timing difference -
+ *     Debtors / Creditors (Amount+VAT accrued at Period, settled by Cash at CashPeriod),
+ *     Bank (paid at once: Cash = Amount+VAT), VAT (payments to HMRC), Loans, Equity.
+ * By construction: Bank + Debtors - Creditors - VAT owed - Loans = Opening bank + Share capital + Retained profit. */
+window.T = window.T || {};
+
+(function (T) {
+  'use strict';
+
+  T.LEDGER_COLUMNS = ['Scenario', 'Version', 'Source', 'SourceID', 'Section', 'Line', 'Account', 'Period', 'Amount', 'VAT', 'CashPeriod', 'Cash', 'Balance'];
+  T.SECTIONS_PL = ['Revenue', 'Cost of sales', 'Payroll', 'Overheads', 'Finance', 'Other income'];
+
+  // ---------- dates ----------
+  const ymd = s => { const d = T.serialToDate(s); return d ? [d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()] : null; };
+  T.monthStart = s => { const p = ymd(s); return p ? T.dateToSerial(new Date(Date.UTC(p[0], p[1], 1))) : null; };
+  T.addMonths = (s, n) => {
+    const p = ymd(s); if (!p) return null;
+    const last = new Date(Date.UTC(p[0], p[1] + n + 1, 0)).getUTCDate();
+    return T.dateToSerial(new Date(Date.UTC(p[0], p[1] + n, Math.min(p[2], last))));
+  };
+  /** Month starts from a to b inclusive */
+  T.monthsBetween = (a, b) => { const out = []; let m = T.monthStart(a); const end = T.monthStart(b); while (m !== null && m <= end && out.length < 600) { out.push(m); m = T.addMonths(m, 1); } return out; };
+  const STEP = { 'lump-sum': 0, 'lump sum': 0, '': 0, monthly: 1, quarterly: 3, annual: 12 };
+  const stepOf = f => STEP[String(f || '').trim().toLowerCase()] ?? 0;
+
+  const n = v => (v === null || v === undefined || v === '' || isNaN(v) ? 0 : Number(v));
+  const round2 = v => Math.round(v * 100) / 100;
+
+  /**
+   * inputs: { tables: { Orders, Overheads, Accounts, AccountGroups, Employees, Funding, Scenarios, Entities, AppliedFx }, values: { parameter: value } }
+   * returns { rows, warnings, counts }
+   */
+  T.buildLedger = function (inputs) {
+    const tb = inputs.tables, v = inputs.values;
+    const rows = [], warnings = [], counts = {};
+    const planStart = n(v._PlanStart), planEnd = n(v.Plan_End);
+    const vatRate = n(v.VatRate);
+    const SP = n(v.SP_Adjust), CP = n(v.CP_Adjust), OOC = n(v.OOC_Adjust), MKT = n(v.Mktg_Adjust);
+    const fd = n(v.Factor_OnDelivery), fs = n(v.Factor_OnSettlement);
+    const factoring = fd + fs > 0;
+    const scenarios = (tb.Scenarios ? tb.Scenarios.rows.map(s => s.Scenario) : ['Budget', 'Forecast', 'Actual']).filter(Boolean);
+    const adjusted = sc => sc !== 'Actual';    // the adjustment parameters simulate plans, never actuals
+    const fx = new Map((tb.AppliedFx ? tb.AppliedFx.rows : []).map(r => [r.Curr, n(r.RatetoGBP) || 1]));
+    const toGBP = (amount, cur) => amount * (cur && fx.has(cur) ? fx.get(cur) : 1);
+
+    function add(r) {
+      const row = {
+        Scenario: r.Scenario, Version: r.Version || null, Source: r.Source, SourceID: r.SourceID, Section: r.Section, Line: r.Line, Account: r.Account || null,
+        Period: T.monthStart(r.Period), Amount: round2(r.Amount || 0), VAT: round2(r.VAT || 0),
+        CashPeriod: r.CashPeriod === null || r.CashPeriod === undefined ? null : T.monthStart(r.CashPeriod), Cash: round2(r.Cash || 0), Balance: r.Balance
+      };
+      if (row.Period === null) row.Period = row.CashPeriod;
+      if (row.CashPeriod === null) row.CashPeriod = row.Period;
+      if (row.Amount === 0 && row.VAT === 0 && row.Cash === 0) return;
+      rows.push(row);
+      counts[r.Source] = (counts[r.Source] || 0) + 1;
+    }
+
+    // ================================================================== orders
+    for (const o of tb.Orders.rows) {
+      if (!o.ID) continue;
+      if (o['Entry Status'] && o['Entry Status'] !== 'Active') continue;
+      const sc = o.RepCat;
+      if (!sc) { warnings.push(`Order ${o.ID}: status "${o.Status}" has no scenario, so it's left out`); continue; }
+      if (!n(o['Shipment Date'])) { warnings.push(`Order ${o.ID}: no shipment date yet (recalculate the workbook), so it's left out`); continue; }
+      const adj = adjusted(sc);
+      const sp = adj && !o['SP Override'] ? 1 + SP : 1, cp = adj ? 1 + CP : 1;
+      const V = n(o['Order Value']) * sp;
+      const R = n(o['Returns Value']) * sp;
+      const C = n(o['Order Cost']) * cp;
+      const F = n(o['Unit Fees']) * (o['Unit Fee Basis'] === '%' ? sp : 1);
+      const L = n(o['Licence Amount']) * (o['Licence Basis'] === '£/unit' ? 1 : sp);
+      const step = stepOf(o['Order Freq']);
+      const times = step ? Math.max(1, Math.round(n(o.Repeats)) || 1) : 1;
+      for (let k = 0; k < times; k++) {
+        const sh = T.addMonths(o['Shipment Date'], k * step);
+        const settle = T.addMonths(o['Customer Settlement Date'], k * step) ?? sh;
+        const paySupp = T.addMonths(o['Purchase Settlement Date'], k * step) ?? sh;
+        const retBy = o['Latest Returns Date'] ? T.addMonths(o['Latest Returns Date'], k * step) : sh;
+        const base = { Scenario: sc, Version: o.Version, Source: 'Order', SourceID: times > 1 ? `${o.ID}/${k + 1}` : o.ID };
+        // Sales, invoiced on shipment
+        const gross = V * (1 + vatRate);
+        add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: sh, Amount: V, VAT: V * vatRate, Balance: 'Debtors', Cash: 0 }));
+        if (factoring) {
+          add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: sh, CashPeriod: sh, Cash: gross * fd, Balance: 'Debtors' }));
+          add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: settle, CashPeriod: settle, Cash: gross * fs, Balance: 'Debtors' }));
+          const fee = gross * (1 - fd - fs);
+          if (fee) add(Object.assign({}, base, { Section: 'Finance', Line: 'Factoring fees', Period: settle, Amount: -fee, Balance: 'Debtors' }));
+        } else {
+          add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: settle, CashPeriod: settle, Cash: gross, Balance: 'Debtors' }));
+        }
+        // Returns: credited when the return window closes, deducted from what the customer pays
+        if (R) add(Object.assign({}, base, { Section: 'Revenue', Line: 'Returns', Period: retBy, Amount: -R, VAT: -R * vatRate, CashPeriod: Math.max(settle, retBy), Cash: -R * (1 + vatRate), Balance: 'Debtors' }));
+        // Customer unit fees: deducted from what the customer pays
+        if (F) add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Customer fees', Period: sh, Amount: -F, CashPeriod: settle, Cash: -F, Balance: 'Debtors' }));
+        // Product cost: taken when the order ships (no stock held), paid to suppliers on their terms
+        if (C) add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Product cost', Period: sh, Amount: -C, VAT: -C * vatRate, CashPeriod: paySupp, Cash: -C * (1 + vatRate), Balance: 'Creditors' }));
+        // Licence fees: paid to the licensor after the creditor delay
+        if (L) add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Licence fees', Period: sh, Amount: -L, CashPeriod: sh + n(v._CreditorDelay), Cash: -L, Balance: 'Creditors' }));
+      }
+    }
+
+    // Marketing as a share of revenue (paid in the month)
+    const mktPct = n(v.MarketingSpendPct);
+    if (mktPct) {
+      const rev = new Map();
+      for (const r of rows) if (r.Section === 'Revenue' && r.Amount) { const k = `${r.Scenario}|${r.Version || ''}|${r.Period}`; rev.set(k, (rev.get(k) || 0) + r.Amount); }
+      for (const [k, total] of rev) {
+        const [sc, ver, p] = k.split('|');
+        const amt = total * mktPct * (adjusted(sc) ? 1 + MKT : 1);
+        add({ Scenario: sc, Version: ver, Source: 'Marketing', SourceID: 'MarketingSpend', Section: 'Overheads', Line: 'ADVERTISING_PROMOTION', Account: 'Marketing (share of revenue)', Period: +p, Amount: -amt, VAT: -amt * vatRate, CashPeriod: +p, Cash: -amt * (1 + vatRate), Balance: 'Bank' });
+      }
+    }
+
+    // ================================================================== overheads
+    const accById = new Map(tb.Accounts.rows.map(a => [a.AccountID, a]));
+    const grpById = new Map((tb.AccountGroups ? tb.AccountGroups.rows : []).map(g => [g.GroupID, g]));
+    const suppDays = new Map(tb.Entities.rows.map(e => [e.EntityID, e.PaymentDays]));
+    for (const o of tb.Overheads.rows) {
+      if (!o.OverheadID || !o.Scenario || !n(o.StartDate)) continue;
+      const acc = accById.get(o.AccountID);
+      if (!acc) { warnings.push(`Overhead ${o.OverheadID}: account ${o.AccountID} not found, so it's left out`); continue; }
+      const grp = grpById.get(acc.GroupID) || {};
+      const section = grp.Section || acc.Section || 'Overheads';
+      const group = grp.Name || acc.Group || '';
+      let amount = toGBP(n(o.Amount), o.Currency);
+      if (adjusted(o.Scenario)) amount *= (1 + OOC) * (group === 'ADVERTISING_PROMOTION' ? 1 + MKT : 1);
+      const vat = amount * n(o.VatRate);
+      const days = o.PayDays !== null && o.PayDays !== '' && o.PayDays !== undefined ? n(o.PayDays)
+        : (o.SupplierID && n(suppDays.get(o.SupplierID)) ? n(suppDays.get(o.SupplierID)) : n(v._CreditorDelay));
+      const step = stepOf(o.Frequency);
+      const dates = step ? T.occurrences(o.StartDate, n(o.EndDate) || planEnd, step) : [n(o.StartDate)];
+      dates.forEach((d, i) => add({
+        Scenario: o.Scenario, Version: o.Version, Source: 'Overhead', SourceID: dates.length > 1 ? `${o.OverheadID}/${i + 1}` : o.OverheadID,
+        Section: section === 'Other income' ? 'Other income' : section, Line: group, Account: acc.Name,
+        Period: d, Amount: -amount, VAT: -vat, CashPeriod: d + days, Cash: -(amount + vat), Balance: 'Creditors'
+      }));
+    }
+
+    // ================================================================== payroll (paid in the month)
+    for (const e of tb.Employees.rows) {
+      if (!e.EmployeeID || !n(e.StartDate)) continue;
+      const scs = !e.Scenario || e.Scenario === 'All' ? scenarios : [e.Scenario];
+      const from = Math.max(n(e.StartDate), planStart), to = Math.min(n(e.EndDate) || planEnd, planEnd);
+      if (from > to) continue;
+      const parts = [['Salaries', n(e.MonthlySalary)], ['Employer NI', n(e.EmployerNI)], ['Employer pension', n(e.Pension)], ['Bonus and benefits', n(e.Benefits)]];
+      for (const sc of scs) for (const m of T.monthsBetween(from, to)) for (const [line, amt] of parts) {
+        if (amt) add({ Scenario: sc, Source: 'Payroll', SourceID: e.EmployeeID, Section: 'Payroll', Line: line, Account: e.Name, Period: m, Amount: -amt, CashPeriod: m, Cash: -amt, Balance: 'Bank' });
+      }
+    }
+
+    // ================================================================== funding
+    for (const f of (tb.Funding ? tb.Funding.rows : [])) {
+      if (!f.FundingID || !f.Scenario || !n(f.StartDate) || !n(f.Amount)) continue;
+      const step = stepOf(f.Frequency);
+      const dates = step ? T.occurrences(f.StartDate, n(f.EndDate) || planEnd, step) : [n(f.StartDate)];
+      const base = { Scenario: f.Scenario, Version: f.Version, Source: 'Funding', SourceID: f.FundingID, Account: f.Source };
+      for (const d of dates) {
+        const a = n(f.Amount);
+        if (f.Type === 'Equity') add(Object.assign({}, base, { Section: 'Funding', Line: 'Share capital', Period: d, CashPeriod: d, Cash: a, Balance: 'Equity' }));
+        else if (f.Type === 'Grant') add(Object.assign({}, base, { Section: 'Other income', Line: 'Grants', Period: d, Amount: a, CashPeriod: d, Cash: a, Balance: 'Bank' }));
+        else if (f.Type === 'Loan') {
+          add(Object.assign({}, base, { Section: 'Funding', Line: 'Loans received', Period: d, CashPeriod: d, Cash: a, Balance: 'Loans' }));
+          const months = Math.max(1, Math.round(n(f.RepayMonths)) || 1), rate = n(f.InterestPct) / 12;
+          let bal = a;
+          for (let i = 1; i <= months; i++) {
+            const m = T.addMonths(d, i);
+            const interest = bal * rate, principal = a / months;
+            if (interest) add(Object.assign({}, base, { Section: 'Finance', Line: 'Loan interest', Period: m, Amount: -interest, CashPeriod: m, Cash: -interest, Balance: 'Bank' }));
+            add(Object.assign({}, base, { Section: 'Funding', Line: 'Loan repayments', Period: m, CashPeriod: m, Cash: -principal, Balance: 'Loans' }));
+            bal -= principal;
+          }
+        }
+      }
+    }
+
+    // ================================================================== VAT returns (calendar quarters, paid 1 month 7 days after the quarter)
+    if (vatRate || rows.some(r => r.VAT)) {
+      const due = new Map();   // scenario|version|quarterEnd -> VAT owed
+      for (const r of rows) {
+        if (!r.VAT) continue;
+        const p = ymd(r.Period); const qEnd = T.dateToSerial(new Date(Date.UTC(p[0], Math.floor(p[1] / 3) * 3 + 3, 0)));
+        const k = `${r.Scenario}|${r.Version || ''}|${qEnd}`;
+        due.set(k, (due.get(k) || 0) + r.VAT);
+      }
+      for (const [k, owed] of due) {
+        const [sc, ver, qEnd] = k.split('|');
+        const pay = T.addMonths(+qEnd + 1, 1) + 6;
+        add({ Scenario: sc, Version: ver, Source: 'VAT', SourceID: 'Q' + T.formatDate(+qEnd).slice(3), Section: 'VAT', Line: owed >= 0 ? 'VAT paid' : 'VAT refunded', Period: pay, CashPeriod: pay, Cash: -owed, Balance: 'VAT' });
+      }
+    }
+
+    rows.sort((a, b) => String(a.Scenario).localeCompare(b.Scenario) || String(a.Version || '').localeCompare(b.Version || '') || a.Period - b.Period || String(a.Source).localeCompare(b.Source));
+    return { rows, warnings, counts };
+  };
+
+  /** Month-end balances for one scenario/version from ledger rows (also used to check the ledger balances) */
+  T.ledgerBalances = function (rows, scenario, version, monthEnds, openingBank) {
+    const pick = rows.filter(r => r.Scenario === scenario && (!r.Version || r.Version === (version || null) || (version && r.Version === version)));
+    return monthEnds.map(m => {
+      const b = { month: m, Bank: openingBank, Debtors: 0, Creditors: 0, VAT: 0, Loans: 0, Equity: 0, Retained: 0 };
+      for (const r of pick) {
+        const acc = r.Period <= m, cash = r.CashPeriod <= m;
+        if (cash) b.Bank += r.Cash;
+        if (acc) { b.Retained += r.Amount; b.VAT += r.VAT; }
+        if (r.Balance === 'Debtors') b.Debtors += (acc ? r.Amount + r.VAT : 0) - (cash ? r.Cash : 0);
+        if (r.Balance === 'Creditors') b.Creditors -= (acc ? r.Amount + r.VAT : 0) - (cash ? r.Cash : 0);
+        if (r.Balance === 'VAT' && cash) b.VAT += r.Cash;
+        if (r.Balance === 'Loans' && cash) b.Loans += r.Cash;
+        if (r.Balance === 'Equity' && cash) b.Equity += r.Cash;
+      }
+      b.check = round2(b.Bank + b.Debtors - b.Creditors - b.VAT - b.Loans - (openingBank + b.Equity + b.Retained));
+      return b;
+    });
+  };
+
+  /** A short fingerprint of everything the ledger is built from, to tell when it's out of date */
+  T.ledgerFingerprint = function (inputs) {
+    const s = JSON.stringify([inputs.values, ...Object.keys(inputs.tables).sort().map(k => inputs.tables[k].rows)]);
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return (h >>> 0).toString(16);
+  };
+})(window.T);

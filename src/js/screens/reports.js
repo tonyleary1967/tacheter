@@ -1,0 +1,128 @@
+/* Tacheter add-in: Reports screen - builds the Ledger (Build model) and shows the headline figures
+ * for a scenario. The report sheets themselves are Excel formulas over the Ledger table. */
+window.T = window.T || {};
+T.screens = T.screens || {};
+
+(function (T) {
+  'use strict';
+  const { h } = T;
+  const INPUT_TABLES = ['Orders', 'Overheads', 'Accounts', 'AccountGroups', 'Employees', 'Funding', 'Scenarios', 'Entities', 'AppliedFx'];
+  const PARAMS = ['_PlanStart', 'Plan_End', 'OPENING_BANK', 'VatRate', 'SP_Adjust', 'CP_Adjust', 'OOC_Adjust', 'Mktg_Adjust',
+    '_DebtorDelay', '_CreditorDelay', 'Factor_OnDelivery', 'Factor_OnSettlement', 'MarketingSpendPct'];
+  const BUILT = "'Ledger'!F2", PRINT = "'Ledger'!F3";
+  const FORMATS = { Period: 'mmm yyyy', CashPeriod: 'mmm yyyy', Amount: '#,##0.00;[Red]-#,##0.00', VAT: '#,##0.00;[Red]-#,##0.00', Cash: '#,##0.00;[Red]-#,##0.00' };
+
+  T.screens.reports = {
+    async mount(root, store) {
+      let inputs, ledger = null, built = null, scenario = 'Budget', version = '';
+
+      async function readInputs() {
+        const tables = await store.loadTables(INPUT_TABLES);
+        const values = await store.readValues(PARAMS);
+        return { tables, values };
+      }
+      async function readBuildInfo() {
+        try { const r = await store.readValues([BUILT, PRINT]); return { when: r[BUILT], print: r[PRINT] }; } catch (e) { return { when: null, print: null }; }
+      }
+      async function loadLedger() {
+        try { const t = await store.loadTables(['Ledger']); return t.Ledger.rows; } catch (e) { return null; }
+      }
+
+      const status = h('div.card');
+      const pickers = h('div.toolbar');
+      const summary = h('div');
+      root.replaceChildren(
+        h('p.lead', 'Build model turns the orders, overheads, payroll and funding into the monthly Ledger. The report sheets in Excel read from it.'),
+        status, pickers, summary);
+
+      function renderStatus(message, kind) {
+        const current = T.ledgerFingerprint(inputs);
+        const fresh = built && built.print === current;
+        T.clear(status).append(...[
+          h('div.detail-head', h('h3', 'Ledger'), h('span.spacer'),
+            h('button.primary#build', { onclick: build }, built && built.when ? 'Rebuild model' : 'Build model')),
+          h('p', built && built.when
+            ? [`Last built ${built.when}. `, fresh ? h('span.badge.customer', 'Up to date') : h('span.badge.warn', 'Out of date - data or parameters have changed')]
+            : 'Not built yet.'),
+          message ? h('p.small' + (kind === 'bad' ? '.status.bad' : '.muted'), message) : null].filter(Boolean));
+      }
+
+      async function build() {
+        const btn = status.querySelector('#build'); btn.disabled = true; btn.textContent = 'Building…';
+        try {
+          inputs = await readInputs();
+          const result = T.buildLedger(inputs);
+          await store.ensureTable('Ledger', 'Ledger', T.LEDGER_COLUMNS, 'Ledger - every amount in the model by month',
+            'Built by Tacheter (Reports > Build model). Do not type here: it is replaced on each build. Amount = P&L (income +, cost -); Cash = money in (+) or out (-).');
+          await store.replaceRows('Ledger', result.rows, FORMATS);
+          const when = new Date();
+          const stamp = `${T.formatDate(T.dateToSerial(new Date(Date.UTC(when.getFullYear(), when.getMonth(), when.getDate()))))} ${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`;
+          await store.writeValues({ "'Ledger'!E2": 'Last built', [BUILT]: stamp, "'Ledger'!E3": 'Fingerprint', [PRINT]: T.ledgerFingerprint(inputs) });
+          built = { when: stamp, print: T.ledgerFingerprint(inputs) };
+          ledger = result.rows;
+          const parts = Object.entries(result.counts).map(([k, c]) => `${c} ${k.toLowerCase()}`).join(', ');
+          renderStatus(`${result.rows.length} rows written (${parts}).` + (result.warnings.length ? ' ' + result.warnings.join('. ') + '.' : ''));
+          T.toast('Model built');
+          renderPickers(); renderSummary();
+        } catch (e) {
+          console.error(e);
+          renderStatus('Couldn’t build: ' + (e.message || e), 'bad');
+        }
+      }
+
+      function renderPickers() {
+        T.clear(pickers);
+        if (!ledger || !ledger.length) return;
+        const scs = [...new Set(ledger.map(r => r.Scenario))].sort();
+        if (!scs.includes(scenario)) scenario = scs[0];
+        const vers = [...new Set(ledger.filter(r => r.Scenario === scenario && r.Version).map(r => r.Version))].sort();
+        if (version && !vers.includes(version)) version = '';
+        pickers.append(...[
+          h('div.segmented', scs.map(s => h('button', { class: s === scenario ? 'on' : null, onclick: () => { scenario = s; renderPickers(); renderSummary(); } }, s))),
+          vers.length ? h('select', { 'aria-label': 'Version', onchange: ev => { version = ev.target.value; renderSummary(); } },
+            h('option', { value: '' }, 'No version'), vers.map(v => h('option', { value: v, selected: v === version }, v))) : null].filter(Boolean));
+      }
+
+      function renderSummary() {
+        T.clear(summary);
+        if (!ledger || !ledger.length) { summary.append(h('p.empty', 'Build the model to see the figures.')); return; }
+        const v = inputs.values;
+        const months = T.monthsBetween(v._PlanStart, v.Plan_End);
+        const inPlan = r => r.Period >= months[0] && r.Period <= months[months.length - 1];
+        const pick = ledger.filter(r => r.Scenario === scenario && (!r.Version || r.Version === version));
+        const sum = (rows, f) => rows.reduce((s, r) => s + (Number(r[f]) || 0), 0);
+        const pl = sec => sum(pick.filter(r => inPlan(r) && r.Section === sec), 'Amount');
+        const revenue = pl('Revenue'), cos = pl('Cost of sales'), gp = revenue + cos;
+        const net = gp + pl('Payroll') + pl('Overheads') + pl('Finance') + pl('Other income');
+        const monthEnds = months.map(m => T.addMonths(m, 1) - 1);
+        const bal = T.ledgerBalances(ledger, scenario, version, months, Number(v.OPENING_BANK) || 0);
+        const low = bal.reduce((a, b) => (b.Bank < a.Bank ? b : a), bal[0]);
+        const last = bal[bal.length - 1];
+        const unbalanced = bal.filter(b => Math.abs(b.check) > 0.05);
+        const stat = (label, value, note, bad) => h('div.stat', h('span.stat-label', label), h('span.stat-value' + (bad ? '.neg' : ''), value), note ? h('span.hint', note) : null);
+        const pct = (a, b) => (b ? T.formatPct(a / b) : '—');
+        summary.append(
+          h('section.card',
+            h('h3', `${scenario}${version ? ' · ' + version : ''}: ${T.formatDate(months[0]).slice(3)} to ${T.formatDate(monthEnds[monthEnds.length - 1]).slice(3)}`),
+            h('div.stats',
+              stat('Revenue', T.formatMoney(revenue, 0)),
+              stat('Gross profit', T.formatMoney(gp, 0), `${pct(gp, revenue)} margin`, gp < 0),
+              stat('Payroll', T.formatMoney(-pl('Payroll'), 0)),
+              stat('Overheads', T.formatMoney(-pl('Overheads'), 0)),
+              stat('Net profit', T.formatMoney(net, 0), pct(net, revenue) + ' of revenue', net < 0),
+              stat('Closing bank', T.formatMoney(last.Bank, 0), null, last.Bank < 0),
+              stat('Lowest bank', T.formatMoney(low.Bank, 0), 'end of ' + T.formatDate(low.month).slice(3), low.Bank < 0),
+              stat('Funding needed', T.formatMoney(Math.max(0, -low.Bank), 0), low.Bank < 0 ? 'to keep the bank above zero' : 'none'))),
+          h('p.small' + (unbalanced.length ? '.status.bad' : '.muted'),
+            unbalanced.length ? `Balance sheet check failed in ${unbalanced.length} months (first: ${T.formatDate(unbalanced[0].month)}, difference ${T.formatMoney(unbalanced[0].check)}).`
+              : 'Balance sheet check: assets less liabilities equal opening bank, capital and retained profit in every month.'));
+      }
+
+      inputs = await readInputs();
+      built = await readBuildInfo();
+      ledger = built.when ? await loadLedger() : null;
+      renderStatus(); renderPickers(); renderSummary();
+      return { isDirty: () => false };
+    }
+  };
+})(window.T);
