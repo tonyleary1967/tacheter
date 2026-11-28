@@ -114,8 +114,9 @@ window.T = window.T || {};
       { address: 'E4', italic: true, color: '#595959' },
       { address: `B${HEAD_ROW}:${lastCol.letter}${HEAD_ROW}`, bold: true, fill: '#1F4E79', color: '#FFFFFF', align: 'Right' },
       { address: `C${HEAD_ROW}:${cols.filter(c => c.kind === 'month').pop().letter}${HEAD_ROW}`, numberFormat: 'mmm yy' });
-    const widths = { A: 2, B: 34 };
-    for (const c of cols) widths[c.letter] = c.kind === 'month' ? 11 : 13;
+    // Office.js column widths are in points (Excel's own "column width" is in characters: 1 character is about 7 points)
+    const widths = { A: 12, B: 230 };
+    for (const c of cols) widths[c.letter] = c.kind === 'month' ? 72 : 86;
     const validations = [{ address: 'C4', source: '=_Scenarios' }, { address: 'C6', source: '=_Scenarios' }];
     if (versions.length) validations.push({ address: 'C5', source: versions.join(',') }, { address: 'C7', source: versions.join(',') });
     return { sheet: name, grid, styles: styles.filter(s => !s.indent), widths, validations, keep: 'C4:C7', freeze: { rows: HEAD_ROW, columns: 2 } };
