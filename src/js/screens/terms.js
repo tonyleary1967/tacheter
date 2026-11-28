@@ -94,8 +94,8 @@ T.screens = T.screens || {};
       // ---------- selection ----------
       function blankParam(name = '', unit = '') { return { TermParamID: null, ParameterName: name, value: '', Unit: unit }; }
 
-      function select(id, seed) {
-        if (isDirty() && !window.confirm('Discard your unsaved changes to this term?')) return;
+      async function select(id, seed) {
+        if (isDirty() && !(await T.confirmDiscard('Discard your unsaved changes to this term?'))) return;
         errors = {};
         if (seed) {
           draft = seed;
@@ -127,8 +127,8 @@ T.screens = T.screens || {};
         if (sibling) draft.AppliesTo = sibling.AppliesTo || draft.AppliesTo;
       }
 
-      function duplicate() {
-        if (isDirty() && !window.confirm('Discard your unsaved changes and duplicate the saved term?')) return;
+      async function duplicate() {
+        if (isDirty() && !(await T.confirmDiscard('Discard your unsaved changes and duplicate the saved term?'))) return;
         const t = data.CommercialTerms.rows.find(r => r.TermID === draft.TermID);
         const copy = {
           TermID: null, Name: uniqueName(t.Name + ' (copy)'), TermTypeID: t.TermTypeID, AppliesTo: t.AppliesTo, Description: t.Description || '',
@@ -181,7 +181,7 @@ T.screens = T.screens || {};
 
         detail.append(...[
           h('div.detail-head',
-            h('button.link.only-narrow', { onclick: () => { if (!isDirty() || window.confirm('Discard your unsaved changes?')) { draft = null; original = null; layout.classList.remove('show-detail'); renderList(); renderDetail(); } } }, '‹ List'),
+            h('button.link.only-narrow', { onclick: async () => { if (!isDirty() || await T.confirmDiscard()) { draft = null; original = null; layout.classList.remove('show-detail'); renderList(); renderDetail(); } } }, '‹ List'),
             h('h2', isNew ? 'New term' : draft.Name || draft.TermID),
             isNew ? null : h('span.muted', draft.TermID)),
           used.length ? h('div.notice',
@@ -362,7 +362,7 @@ T.screens = T.screens || {};
       }
 
       async function remove() {
-        if (!window.confirm(`Delete the term “${draft.Name}” and its parameters? This can't be undone here (use Excel's Undo straight away if needed).`)) return;
+        if (!(await T.confirm(`Delete the term “${draft.Name}” and its parameters? This can't be undone here (use Excel's Undo straight away if needed).`, { title: 'Delete', ok: 'Delete', danger: true }))) return;
         try {
           const ids = (data.paramsByTerm.get(draft.TermID) || []).map(p => p.TermParamID);
           await store.deleteRows('TermParameters', 'TermParamID', ids);

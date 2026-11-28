@@ -96,9 +96,9 @@ T.screens = T.screens || {};
       search.addEventListener('input', () => { query = search.value.trim().toLowerCase(); renderList(); });
       typeSel.addEventListener('change', () => { typeFilter = typeSel.value; renderList(); });
 
-      function switchMode(v) {
+      async function switchMode(v) {
         if (v === mode) return;
-        if (isDirty() && !window.confirm('Discard your unsaved changes?')) return;
+        if (isDirty() && !(await T.confirmDiscard('Discard your unsaved changes?'))) return;
         mode = v; draft = null; original = null; query = ''; typeFilter = ''; search.value = '';
         layout.classList.remove('show-detail');
         renderMaster(); renderDetail();
@@ -150,8 +150,8 @@ T.screens = T.screens || {};
       // ---------- selection ----------
       const str = v => (v === null || v === undefined ? '' : String(v));
 
-      function select(id) {
-        if (isDirty() && !window.confirm('Discard your unsaved changes?')) return;
+      async function select(id) {
+        if (isDirty() && !(await T.confirmDiscard('Discard your unsaved changes?'))) return;
         errors = {};
         if (mode === 'products') {
           if (id === null) {
@@ -211,7 +211,7 @@ T.screens = T.screens || {};
 
       function head(title, id) {
         return h('div.detail-head',
-          h('button.link.only-narrow', { onclick: () => { if (!isDirty() || window.confirm('Discard your unsaved changes?')) { draft = null; original = null; layout.classList.remove('show-detail'); renderList(); renderDetail(); } } }, '‹ List'),
+          h('button.link.only-narrow', { onclick: async () => { if (!isDirty() || await T.confirmDiscard()) { draft = null; original = null; layout.classList.remove('show-detail'); renderList(); renderDetail(); } } }, '‹ List'),
           h('h2', title), id ? h('span.muted', id) : null);
       }
 
@@ -504,7 +504,7 @@ T.screens = T.screens || {};
       // ---------- delete ----------
       async function remove() {
         const what = mode === 'products' ? 'product and its element list' : 'element and its supplier sources';
-        if (!window.confirm(`Delete “${draft.Name}” (this ${what})? This can't be undone here (use Excel's Undo straight away if needed).`)) return;
+        if (!(await T.confirm(`Delete “${draft.Name}” (this ${what})? This can't be undone here (use Excel's Undo straight away if needed).`, { title: 'Delete', ok: 'Delete', danger: true }))) return;
         try {
           if (mode === 'products') {
             await store.deleteRows('ProductElements', 'ProductElementID', (data.linesByProduct.get(draft.ProductID) || []).map(l => l.ProductElementID));

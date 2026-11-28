@@ -21,15 +21,15 @@ window.T = window.T || {};
   let current = null;
 
   /** Ask before leaving a screen with unsaved changes */
-  T.confirmLeave = function () {
+  T.confirmLeave = async function () {
     if (current && current.isDirty && current.isDirty()) {
-      return window.confirm('You have unsaved changes on this screen. Leave without saving?');
+      return T.confirm('You have unsaved changes on this screen. Leave without saving?', { ok: 'Leave without saving', cancel: 'Stay' });
     }
     return true;
   };
 
   T.go = async function (id) {
-    if (!T.confirmLeave()) return;
+    if (!(await T.confirmLeave())) return;
     const main = T.clear(document.getElementById('main'));
     document.getElementById('back').hidden = id === 'home';
     const item = MENU.find(m => m.id === id);

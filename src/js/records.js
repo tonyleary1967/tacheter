@@ -120,8 +120,8 @@ window.T = window.T || {};
           for (const f of cfg.fields) d[f.k] = toInput(f, stored[f.k]);
           return d;
         }
-        function select(id, copyFrom) {
-          if (isDirty() && !window.confirm(`Discard your unsaved changes to this ${cfg.noun}?`)) return;
+        async function select(id, copyFrom) {
+          if (isDirty() && !(await T.confirmDiscard(`Discard your unsaved changes to this ${cfg.noun}?`))) return;
           errors = {};
           if (copyFrom) {
             draft = Object.assign({}, copyFrom, { [cfg.key]: null });
@@ -186,7 +186,7 @@ window.T = window.T || {};
           const sections = cfg.sections || [{ title: null, keys: cfg.fields.map(f => f.k) }];
           detail.append(...[
             h('div.detail-head',
-              h('button.link.only-narrow', { onclick: () => { if (!isDirty() || window.confirm('Discard your unsaved changes?')) { draft = null; layout.classList.remove('show-detail'); renderList(); renderDetail(); } } }, '‹ List'),
+              h('button.link.only-narrow', { onclick: async () => { if (!isDirty() || await T.confirmDiscard()) { draft = null; layout.classList.remove('show-detail'); renderList(); renderDetail(); } } }, '‹ List'),
               h('h2', cfg.heading ? cfg.heading(draft, data, isNew) : (isNew ? `New ${cfg.noun}` : draft[cfg.key])),
               isNew ? null : h('span.muted', draft[cfg.key])),
             ...sections.map(s => {
@@ -275,7 +275,7 @@ window.T = window.T || {};
             btn.disabled = false;
           }
         }
-        function duplicate() {
+        async function duplicate() {
           const copy = JSON.parse(JSON.stringify(draft));
           if (cfg.onDuplicate) cfg.onDuplicate(copy, data);
           original = null; draft = null;
@@ -283,7 +283,7 @@ window.T = window.T || {};
           T.toast(`Copied - change what you need, then Add`, 'info');
         }
         async function remove() {
-          if (!window.confirm(`Delete ${cfg.noun} ${draft[cfg.key]}? This can't be undone here (use Excel's Undo straight away if needed).`)) return;
+          if (!(await T.confirm(`Delete ${cfg.noun} ${draft[cfg.key]}? This can't be undone here (use Excel's Undo straight away if needed).`, { title: 'Delete', ok: 'Delete', danger: true }))) return;
           try {
             await store.deleteRows(cfg.table, cfg.key, [draft[cfg.key]]);
             T.toast(`Deleted ${draft[cfg.key]}`);
@@ -309,7 +309,7 @@ window.T = window.T || {};
         const host = h('div');
         root.replaceChildren(bar, host);
         async function show(id) {
-          if (current && current.isDirty() && !window.confirm('Discard your unsaved changes?')) return;
+          if (current && current.isDirty() && !(await T.confirmDiscard('Discard your unsaved changes?'))) return;
           active = id;
           for (const b of bar.children) b.classList.toggle('on', b.dataset.v === id);
           host.replaceChildren(h('div.loading', 'Loading…'));

@@ -164,8 +164,8 @@ T.screens = T.screens || {};
         };
       }
 
-      function select(id, seed) {
-        if (isDirty() && !window.confirm('Discard your unsaved changes to this order?')) return;
+      async function select(id, seed) {
+        if (isDirty() && !(await T.confirmDiscard('Discard your unsaved changes to this order?'))) return;
         errors = {};
         draft = seed || (id === null ? blank() : fromRow(data.Orders.rows.find(r => r.ID === id)));
         original = seed ? { ID: null } : JSON.parse(JSON.stringify(draft));
@@ -173,8 +173,8 @@ T.screens = T.screens || {};
         renderList(); renderDetail();
       }
 
-      function duplicate() {
-        if (isDirty() && !window.confirm('Discard your unsaved changes and copy the saved order?')) return;
+      async function duplicate() {
+        if (isDirty() && !(await T.confirmDiscard('Discard your unsaved changes and copy the saved order?'))) return;
         const copy = fromRow(data.Orders.rows.find(r => r.ID === draft.ID));
         copy.ID = null;
         draft = null; original = null;
@@ -328,7 +328,7 @@ T.screens = T.screens || {};
 
         detail.append(...[
           h('div.detail-head',
-            h('button.link.only-narrow', { onclick: () => { if (!isDirty() || window.confirm('Discard your unsaved changes?')) { draft = null; original = null; layout.classList.remove('show-detail'); renderList(); renderDetail(); } } }, '‹ List'),
+            h('button.link.only-narrow', { onclick: async () => { if (!isDirty() || await T.confirmDiscard()) { draft = null; original = null; layout.classList.remove('show-detail'); renderList(); renderDetail(); } } }, '‹ List'),
             h('h2', isNew ? 'New order' : draft.ID),
             h('span.badge.' + (draft.Type === 'Return' ? 'warn' : 'type'), draft.Type),
             draft.Status ? h('span.badge.customer', rep ? `${draft.Status} · ${rep}` : draft.Status) : null,
@@ -474,7 +474,7 @@ T.screens = T.screens || {};
       }
 
       async function remove() {
-        if (!window.confirm(`Delete order ${draft.ID}? This can't be undone here (use Excel's Undo straight away if needed).`)) return;
+        if (!(await T.confirm(`Delete order ${draft.ID}? This can't be undone here (use Excel's Undo straight away if needed).`, { title: 'Delete', ok: 'Delete', danger: true }))) return;
         try {
           await store.deleteRows('Orders', 'ID', [draft.ID]);
           T.toast(`Deleted ${draft.ID}`);

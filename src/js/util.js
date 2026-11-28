@@ -98,6 +98,40 @@ window.T = window.T || {};
     setTimeout(() => t.remove(), 3200);
   };
 
+  /** Asks a yes/no question in the panel. Office add-in panels block window.confirm (it silently
+   *  answers Cancel inside Excel), so every confirmation goes through this. Resolves true or false. */
+  T.confirm = function (message, opts = {}) {
+    return new Promise(resolve => {
+      const prev = document.activeElement;
+      let done = false;
+      const close = answer => {
+        if (done) return; done = true;
+        document.removeEventListener('keydown', onKey, true);
+        overlay.remove();
+        if (prev && prev.focus) prev.focus();
+        resolve(answer);
+      };
+      const onKey = ev => {
+        if (ev.key === 'Escape') { ev.preventDefault(); close(false); }
+        else if (ev.key === 'Enter' && !opts.danger) { ev.preventDefault(); close(true); }
+      };
+      const ok = T.h('button.' + (opts.danger ? 'danger' : 'primary'), { onclick: () => close(true) }, opts.ok || 'OK');
+      const cancel = T.h('button', { onclick: () => close(false) }, opts.cancel || 'Cancel');
+      const overlay = T.h('div.modal-overlay', { onclick: ev => { if (ev.target === overlay) close(false); } },
+        T.h('div.modal', { role: 'alertdialog', 'aria-modal': 'true', 'aria-label': opts.title || 'Confirm' },
+          opts.title ? T.h('h3', opts.title) : null,
+          T.h('p', message),
+          T.h('div.modal-actions', cancel, ok)));
+      document.body.append(overlay);
+      document.addEventListener('keydown', onKey, true);
+      (opts.danger ? cancel : ok).focus();
+    });
+  };
+  /** The standard "discard unsaved changes?" question */
+  T.confirmDiscard = message => T.confirm(message || 'Discard your unsaved changes?', { ok: 'Discard changes', cancel: 'Keep editing' });
+  /** The standard delete question */
+  T.confirmDelete = what => T.confirm(`Delete ${what}? This can't be undone here (use Excel's Undo straight away if needed).`, { title: 'Delete', ok: 'Delete', danger: true });
+
   /** Returns the next ID like C894 / ET1822 / CT010 given existing IDs with the same prefix */
   T.nextId = function (existingIds, prefix, width) {
     let max = 0;

@@ -71,8 +71,8 @@ T.screens = T.screens || {};
       }
 
       // ---------- selection ----------
-      function select(id) {
-        if (isDirty() && !window.confirm('Discard your unsaved changes to this record?')) return;
+      async function select(id) {
+        if (isDirty() && !(await T.confirmDiscard('Discard your unsaved changes to this record?'))) return;
         errors = {};
         if (id === null) {
           draft = { EntityID: null, Name: '', Relationship: show === 'Supplier' ? 'Supplier' : 'Customer', TypeID: '', Status: '', terms: [] };
@@ -110,7 +110,7 @@ T.screens = T.screens || {};
         // (DOM append would print null as text, so empty slots are filtered out)
         detail.append(...[
           h('div.detail-head',
-            h('button.link.only-narrow', { onclick: () => { if (!isDirty() || window.confirm('Discard your unsaved changes?')) { draft = null; layout.classList.remove('show-detail'); renderList(); renderDetail(); } } }, '‹ List'),
+            h('button.link.only-narrow', { onclick: async () => { if (!isDirty() || await T.confirmDiscard()) { draft = null; layout.classList.remove('show-detail'); renderList(); renderDetail(); } } }, '‹ List'),
             h('h2', isNew ? `New ${draft.Relationship.toLowerCase()}` : draft.Name || draft.EntityID),
             isNew ? null : h('span.muted', draft.EntityID)),
           h('section.card',
@@ -247,7 +247,7 @@ T.screens = T.screens || {};
       }
 
       async function remove() {
-        if (!window.confirm(`Delete ${draft.Name} and its contract terms? This can't be undone here (use Excel's Undo straight away if needed).`)) return;
+        if (!(await T.confirm(`Delete ${draft.Name} and its contract terms? This can't be undone here (use Excel's Undo straight away if needed).`, { title: 'Delete', ok: 'Delete', danger: true }))) return;
         try {
           const ids = (data.linksByEntity.get(draft.EntityID) || []).map(l => l.ContractTermID);
           await store.deleteRows('EntityContracts', 'ContractTermID', ids);
