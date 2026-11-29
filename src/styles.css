@@ -308,3 +308,35 @@ svg.chart .legend-text { fill: var(--text); }
 .toast-item { background: var(--text); color: var(--bg); padding: 8px 14px; border-radius: 6px; font-size: 12px; transition: opacity .3s; max-width: 90vw; }
 .toast-item.bad { background: var(--bad); color: #fff; }
 .toast-item.leaving { opacity: 0; }
+
+/* ---------- sign-in, user menu, menu groups, roles ---------- */
+#user { position: relative; }
+.user-chip { font-size: 12px; padding: 3px 10px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg); max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; min-width: 160px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .15); display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.user-menu[hidden] { display: none; }
+.user-menu p { margin: 0 0 4px; }
+form.signin { max-width: 380px; margin: 24px auto; display: flex; flex-direction: column; gap: 10px; }
+form.signin h2 { margin-bottom: 2px; }
+form.signin .field { display: flex; flex-direction: column; gap: 3px; }
+form.signin [hidden] { display: none; }
+label.check { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.menu-group { margin-bottom: 14px; }
+.menu-group > summary { cursor: pointer; display: flex; align-items: baseline; gap: 10px; padding: 6px 2px; margin-bottom: 6px; border-bottom: 1px solid var(--border); list-style: none; }
+.menu-group > summary::-webkit-details-marker { display: none; }
+.menu-group > summary::before { content: '▾'; color: var(--muted); width: 12px; }
+.menu-group:not([open]) > summary::before { content: '▸'; }
+.ro-badge { margin-left: 8px; vertical-align: middle; font-weight: 400; }
+table.perm-grid td { text-align: left; white-space: normal; }
+table.perm-grid td .hint { display: block; }
+table.perm-grid tr.group-row th { text-align: left; padding-top: 10px; color: var(--accent); position: static; }
+table.perm-grid select { min-width: 96px; }
+.scroll-x { overflow-x: auto; }
+.level { font-size: 11px; padding: 1px 7px; border-radius: 10px; }
+.level.l0 { color: var(--muted); }
+.level.l1 { background: var(--bg); border: 1px solid var(--border); }
+.level.l2 { background: var(--accent-soft); color: var(--accent); }
+.level.l3 { background: var(--accent); color: var(--accent-text); }
+/* View-only screens: no adding, saving or deleting; Edit without Manage: no deleting */
+main.ro .action-bar button, main.ro .toolbar button.primary, main.ro .report-bar button.primary, main.ro #build, main.ro [data-write] { display: none; }
+main.ro button.danger, main.no-del button.danger { display: none; }

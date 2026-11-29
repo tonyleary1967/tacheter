@@ -1,5 +1,5 @@
-/* Tacheter add-in: Overheads screen - operating costs (Overheads table), with the chart of accounts
- * (Accounts) and account groups (AccountGroups) on their own tabs. */
+/* Tacheter add-in: Overheads screen - operating costs (Overheads table) - and the Accounts & groups
+ * screen (Administration): the chart of accounts (Accounts) and account groups (AccountGroups). */
 window.T = window.T || {};
 T.screens = T.screens || {};
 
@@ -49,7 +49,7 @@ T.screens = T.screens || {};
     fields: [
       { k: 'Description', label: 'Description', kind: 'text', required: true, span: true },
       { k: 'AccountID', label: 'Account', kind: 'select', required: true, span: true, rerender: true, options: accountOptions,
-        hint: (d, data) => { const a = data.accountById.get(d.AccountID); return a ? `P&L: ${a.Section} · ${a.Group}` : 'The account sets where the cost appears in the P&L'; } },
+        hint: (d, data) => { const a = data.accountById.get(d.AccountID); return a ? `P&L: ${a.Section} · ${a.Group}` : 'The account sets where the cost appears in the P&L (new accounts: Administration > Accounts & groups)'; } },
       { k: 'SupplierID', label: 'Supplier', kind: 'select', blank: 'None', rerender: true, options: data => data.suppliers.map(s => [s.EntityID, s.Name]), hint: 'Optional' },
       { k: 'Amount', label: 'Amount (net of VAT)', kind: 'money', required: true, hint: 'Per occurrence. A negative amount is a refund or credit.' },
       { k: 'VatRate', label: 'VAT rate', kind: 'pct', min: 0, max: 100 },
@@ -127,8 +127,9 @@ T.screens = T.screens || {};
     usageNote: (r, data) => { const n = data.Accounts.rows.filter(a => a.GroupID === r.GroupID); return n.length ? `Accounts: ${n.map(a => a.Name).join(', ')}.` : 'No accounts in this group yet.'; }
   });
 
-  T.screens.overheads = T.tabbedScreen([
-    { id: 'overheads', label: 'Overheads', view: overheads },
+  // Overheads under Costs & funding; the chart of accounts under Administration
+  T.screens.overheads = overheads;
+  T.screens.accounts = T.tabbedScreen([
     { id: 'accounts', label: 'Accounts', view: accounts },
     { id: 'groups', label: 'Groups', view: groups }
   ]);

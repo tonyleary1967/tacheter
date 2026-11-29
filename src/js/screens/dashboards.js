@@ -29,9 +29,9 @@ T.screens = T.screens || {};
         top.replaceChildren(...[
           picker,
           editing ? null : h('button.primary.small', { onclick: () => edit(null) }, '+ New dashboard'),
-          editing || !currentId ? null : h('button.small', { onclick: () => edit(currentId) }, 'Edit'),
-          editing ? null : h('button.small', { onclick: () => T.go('analysis') }, 'Reports in Analysis'),
-          editing ? null : h('button.small', { onclick: addStandard, title: 'Adds ready-made reports and an Overview dashboard (existing ones are kept)' }, 'Add ready-made reports')
+          editing || !currentId ? null : h('button.small', { onclick: () => edit(currentId), 'data-write': '' }, 'Edit'),
+          editing || !T.can('analysis') ? null : h('button.small', { onclick: () => T.go('analysis') }, 'Reports in Analysis'),
+          editing ? null : h('button.small', { onclick: addStandard, 'data-write': '', title: 'Adds ready-made reports and an Overview dashboard (existing ones are kept)' }, 'Add ready-made reports')
         ].filter(Boolean));
 
         T.clear(body);
@@ -51,7 +51,7 @@ T.screens = T.screens || {};
           const cell = h('section.dash-item' + (item.size === 'wide' ? '.wide' : ''));
           if (!r) { cell.append(h('p.empty', 'This report has been deleted.')); grid.append(cell); continue; }
           const out = h('div');
-          cell.append(h('div.dash-head', h('h3', r.name), h('button.link.small', { onclick: () => { T.pendingReport = r.id; T.go('analysis'); } }, 'Open in Analysis')), out);
+          cell.append(h('div.dash-head', h('h3', r.name), !T.can('analysis') ? null : h('button.link.small', { onclick: () => { T.pendingReport = r.id; T.go('analysis'); } }, 'Open in Analysis')), out);
           try { T.showReport(out, Object.assign(T.defaultReportDef(data.values, data.dimValues), r.def), data); }
           catch (e) { out.append(h('p.status.bad', 'Couldn’t draw this report: ' + (e.message || e))); }
           grid.append(cell);

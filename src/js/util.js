@@ -132,12 +132,14 @@ window.T = window.T || {};
   T.askText = function (message, opts = {}) {
     return new Promise(resolve => {
       let done = false;
-      const input = T.h('input', { value: opts.value || '', maxlength: opts.maxlength || 60 });
+      const input = T.h('input', opts.password
+        ? { type: 'password', inputmode: 'numeric', autocomplete: 'off', maxlength: 12 }
+        : { value: opts.value || '', maxlength: opts.maxlength || 60 });
       const err = T.h('span.field-error');
       const close = answer => { if (done) return; done = true; document.removeEventListener('keydown', onKey, true); overlay.remove(); resolve(answer); };
       const submit = () => {
         const v = input.value.trim();
-        const e = !v ? 'Enter a name' : (opts.validate ? opts.validate(v) : null);
+        const e = !v ? (opts.password ? 'Enter your PIN' : 'Enter a name') :(opts.validate ? opts.validate(v) : null);
         if (e) { err.textContent = e; input.classList.add('invalid'); return; }
         close(v);
       };

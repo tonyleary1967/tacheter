@@ -18,6 +18,8 @@
  *   summary(draft, data) -> node          live card under the form
  *   blockDelete(rec, data) -> text|null   why it can't be deleted
  *   usageNote(rec, data) -> text|null
+ *   actions(rec, data, { store, reload }) -> extra buttons for a saved record
+ *   afterSave(id, store)                  runs after a save, before the list reloads
  *   heading(draft) -> text
  */
 window.T = window.T || {};
@@ -198,6 +200,7 @@ window.T = window.T || {};
             h('div.action-bar',
               h('span.status#r_status_msg'),
               h('span.spacer'),
+              ...(!isNew && cfg.actions ? cfg.actions(rec, data, { store, reload: async () => { await load(); draft = null; original = null; renderFilters(); select(rec[cfg.key]); } }) : []),
               isNew ? null : h('button.danger', { onclick: remove, disabled: !!block, title: block || null }, 'Delete'),
               isNew || cfg.duplicate === false ? null : h('button', { onclick: duplicate, title: `Copy this ${cfg.noun} into a new one` }, 'Duplicate'),
               h('button#r_undo', { onclick: () => { const id = draft[cfg.key]; draft = null; original = null; select(id); } }, isNew ? 'Clear' : 'Undo changes'),
@@ -267,6 +270,7 @@ window.T = window.T || {};
               if (Object.keys(changedVals).length) await store.updateRows(cfg.table, cfg.key, [{ key: id, values: changedVals }]);
             }
             T.toast(isNew ? `Added ${id}` : `Saved ${id}`);
+            if (cfg.afterSave) await cfg.afterSave(id, store);
             await load();
             draft = null; original = null;
             renderFilters(); select(id);

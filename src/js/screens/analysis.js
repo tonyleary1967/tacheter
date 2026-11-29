@@ -18,6 +18,8 @@ T.screens = T.screens || {};
   T.loadReportData = async function (store) {
     let ledger = null;
     try { ledger = (await store.loadTables(['Ledger'])).Ledger.rows; } catch (e) { ledger = null; }
+    // without Payroll access, pay is shown by line (Salaries, Pension…) and not by employee
+    if (ledger && T.can && !T.can('payroll')) ledger = ledger.map(r => (r.Source === 'Payroll' ? Object.assign({}, r, { Account: r.Line, SourceID: null }) : r));
     const values = await store.readValues(['_PlanStart', 'Plan_End', 'OPENING_BANK']);
     let cases = null;
     try { cases = await store.loadTables(['Cases', 'CaseValues']); } catch (e) { /* no cases yet */ }
@@ -147,9 +149,9 @@ T.screens = T.screens || {};
         bar.replaceChildren(...[
           picker,
           h('button.primary.small', { onclick: save, disabled: !!current && !isDirty() }, current ? 'Save' : 'Save as report…'),
-          current ? h('button.small', { onclick: saveAs }, 'Save as…') : null,
+          current ? h('button.small', { onclick: saveAs, 'data-write': '' }, 'Save as…') : null,
           current ? h('button.small.danger', { onclick: remove }, 'Delete') : null,
-          h('button.small', { onclick: send, title: 'Write this report, with Excel charts, to its own worksheet' }, 'Send to sheet'),
+          h('button.small', { onclick: send, 'data-write': '', title: 'Write this report, with Excel charts, to its own worksheet' }, 'Send to sheet'),
           h('span.status', current ? (isDirty() ? `${current.name}: unsaved changes` : current.name) : '')].filter(Boolean));
       }
       async function open(id) {
