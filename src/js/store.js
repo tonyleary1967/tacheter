@@ -59,6 +59,15 @@ window.T = window.T || {};
       });
     }
 
+    /** The cells selected in Excel: { address, values } (dates come as serial numbers) */
+    async readSelection() {
+      return Excel.run(async ctx => {
+        const r = ctx.workbook.getSelectedRange().load('address,values,rowCount');
+        await ctx.sync();
+        return { address: r.address, values: r.values };
+      });
+    }
+
     async readValues(refs) {
       return Excel.run(async ctx => {
         const ranges = refs.map(ref => {
@@ -352,6 +361,7 @@ window.T = window.T || {};
       return out;
     }
     async readValues(refs) { return Object.fromEntries(refs.map(r => [r, this.values[r] ?? null])); }
+    async readSelection() { throw new Error('Reading the Excel selection only works inside Excel - in the preview, choose a file or paste instead'); }
     async writeValues(map) { Object.assign(this.values, map); }
     async addRows(name, records) {
       const t = this.tables[name];

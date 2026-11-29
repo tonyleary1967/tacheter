@@ -27,6 +27,7 @@ window.T = window.T || {};
     { id: 'entities', group: 'trading', form: true, title: 'Customers and suppliers', text: 'Who you trade with, and the contract terms that apply', icon: '👥' },
     { id: 'products', group: 'trading', form: true, title: 'Products', text: 'Products, their elements and supplier costs', icon: '📦' },
     { id: 'terms', group: 'trading', form: true, title: 'Commercial terms', text: 'The library of payment, returns, fee and other terms', icon: '📄' },
+    { id: 'import', group: 'trading', title: 'Import data', text: 'Bring in orders from QuickBooks, CSV files or Excel', icon: '📥' },
     { id: 'overheads', group: 'costs', form: true, title: 'Overheads', text: 'Operating costs by account', icon: '🏢' },
     { id: 'payroll', group: 'costs', form: true, title: 'Payroll', text: 'Employees, salaries, pension and benefits', icon: '🧑‍💼' },
     { id: 'funding', group: 'costs', form: true, title: 'Funding', text: 'Equity, loans and grants', icon: '💷' },
@@ -46,6 +47,7 @@ window.T = window.T || {};
   T.AREA_NOTES = {
     reports: 'Edit or Manage: can build the model', analysis: 'Edit or Manage: can save reports and send them to sheets',
     dashboards: 'Edit or Manage: can create and change dashboards', users: 'Only for administrators',
+    import: 'Edit or Manage: can import (also needs Edit on Orders, and on Customers to create them)',
     payroll: 'None also hides individual employees in Analysis'
   };
 
@@ -62,8 +64,8 @@ window.T = window.T || {};
   /** The ready-made roles, each including what the one before it can do */
   T.PRESET_ROLES = (function () {
     const all = lvl => Object.fromEntries(T.MENU.map(m => [m.id, lvl]));
-    const general = Object.assign(all('View'), { payroll: 'None', users: 'None', accounts: 'None' });
-    const enterer = Object.assign({}, general, { orders: 'Edit', entities: 'Edit', products: 'Edit', terms: 'Edit', overheads: 'Edit', funding: 'Edit', accounts: 'View' });
+    const general = Object.assign(all('View'), { payroll: 'None', users: 'None', accounts: 'None', import: 'None' });
+    const enterer = Object.assign({}, general, { orders: 'Edit', entities: 'Edit', products: 'Edit', terms: 'Edit', overheads: 'Edit', funding: 'Edit', accounts: 'View', import: 'Edit' });
     const power = Object.assign(all('Manage'), { users: 'None' });
     return [
       { RoleID: 'RL01', Name: 'System admin', Description: 'Can change anything, including users and roles', Locked: 'Yes', levels: all('Manage') },
@@ -103,6 +105,9 @@ window.T = window.T || {};
     for (const m of T.MENU) out[m.id] = 0;
     if (!role) return out;
     if (isYes(role.Locked)) { for (const m of T.MENU) out[m.id] = 3; return out; }
+    // screens added after the role was saved: a ready-made role takes its preset level, others get None
+    const preset = T.PRESET_ROLES.find(r => r.RoleID === roleId);
+    if (preset) for (const m of T.MENU) out[m.id] = Math.max(0, T.LEVELS.indexOf(preset.levels[m.id]));
     for (const p of access.perms) if (p.RoleID === roleId && p.Area in out) out[p.Area] = Math.max(0, T.LEVELS.indexOf(p.Level));
     return out;
   };

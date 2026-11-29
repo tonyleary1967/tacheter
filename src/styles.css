@@ -340,3 +340,17 @@ table.perm-grid select { min-width: 96px; }
 /* View-only screens: no adding, saving or deleting; Edit without Manage: no deleting */
 main.ro .action-bar button, main.ro .toolbar button.primary, main.ro .report-bar button.primary, main.ro #build, main.ro [data-write] { display: none; }
 main.ro button.danger, main.no-del button.danger { display: none; }
+
+/* ---------- import ---------- */
+.import .toolbar { flex-wrap: wrap; margin-bottom: 8px; }
+.paste-box { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.paste-box[hidden] { display: none; }
+textarea.paste { width: 100%; font: 12px/1.4 Consolas, Menlo, monospace; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.chip-check { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 12px; }
+table.preview td, table.check-rows td, table.imports td, table.names td { text-align: left; }
+table.check-rows td.notes { white-space: normal; min-width: 200px; color: var(--muted); }
+table.names select { min-width: 220px; }
+table.names tr.group-row th { text-align: left; color: var(--accent); position: static; padding-top: 8px; }
+.chip-check input { width: auto; margin: 0; }
+.import h3 + .grid2, .import .grid2 + h3 { margin-top: 10px; }
