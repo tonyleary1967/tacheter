@@ -74,8 +74,11 @@ window.T = window.T || {};
       box.addEventListener('toggle', () => { const s = folded().filter(x => x !== g.id); if (!box.open) s.push(g.id); setFolded(s); });
       return box;
     }).filter(Boolean);
+    const st = T.workbookState;
     main.append(...[
       h('p.lead', `Hello ${T.session ? T.session.user.Name : ''}. Choose what to enter, change or report on. Everything you save goes straight into the Tacheter workbook.`),
+      st && !st.complete && T.can('setup', 'Edit') ? h('div.notice', `This workbook is missing ${st.missingTables.length ? st.missingTables.length + ' Tacheter table' + (st.missingTables.length === 1 ? '' : 's') : 'some Tacheter names'}. `,
+        h('button.link', { onclick: () => T.go('setup') }, 'Open Workbook set-up')) : null,
       ...(groups.length ? groups : [h('p.empty', 'Your role doesn’t include any screens yet - ask your Tacheter administrator.')]),
       document.body.dataset.version ? h('p.hint.version', 'Version ' + document.body.dataset.version) : null
     ].filter(Boolean));
@@ -108,6 +111,15 @@ window.T = window.T || {};
     main.classList.remove('ro', 'no-del');
     document.getElementById('back').hidden = true;
     document.getElementById('title').textContent = 'Tacheter';
+    // a workbook without the Tacheter tables: offer to set it up first
+    try {
+      T.workbookState = await T.workbookStatus(T.store);
+      if (T.workbookState.blank) {
+        await T.firstRunSetup(main, T.store, T.workbookState);
+        T.workbookState = await T.workbookStatus(T.store);
+        T.clear(main);
+      }
+    } catch (e) { console.error(e); T.workbookState = null; }
     await T.signIn(main, T.store);
     renderUser();
     T.go('home');

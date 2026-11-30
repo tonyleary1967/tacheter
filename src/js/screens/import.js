@@ -1,6 +1,6 @@
-/* Tacheter add-in: Import data screen - orders from a QuickBooks Online export, any delimited text file,
- * pasted cells or a selection in Excel. Source -> layout -> column mapping -> check -> import; past imports
- * can be undone. The engine is in import.js. */
+/* Tacheter add-in: Import data screen - orders, customers and suppliers, or products, from a QuickBooks Online
+ * export, any delimited text file, pasted cells or a selection in Excel. Source -> layout -> column mapping ->
+ * check -> import; past imports can be undone. The engine and the targets are in import.js. */
 window.T = window.T || {};
 T.screens = T.screens || {};
 
@@ -8,54 +8,65 @@ T.screens = T.screens || {};
   'use strict';
   const { h } = T;
   const MAX_ROWS = 300;
+  const LAST_TARGET = 'tacheter.importTarget';
 
   T.screens.import = {
     async mount(root, store) {
-      let d = await T.loadOrderImportData(store);
+      const targets = Object.entries(T.IMPORT_TARGETS);
+      let targetKey = (() => { try { return localStorage.getItem(LAST_TARGET) || 'Orders'; } catch (e) { return 'Orders'; } })();
+      if (!T.IMPORT_TARGETS[targetKey]) targetKey = 'Orders';
+      let target = T.IMPORT_TARGETS[targetKey];
+      let d = await target.load(store);
       let log = await T.loadImportLog(store);
       let src = null;                 // { name, rows }
       let headerRow = 1, groups = false, parsed = null, checked = null;
       let mapId = '';
       let def = freshDef();
       let showAll = false, busy = false;
-      const canOrders = T.can('orders', 'Edit'), canCustomers = T.can('entities', 'Edit');
+      const canCustomers = T.can('entities', 'Edit'), canTerms = T.can('terms', 'Edit');
+      const canTarget = () => T.can(target.area, 'Edit');
 
       function freshDef() {
-        const actual = d.RevStatus.rows.find(r => r.RepType === 'Actual');
-        return { target: 'Orders', map: {}, refCols: [], dateFormat: 'auto', fixed: { Status: actual ? actual.Status : '', Version: '' },
-          createCustomers: false, newCustomerType: '', aliases: { customer: {}, product: {} }, headerRow: null, groups: null };
+        return Object.assign({ target: targetKey, map: {}, refCols: [], dateFormat: 'auto', headerRow: null, groups: null }, target.fresh(d));
+      }
+      async function setTarget(key) {
+        targetKey = key; target = T.IMPORT_TARGETS[key];
+        try { localStorage.setItem(LAST_TARGET, key); } catch (e) { /* storage blocked */ }
+        d = await target.load(store);
+        mapId = ''; def = freshDef();
+        if (src) reparse(true); else render();
       }
 
       const body = h('div.import');
       root.replaceChildren(
-        h('p.lead', 'Bring orders in from a QuickBooks Online report, a CSV or text file, or cells in Excel. Nothing is written until you click Import, and an import can be undone.'),
+        h('p.lead', 'Bring in orders, customers and suppliers, or products from QuickBooks Online, a CSV or text file, or cells in Excel. Nothing is written until you click Import, and an import can be undone.'),
         body);
 
       // ---------- reading the source ----------
       function useRows(name, rows, keepLayout) {
         src = { name, rows: rows.map(r => r.map(v => (v === undefined ? null : v))) };
         if (!keepLayout || !def.headerRow) headerRow = T.guessHeaderRow(src.rows); else headerRow = def.headerRow;
-        groups = keepLayout && def.groups !== null ? def.groups : T.looksGrouped(src.rows, headerRow);
+        groups = keepLayout && def.groups !== null && def.groups !== undefined ? def.groups : (targetKey === 'Orders' && T.looksGrouped(src.rows, headerRow));
         reparse(!keepLayout);
       }
       function reparse(guess) {
         parsed = T.importRecords(src.rows, headerRow, groups);
         if (guess) {
-          const g = T.guessOrderMapping(parsed.headers, groups && parsed.groupCount > 0);
+          const g = target.guess(parsed.headers, groups && parsed.groupCount > 0);
           def.map = g.map; def.refCols = g.refCols;
         }
         recheck();
       }
       function recheck() {
-        checked = src ? T.checkOrderImport(parsed.records, def, d) : null;
+        checked = src ? target.check(parsed.records, def, d) : null;
         render();
       }
 
       async function readFile(file) {
         if (!file) return;
         try {
-          const text = await file.text();
-          const p = T.parseDelimited(text);
+          const t = await file.text();
+          const p = T.parseDelimited(t);
           useRows(file.name, p.rows, !!mapId);
           T.toast(`Read ${p.rows.length} lines from ${file.name}`);
         } catch (e) { T.toast('Couldn’t read the file: ' + (e.message || e), 'bad'); }
@@ -63,23 +74,26 @@ T.screens = T.screens || {};
       async function readSelection() {
         try {
           const s = await store.readSelection();
-          if (!s.values.length || s.values.length < 2) { T.toast('Select the report’s cells in Excel first (including the column headings)', 'bad'); return; }
+          if (!s.values.length || s.values.length < 2) { T.toast('Select the cells in Excel first (including the column headings)', 'bad'); return; }
           useRows(`Excel ${s.address}`, s.values, !!mapId);
           T.toast(`Read ${s.values.length} rows from ${s.address}`);
         } catch (e) { T.toast(e.message || String(e), 'bad'); }
       }
-      function readPaste(text) {
-        if (!text.trim()) { T.toast('Paste the cells first', 'bad'); return; }
-        const p = T.parseDelimited(text);
+      function readPaste(t) {
+        if (!t.trim()) { T.toast('Paste the cells first', 'bad'); return; }
+        const p = T.parseDelimited(t);
         useRows('Pasted cells', p.rows, !!mapId);
       }
 
       // ---------- saved mappings ----------
+      const myMaps = () => log.maps.filter(m => m.target === targetKey);
       function applyMap(id) {
         mapId = id;
         const m = log.maps.find(x => x.id === id);
         def = m ? Object.assign(freshDef(), JSON.parse(JSON.stringify(m.def))) : freshDef();
-        if (!def.aliases) def.aliases = { customer: {}, product: {} };
+        const fresh = target.fresh(d);
+        def.aliases = Object.assign({}, fresh.aliases, def.aliases || {});
+        def.fixed = Object.assign({}, fresh.fixed, def.fixed || {});
         if (src) { if (m && def.headerRow) headerRow = def.headerRow; if (m && def.groups !== null && def.groups !== undefined) groups = def.groups; reparse(!m); }
         else render();
       }
@@ -89,7 +103,7 @@ T.screens = T.screens || {};
           validate: v => (log.maps.some(m => (asNew || m.id !== mapId) && m.name.toLowerCase() === v.toLowerCase()) ? 'A mapping already has that name' : null) });
         if (!name) return;
         try {
-          const saved = Object.assign({}, def, { headerRow, groups });
+          const saved = Object.assign({}, def, { target: targetKey, headerRow, groups });
           mapId = await T.saveImportMap(store, log.maps, asNew ? null : mapId || null, name, saved);
           log = await T.loadImportLog(store);
           T.toast(`Saved mapping ${name}`); render();
@@ -104,25 +118,24 @@ T.screens = T.screens || {};
 
       // ---------- import and undo ----------
       async function runImport() {
-        const n = checked.counts.add + checked.counts.update;
-        const extra = checked.newCustomers.length && def.createCustomers ? ` and create ${checked.newCustomers.length} customer${checked.newCustomers.length > 1 ? 's' : ''}` : '';
-        const skipped = checked.counts.error ? ` ${checked.counts.error} row${checked.counts.error > 1 ? 's' : ''} with problems will be left out.` : '';
-        if (!(await T.confirm(`Add ${checked.counts.add} and update ${checked.counts.update} order${n === 1 ? '' : 's'}${extra}?${skipped} You can undo the whole import afterwards.`, { title: 'Import', ok: 'Import' }))) return;
+        const c = checked.counts;
+        const skipped = c.error ? ` ${c.error} row${c.error > 1 ? 's' : ''} with problems will be left out.` : '';
+        if (!(await T.confirm(`Add ${c.add} and update ${c.update} ${c.add + c.update === 1 ? target.one : target.many}${target.created(checked, def)}?${skipped} You can undo the whole import afterwards.`, { title: 'Import', ok: 'Import' }))) return;
         busy = true; render();
         try {
-          const r = await T.runOrderImport(store, checked, def, d, src.name);
-          T.toast(`Import ${r.importId}: ${r.added} added, ${r.updated} updated${r.created ? `, ${r.created} customers created` : ''}`);
-          d = await T.loadOrderImportData(store);
+          const r = await target.run(store, checked, def, d, src.name);
+          T.toast(`Import ${r.importId}: ${r.added} added, ${r.updated} updated${r.created ? `, ${r.created} created` : ''}`);
+          d = await target.load(store);
           log = await T.loadImportLog(store);
           busy = false; recheck();
         } catch (e) { busy = false; render(); T.toast('Import failed: ' + (e.message || e), 'bad'); }
       }
       async function undo(imp) {
-        if (!(await T.confirm(`Undo import ${imp.ImportID} (${imp.Source})? Orders it added are removed, orders it changed are put back, and customers it created are removed if nothing else uses them. Edits made to those orders since will be lost.`, { title: 'Undo import', ok: 'Undo import', danger: true }))) return;
+        if (!(await T.confirm(`Undo import ${imp.ImportID} (${imp.Source})? What it added is removed and what it changed is put back. Customers, suppliers and terms it created are kept if something else now uses them. Edits made to those records since will be lost.`, { title: 'Undo import', ok: 'Undo import', danger: true }))) return;
         try {
           const r = await T.undoImport(store, imp.ImportID);
-          T.toast(`Undone: ${r.removed} removed, ${r.restored} put back${r.customers ? `, ${r.customers} customers removed` : ''}${r.keptCustomers ? ` (${r.keptCustomers} kept: now used elsewhere)` : ''}`);
-          d = await T.loadOrderImportData(store);
+          T.toast(`Undone: ${r.removed} removed, ${r.restored} put back${r.kept ? ` (${r.kept} kept: now used elsewhere)` : ''}`);
+          d = await target.load(store);
           log = await T.loadImportLog(store);
           if (src) recheck(); else render();
         } catch (e) { T.toast('Couldn’t undo: ' + (e.message || e), 'bad'); }
@@ -138,25 +151,28 @@ T.screens = T.screens || {};
         const file = h('input', { type: 'file', accept: '.csv,.txt,.tsv,text/csv,text/plain', hidden: true, onchange: ev => readFile(ev.target.files[0]) });
         const paste = h('textarea.paste', { rows: 4, placeholder: 'Copy the cells (with their headings) in Excel or another program, then paste here' });
         const pasteBox = h('div.paste-box', { hidden: true }, paste, h('button.small', { onclick: () => readPaste(paste.value) }, 'Use pasted cells'));
+        const maps = myMaps();
         return h('section.card',
           h('h3', '1. What to import'),
           h('div.toolbar',
-            h('select', { 'aria-label': 'Import into', disabled: true }, h('option', 'Orders')),
+            h('select', { 'aria-label': 'Import into', onchange: ev => setTarget(ev.target.value) },
+              targets.map(([k, t]) => h('option', { value: k, selected: k === targetKey }, t.label))),
             h('select', { 'aria-label': 'Saved mapping', onchange: ev => applyMap(ev.target.value) },
-              h('option', { value: '' }, log.maps.length ? 'New mapping' : 'No saved mappings yet'),
-              log.maps.map(m => h('option', { value: m.id, selected: m.id === mapId }, m.name)))),
+              h('option', { value: '' }, maps.length ? 'New mapping' : 'No saved mappings yet'),
+              maps.map(m => h('option', { value: m.id, selected: m.id === mapId }, m.name)))),
           h('div.toolbar',
             h('button.primary.small', { onclick: () => file.click() }, 'Choose a file…'), file,
-            store.isLive ? h('button.small', { onclick: readSelection, title: 'Open the report in Excel, select its cells including the headings, then click here' }, 'Use selected cells in Excel') : null,
+            store.isLive ? h('button.small', { onclick: readSelection, title: 'Open the export in Excel, select its cells including the headings, then click here' }, 'Use selected cells in Excel') : null,
             h('button.small', { onclick: () => { pasteBox.hidden = !pasteBox.hidden; if (!pasteBox.hidden) paste.focus(); } }, 'Paste cells')),
           pasteBox,
-          h('p.hint', 'QuickBooks Online: Reports › Sales by Customer Detail (or Sales by Product/Service Detail), set the dates, then Export › Export to CSV or Excel. A CSV can be chosen here; an Excel export can be opened and its cells selected.'),
+          h('p.hint', target.hint),
+          !canTarget() ? h('p.status.bad', `Your role can’t change ${target.many}, so it can check a file but not import it.`) : null,
           src ? h('p.small', h('strong', src.name), ` · ${src.rows.length} lines read`) : null);
       }
 
       function layoutCard() {
         const shown = parsed.records.slice(0, 6);
-        const cols = (groups && parsed.groupCount ? [T.GROUP_COLUMN] : []).concat(parsed.headers.filter(hd => parsed.records.some(r => r[hd] !== null && String(r[hd]).trim() !== '')));
+        const cols = columnsWithData();
         const cell = (r, c) => { const v = c === T.GROUP_COLUMN ? r._group : r[c]; return typeof v === 'number' && c.toLowerCase().includes('date') ? T.formatDate(v) : (v ?? ''); };
         return h('section.card',
           h('h3', '2. Layout'),
@@ -164,9 +180,9 @@ T.screens = T.screens || {};
             h('div.field', h('label', { for: 'im_head' }, 'Column headings are on line'),
               h('input#im_head', { type: 'number', min: 1, max: src.rows.length, value: headerRow, onchange: ev => { headerRow = Math.max(1, Math.min(src.rows.length, +ev.target.value || 1)); reparse(!mapId); } }),
               h('span.hint', `Lines above it (report title, dates) are ignored. ${parsed.skipped ? parsed.skipped + ' total lines left out.' : ''}`)),
-            h('div.field', h('label', { for: 'im_datefmt' }, 'Dates in the file'),
+            target.fields.some(f => f.k === 'date') ? h('div.field', h('label', { for: 'im_datefmt' }, 'Dates in the file'),
               h('select#im_datefmt', { onchange: ev => { def.dateFormat = ev.target.value; recheck(); } },
-                T.DATE_FORMATS.map(([v, l]) => h('option', { value: v, selected: def.dateFormat === v }, v === 'auto' && checked ? `${l} (${checked.dateFormat === 'mdy' ? 'mm/dd' : 'dd/mm'})` : l)))),
+                T.DATE_FORMATS.map(([v, l]) => h('option', { value: v, selected: def.dateFormat === v }, v === 'auto' && checked && checked.dateFormat ? `${l} (${checked.dateFormat === 'mdy' ? 'mm/dd' : 'dd/mm'})` : l)))) : null,
             h('div.field.span2', h('label.check', h('input', { type: 'checkbox', checked: groups, onchange: ev => { groups = ev.target.checked; reparse(!mapId); } }),
               ' Lines with only a name are headings (e.g. the customer in a QuickBooks detail report)'),
               h('span.hint', groups ? `${parsed.groupCount} heading lines found; their text is the “${T.GROUP_COLUMN}” column.` : 'Off: every line below the headings is a record.'))),
@@ -174,111 +190,138 @@ T.screens = T.screens || {};
           h('div.scroll-x', h('table.data.preview', h('thead', h('tr', h('th', 'Line'), cols.map(c => h('th', c)))),
             h('tbody', shown.map(r => h('tr', h('td', String(r._line)), cols.map(c => h('td', String(cell(r, c))))))))));
       }
+      // only columns with something in them (QuickBooks has an empty first column beside the headings)
+      const columnsWithData = () => (groups && parsed.groupCount ? [T.GROUP_COLUMN] : []).concat(parsed.headers.filter(hd => parsed.records.some(r => r[hd] !== null && String(r[hd]).trim() !== '')));
 
       function mapCard() {
-        // only columns with something in them (QuickBooks has an empty first column beside the headings)
-        const options = (groups && parsed.groupCount ? [T.GROUP_COLUMN] : []).concat(parsed.headers.filter(hd => parsed.records.some(r => r[hd] !== null && String(r[hd]).trim() !== '')));
-        const fields = T.ORDER_IMPORT_FIELDS.map(f => h('div.field',
+        const options = columnsWithData();
+        const fields = target.fields.map(f => h('div.field',
           h('label', { for: 'im_f_' + f.k }, f.label + (f.required ? ' *' : '')),
           h('select', { id: 'im_f_' + f.k, class: f.required && !def.map[f.k] ? 'invalid' : null, onchange: ev => { if (ev.target.value) def.map[f.k] = ev.target.value; else delete def.map[f.k]; recheck(); } },
             h('option', { value: '' }, f.required ? 'Choose a column…' : '— not in the file —'),
             options.map(o => h('option', { value: o, selected: def.map[f.k] === o }, o))),
           f.hint ? h('span.hint', f.hint) : null));
-        const custTypes = d.EntityTypes.rows.filter(t => t.Relationship === 'Customer');
         return h('section.card',
           h('h3', '3. Match the columns'),
           h('div.grid2', fields),
-          h('div.field.span2', h('span.label', 'Reference (to update these orders next time)'),
+          target.refs ? h('div.field.span2', h('span.label', 'Reference (to update these orders next time)'),
             h('div.chips', options.map(o => h('label.chip-check', h('input', { type: 'checkbox', checked: def.refCols.includes(o), onchange: ev => {
               def.refCols = ev.target.checked ? def.refCols.concat(o) : def.refCols.filter(x => x !== o); recheck(); } }), ' ' + o))),
             h('span.hint', def.refCols.length ? 'With the product added, this identifies each line. Importing the same lines again updates those orders instead of adding them twice.'
-              : 'None chosen: every import adds new orders, so importing the same report twice would double them. In QuickBooks, choose Num (the invoice number).')),
-          h('h3', 'For every imported order'),
-          h('div.grid2',
-            h('div.field', h('label', { for: 'im_status' }, 'Status *'),
-              h('select#im_status', { class: def.fixed.Status ? null : 'invalid', onchange: ev => { def.fixed.Status = ev.target.value; recheck(); } },
-                h('option', { value: '' }, 'Choose…'), d.RevStatus.rows.map(r => h('option', { value: r.Status, selected: def.fixed.Status === r.Status }, r.RepType ? `${r.Status} (${r.RepType})` : r.Status))),
-              h('span.hint', 'Sets the scenario: QuickBooks sales are normally Actual')),
+              : 'None chosen: every import adds new orders, so importing the same report twice would double them. In QuickBooks, choose Num (the invoice number).')) : null,
+          ...fixedFields());
+      }
+
+      // the choices that apply to every imported record, per target
+      function fixedFields() {
+        const sel = (id, label, value, opts, onchange, hint, required) => h('div.field', h('label', { for: id }, label + (required ? ' *' : '')),
+          h('select', { id, class: required && !value ? 'invalid' : null, onchange: ev => { onchange(ev.target.value); recheck(); } },
+            required ? h('option', { value: '' }, 'Choose…') : null, opts.map(([v, l]) => h('option', { value: v, selected: value === v }, l))),
+          hint ? h('span.hint', hint) : null);
+        const check = (label, on, set, disabled, why) => h('div.field.span2', h('label.check', h('input', { type: 'checkbox', checked: !!on, disabled: disabled || null, onchange: ev => { set(ev.target.checked); recheck(); } }), ' ' + label),
+          disabled && why ? h('span.hint', why) : null);
+        const types = rel => d.EntityTypes.rows.filter(t => t.Relationship === rel).map(t => [t.TypeID, t.Type]);
+        const f = def.fixed;
+        if (targetKey === 'Orders') {
+          return [h('h3', 'For every imported order'), h('div.grid2',
+            sel('im_status', 'Status', f.Status, d.RevStatus.rows.map(r => [r.Status, r.RepType ? `${r.Status} (${r.RepType})` : r.Status]), v => { f.Status = v; }, 'Sets the scenario: QuickBooks sales are normally Actual', true),
             h('div.field', h('label', { for: 'im_ver' }, 'Version'),
-              h('input#im_ver', { value: def.fixed.Version || '', maxlength: 40, placeholder: 'Optional', onchange: ev => { def.fixed.Version = ev.target.value.trim(); recheck(); } }),
+              h('input#im_ver', { value: f.Version || '', maxlength: 40, placeholder: 'Optional', onchange: ev => { f.Version = ev.target.value.trim(); recheck(); } }),
               h('span.hint', def.map.version ? 'Used where the Version column is blank' : 'Optional, e.g. FC Q3-26')),
-            h('div.field.span2', h('label.check', h('input', { type: 'checkbox', checked: !!def.createCustomers, disabled: !canCustomers || null, onchange: ev => { def.createCustomers = ev.target.checked; recheck(); } }),
-              ' Create customers that aren’t in Tacheter yet'),
-              !canCustomers ? h('span.hint', 'Your role can’t add customers: match each new name to an existing customer instead.') : null),
-            def.createCustomers ? h('div.field', h('label', { for: 'im_ctype' }, 'Type for new customers *'),
-              h('select#im_ctype', { class: def.newCustomerType ? null : 'invalid', onchange: ev => { def.newCustomerType = ev.target.value; recheck(); } },
-                h('option', { value: '' }, 'Choose…'), custTypes.map(t => h('option', { value: t.TypeID, selected: def.newCustomerType === t.TypeID }, t.Type))),
-              h('span.hint', 'They also get the standard 30-day payment and GBP terms')) : null));
+            check('Create customers that aren’t in Tacheter yet', def.createCustomers, v => { def.createCustomers = v; }, !canCustomers, 'Your role can’t add customers: match each new name to an existing customer instead.'),
+            def.createCustomers ? sel('im_ctype', 'Type for new customers', def.newCustomerType, types('Customer'), v => { def.newCustomerType = v; }, 'They also get the standard 30-day payment and GBP terms', true) : null)];
+        }
+        if (targetKey === 'Entities') {
+          return [h('h3', 'For every imported record'), h('div.grid2',
+            sel('im_rel', 'Import as', f.Relationship, [['Customer', 'Customers'], ['Supplier', 'Suppliers'], ['', 'The file says which (column above)']], v => { f.Relationship = v; }),
+            sel('im_estatus', 'Status for new ones', f.Status, [['', '—']].concat(d.EntityStatus.rows.map(s => [s.Status, s.Status])), v => { f.Status = v; }),
+            f.Relationship !== 'Supplier' ? sel('im_ctype', 'Type for new customers', f.CustomerType, types('Customer'), v => { f.CustomerType = v; }, def.map.type ? 'Where the Type column doesn’t match a Tacheter type' : null, true) : null,
+            f.Relationship !== 'Customer' ? sel('im_stype', 'Type for new suppliers', f.SupplierType, types('Supplier'), v => { f.SupplierType = v; }, def.map.type ? 'Where the Type column doesn’t match a Tacheter type' : null, true) : null,
+            check('Create payment and currency terms that aren’t in Tacheter yet (e.g. Net 45)', def.createTerms, v => { def.createTerms = v; }, !canTerms, 'Your role can’t add commercial terms: unmatched terms are left as they are.')),
+          h('p.hint', 'New customers and suppliers get the file’s terms, and the standard 30-day payment and GBP terms where the file gives none. A name already in Tacheter is updated: its type, status and the terms the file gives.')];
+        }
+        // Products
+        return [h('h3', 'For every imported product'), h('div.grid2',
+          h('div.field', h('label', { for: 'im_margin' }, 'Default margin %'),
+            h('input#im_margin', { value: f.Margin ?? '', inputmode: 'decimal', onchange: ev => { f.Margin = ev.target.value.trim(); recheck(); } }),
+            h('span.hint', 'For new products with no margin, or no price and cost, in the file')),
+          sel('im_etype', 'Element type for costs', f.ElementType, d.ElementTypes.rows.map(t => [t.Type, t.Type]), v => { f.ElementType = v; }, 'A product with a cost gets one element of this type', !!def.map.cost),
+          sel('im_cur', 'Cost currency', f.Currency, d.Fx.rows.map(x => [x.Currency, x.Currency]), v => { f.Currency = v; }, def.map.currency ? 'Where the Currency column is blank' : null),
+          check('Create suppliers that aren’t in Tacheter yet', def.createSuppliers, v => { def.createSuppliers = v; }, !canCustomers, 'Your role can’t add suppliers: match each name to an existing supplier, or leave it blank.'),
+          def.createSuppliers ? sel('im_stype', 'Type for new suppliers', def.newSupplierType, types('Supplier'), v => { def.newSupplierType = v; }, 'They also get the standard 30-day payment and GBP terms', true) : null)];
       }
 
       function unknownCard() {
-        const u = checked.unknown;
-        if (!u.customer.length && !u.product.length) return null;
-        const pick = (kind, name, list, idKey) => {
+        const u = checked.unknown || {};
+        const kinds = target.unknownKinds.filter(k => (u[k.kind] || []).length);
+        if (!kinds.length) return null;
+        const pick = (k, name) => {
           const key = name.trim().toLowerCase().replace(/\s+/g, ' ');
+          const list = k.list(d).slice().sort((a, b) => String(a.Name).localeCompare(String(b.Name)));
+          def.aliases[k.kind] = def.aliases[k.kind] || {};
           return h('tr', h('td', name), h('td', h('select', { 'aria-label': 'Match for ' + name, onchange: ev => {
-            if (ev.target.value) def.aliases[kind][key] = ev.target.value; else delete def.aliases[kind][key]; recheck(); } },
-            h('option', { value: '' }, kind === 'customer' ? (def.createCustomers ? 'Create as a new customer' : 'Not matched (rows left out)') : 'Not matched (rows left out)'),
-            list.map(x => h('option', { value: x[idKey] }, x.Name)))));
+            if (ev.target.value) def.aliases[k.kind][key] = ev.target.value; else delete def.aliases[k.kind][key]; recheck(); } },
+            h('option', { value: '' }, (k.create && k.create(def)) || k.none || 'Not matched (rows left out)'),
+            list.map(x => h('option', { value: x[k.idKey], selected: def.aliases[k.kind][key] === x[k.idKey] }, x.Name)))));
         };
-        const customers = d.customers.slice().sort((a, b) => String(a.Name).localeCompare(String(b.Name)));
-        const products = d.Products.rows.filter(p => p.Status !== 'Deleted').sort((a, b) => String(a.Name).localeCompare(String(b.Name)));
         return h('section.card',
           h('h3', '4. Names not found in Tacheter'),
-          h('p.hint', 'Match each one to a Tacheter record. Matches are kept in the mapping when you save it, so next month they’re found by themselves.'),
+          h('p.hint', 'Match each one to a Tacheter record. Matches are kept in the mapping when you save it, so next time they’re found by themselves.'),
           h('div.scroll-x', h('table.data.names',
-            u.customer.length ? h('tbody', h('tr.group-row', h('th', { colspan: 2 }, `Customers (${u.customer.length})`)), u.customer.map(n => pick('customer', n, customers, 'EntityID'))) : null,
-            u.product.length ? h('tbody', h('tr.group-row', h('th', { colspan: 2 }, `Products (${u.product.length})`)), u.product.map(n => pick('product', n, products, 'ProductID'))) : null)));
+            kinds.map(k => h('tbody', h('tr.group-row', h('th', { colspan: 2 }, `${k.title} (${u[k.kind].length})`)), u[k.kind].map(n => pick(k, n)))))));
       }
 
       function checkCard() {
-        const c = checked.counts;
         const rows = checked.rows.filter(r => showAll ? r.action !== 'skip' : r.action === 'error');
         const label = { add: 'New', update: 'Update', same: 'No change', error: 'Problem', skip: 'Skipped' };
         const cls = { add: 'customer', update: 'type', same: 'type', error: 'warn', skip: 'type' };
+        const notes = r => r.messages.join('; ') || [r.action === 'update' && r.changes && Object.keys(r.changes).length ? 'Changes: ' + Object.keys(r.changes).join(', ') : '', ...(r.notes || [])].filter(Boolean).join('; ');
         return h('section.card',
           h('h3', `${unknownCard() ? 5 : 4}. Check`),
-          h('div.stats',
-            stat('New orders', c.add), stat('Updates', c.update), stat('Already up to date', c.same), stat('Problems', c.error, c.error > 0),
-            checked.newCustomers.length && def.createCustomers ? stat('New customers', checked.newCustomers.length) : null,
-            stat('Value', T.formatMoney(checked.rows.filter(r => r.action === 'add' || r.action === 'update').reduce((s, r) => s + (r.amount || 0), 0), 0))),
-          h('div.segmented', h('button', { class: !showAll ? 'on' : null, onclick: () => { showAll = false; render(); } }, `Problems (${c.error})`),
+          h('div.stats', target.stats(checked, def).filter(Boolean).map(([l, v, bad]) => stat(l, v, bad && v > 0))),
+          h('div.segmented', h('button', { class: !showAll ? 'on' : null, onclick: () => { showAll = false; render(); } }, `Problems (${checked.counts.error})`),
             h('button', { class: showAll ? 'on' : null, onclick: () => { showAll = true; render(); } }, 'All rows')),
           rows.length ? h('div.scroll-x', h('table.data.check-rows',
-            h('thead', h('tr', ['Line', '', 'Date', 'Customer', 'Product', 'Qty', 'Price', 'Reference', 'Notes'].map(t => h('th', t)))),
+            h('thead', h('tr', ['Line', ''].concat(target.columns.map(c => c[0]), ['Notes']).map(t => h('th', t)))),
             h('tbody', rows.slice(0, MAX_ROWS).map(r => h('tr',
-              h('td', String(r.line)), h('td', h('span.badge.' + cls[r.action], (r.values && r.values.Type === 'Return' && r.action !== 'error' ? 'Return · ' : '') + label[r.action])),
-              h('td', r.values ? T.formatDate(r.values['Order Date']) : ''), h('td', r.customerName || ''), h('td', r.productName || ''),
-              h('td', r.values ? String(r.values.Quantity ?? '') : ''), h('td', r.values && r.values['OR Sell Price'] !== null ? T.formatMoney(r.values['OR Sell Price']) : 'List price'),
-              h('td', r.ref || ''),
-              h('td.notes', r.messages.join('; ') || (r.action === 'update' ? 'Changes: ' + Object.keys(r.changes).join(', ') : (r.newCustomer ? 'New customer' : ''))))))))
+              h('td', String(r.line)), h('td', h('span.badge.' + cls[r.action], (target.badge ? target.badge(r) : '') + label[r.action])),
+              target.columns.map(c => h('td', r.action === 'skip' ? '' : String(c[1](r)))),
+              h('td.notes', notes(r)))))))
             : h('p.empty.small', showAll ? 'No rows.' : 'No problems.'),
           rows.length > MAX_ROWS ? h('p.hint', `Showing the first ${MAX_ROWS} of ${rows.length}.`) : null);
       }
       const stat = (label, value, bad) => h('div.stat', h('span.stat-label', label), h('span.stat-value' + (bad ? '.neg' : ''), String(value)));
 
+      function blockedReason() {
+        if (!canTarget()) return `Your role can’t change ${target.many}`;
+        if (targetKey === 'Orders' && def.createCustomers && checked.newCustomers.length && !def.newCustomerType) return 'Choose a type for new customers';
+        if (targetKey === 'Products' && def.createSuppliers && checked.newSuppliers.length && !def.newSupplierType) return 'Choose a type for new suppliers';
+        return null;
+      }
       function actionBar() {
         const n = checked.counts.add + checked.counts.update;
-        const blocked = !canOrders ? 'Your role can’t change orders' : (def.createCustomers && checked.newCustomers.length && !def.newCustomerType ? 'Choose a type for new customers' : null);
+        const blocked = blockedReason();
         return h('div.action-bar',
           h('span.status' + (blocked ? '.bad' : ''), blocked || (n ? '' : 'Nothing to import yet')), h('span.spacer'),
           mapId ? h('button', { onclick: deleteMap, 'data-write': '' }, 'Delete mapping') : null,
           mapId ? h('button', { onclick: () => saveMap(true), 'data-write': '' }, 'Save as new mapping…') : null,
           h('button', { onclick: () => saveMap(false), 'data-write': '' }, mapId ? 'Save mapping' : 'Save mapping…'),
-          h('button.primary', { onclick: runImport, disabled: busy || !n || !!blocked }, busy ? 'Importing…' : `Import ${n} order${n === 1 ? '' : 's'}`));
+          h('button.primary', { onclick: runImport, disabled: busy || !n || !!blocked }, busy ? 'Importing…' : `Import ${n} ${n === 1 ? target.one : target.many}`));
       }
 
       function historyCard() {
         if (!log.imports.length) return null;
+        const what = k => (T.IMPORT_TARGETS[k] ? T.IMPORT_TARGETS[k].label : k || '');
+        const canUndo = i => T.can((T.IMPORT_TARGETS[i.Target] || T.IMPORT_TARGETS.Orders).area, 'Edit');
         return h('section.card',
           h('h3', 'Previous imports'),
           h('div.scroll-x', h('table.data.imports',
-            h('thead', h('tr', ['Import', 'When', 'By', 'From', 'Added', 'Updated', 'Customers', ''].map(t => h('th', t)))),
+            h('thead', h('tr', ['Import', 'When', 'By', 'Into', 'From', 'Added', 'Updated', 'Created', ''].map(t => h('th', t)))),
             h('tbody', log.imports.slice(0, 20).map(i => h('tr',
-              h('td', i.ImportID), h('td', i.When || ''), h('td', i.User || ''), h('td', i.Source || ''),
+              h('td', i.ImportID), h('td', i.When || ''), h('td', i.User || ''), h('td', what(i.Target)), h('td', i.Source || ''),
               h('td', String(i.Added ?? '')), h('td', String(i.Updated ?? '')), h('td', String(i.Created ?? '')),
               h('td', String(i.Status || '').startsWith('Undone') ? h('span.muted.small', i.Status)
-                : h('button.small', { onclick: () => undo(i), 'data-write': '', disabled: !canOrders || null }, 'Undo'))))))));
+                : h('button.small', { onclick: () => undo(i), 'data-write': '', disabled: !canUndo(i) || null }, 'Undo'))))))));
       }
 
       render();

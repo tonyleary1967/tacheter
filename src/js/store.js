@@ -50,8 +50,11 @@ window.T = window.T || {};
           const columns = p.header.values[0];
           const firstFormulas = p.body.formulas[0] || [];
           const formulaColumns = columns.filter((c, i) => String(firstFormulas[i]).startsWith('='));
+          // a record has something in an input column (an empty table's one row of formulas isn't a record);
+          // a table of formulas only (AppliedFx) keeps every row with a value
+          const inputIdx = columns.map((c, i) => i).filter(i => !String(firstFormulas[i]).startsWith('='));
           const rows = p.body.values
-            .filter(r => r.some(v => v !== ''))
+            .filter(r => (inputIdx.length ? inputIdx.some(i => r[i] !== '') : r.some(v => v !== '')))
             .map(r => Object.fromEntries(columns.map((c, i) => [c, r[i] === '' ? null : r[i]])));
           out[p.name] = { columns, formulaColumns, rows, formulas: firstFormulas };
         }
@@ -107,8 +110,8 @@ window.T = window.T || {};
           const v = rec[c];
           return v === undefined || v === null ? '' : v;
         }));
-        // An empty table has one blank row: fill that instead of adding below it
-        const isBlank = body.formulas.length === 1 && first.every(f => f === '');
+        // An empty table has one blank row (perhaps with its formulas): fill that instead of adding below it
+        const isBlank = body.formulas.length === 1 && first.every(f => f === '' || String(f).startsWith('=')) && first.some(f => f === '');
         if (isBlank) {
           t.getDataBodyRange().getRow(0).values = [rows.shift()];
         }
@@ -320,6 +323,105 @@ window.T = window.T || {};
       return Excel.run(async ctx => { ctx.workbook.worksheets.getItem(name).activate(); await ctx.sync(); });
     }
 
+    /** What the workbook holds: { tables: [name], names: [name], sheets: [name] } */
+    async inventory() {
+      return Excel.run(async ctx => {
+        const t = ctx.workbook.tables.load('items/name'), n = ctx.workbook.names.load('items/name'), s = ctx.workbook.worksheets.load('items/name');
+        await ctx.sync();
+        return { tables: t.items.map(x => x.name), names: n.items.map(x => x.name), sheets: s.items.map(x => x.name) };
+      });
+    }
+
+    /** Set-up, step 1: a template table (template.js) with its header, number formats and seed rows - no formulas yet,
+     *  as they may use tables and names made later. Returns false if the table is there already. */
+    async buildTable(spec, rows) {
+      return Excel.run(async ctx => {
+        const existing = ctx.workbook.tables.getItemOrNullObject(spec.name);
+        let ws = ctx.workbook.worksheets.getItemOrNullObject(spec.sheet);
+        await ctx.sync();
+        if (!existing.isNullObject) return false;
+        if (ws.isNullObject) ws = ctx.workbook.worksheets.add(spec.sheet);
+        const m = spec.at.match(/^([A-Z]+)(\d+)$/);
+        const c0 = T.colNumber(m[1]), r0 = +m[2], n = spec.columns.length;
+        const last = T.colLetter(c0 + n - 1);
+        const body = Math.max(1, rows.length);
+        ws.getRange(`${spec.at}:${last}${r0}`).values = [spec.columns.map(c => c.n)];
+        if (rows.length) ws.getRange(`${m[1]}${r0 + 1}:${last}${r0 + rows.length}`).values = rows.map(r => r.map(v => (v === null || v === undefined ? '' : v)));
+        const t = ws.tables.add(`'${spec.sheet}'!${spec.at}:${last}${r0 + body}`, true);
+        t.name = spec.name;
+        t.style = 'TableStyleMedium2';
+        spec.columns.forEach((c, i) => {
+          const col = t.columns.getItemAt(i);
+          if (c.nf) col.getDataBodyRange().numberFormat = Array.from({ length: body }, () => [c.nf]);
+          if (c.input) { const hd = col.getHeaderRowRange(); hd.format.font.bold = true; hd.format.font.color = '#0050A0'; }
+        });
+        await ctx.sync();
+        return true;
+      });
+    }
+
+    /** Set-up, step 2: the table's calculated columns and drop-down lists. Returns what couldn't be added
+     *  (["Table[Column]: reason"]) - one bad formula doesn't stop the rest. */
+    async finishTable(spec) {
+      const lists = window.Office && Office.context && Office.context.requirements && Office.context.requirements.isSetSupported('ExcelApi', '1.8');
+      const jobs = spec.columns.map((c, i) => [c, i]).filter(([c]) => c.f || (c.list && lists));
+      const apply = (ctx, t, rows, [c, i]) => {
+        const r = t.columns.getItemAt(i).getDataBodyRange();
+        if (c.f) r.formulas = Array.from({ length: rows }, () => [c.f]);
+        if (c.list && lists) { r.dataValidation.clear(); r.dataValidation.rule = { list: { inCellDropDown: true, source: c.list } }; }
+      };
+      return Excel.run(async ctx => {
+        const t = ctx.workbook.tables.getItem(spec.name);
+        const body = t.getDataBodyRange().load('rowCount');
+        await ctx.sync();
+        try { jobs.forEach(j => apply(ctx, t, body.rowCount, j)); await ctx.sync(); return []; }
+        catch (e) { /* find the one(s) that fail */ }
+        const failed = [];
+        for (const j of jobs) {
+          try { apply(ctx, t, body.rowCount, j); await ctx.sync(); } catch (e) { failed.push(`${spec.name}[${j[0].n}]: ${e.message || e}`); }
+        }
+        return failed;
+      });
+    }
+
+    /** Writes loose cells (the Dashboard, the Lists sheet): [{ s: sheet, a: address, v: value or formula, nf, b, sz, fc, fill, list }] */
+    async writeCells(cells) {
+      return Excel.run(async ctx => {
+        const sheets = {};
+        for (const name of [...new Set(cells.map(c => c.s))]) sheets[name] = ctx.workbook.worksheets.getItemOrNullObject(name);
+        await ctx.sync();
+        for (const [name, ws] of Object.entries(sheets)) if (ws.isNullObject) sheets[name] = ctx.workbook.worksheets.add(name);
+        const lists = window.Office && Office.context && Office.context.requirements && Office.context.requirements.isSetSupported('ExcelApi', '1.8');
+        const apply = c => {
+          const r = sheets[c.s].getRange(c.a);
+          if (c.nf) r.numberFormat = [[c.nf]];
+          r.formulas = [[c.v === null || c.v === undefined ? '' : c.v]];
+          if (c.b) r.format.font.bold = true;
+          if (c.i) r.format.font.italic = true;
+          if (c.sz) r.format.font.size = c.sz;
+          if (c.fc) r.format.font.color = c.fc;
+          if (c.fill) r.format.fill.color = c.fill;
+          if (c.list && lists) { r.dataValidation.clear(); r.dataValidation.rule = { list: { inCellDropDown: true, source: c.list } }; }
+        };
+        const failed = [];
+        try { cells.forEach(apply); await ctx.sync(); }
+        catch (e) {   // one at a time, to keep the good ones and name the bad
+          for (const c of cells) { try { apply(c); await ctx.sync(); } catch (e2) { failed.push(`${c.s}!${c.a}: ${e2.message || e2}`); } }
+        }
+        await recalcIfManual(ctx);
+        return failed;
+      });
+    }
+
+    /** Column widths in points, from column A: [w | null] (null leaves the width alone) */
+    async setWidths(sheet, widths) {
+      return Excel.run(async ctx => {
+        const ws = ctx.workbook.worksheets.getItem(sheet);
+        widths.forEach((w, i) => { if (w) { const l = T.colLetter(i + 1); ws.getRange(`${l}:${l}`).format.columnWidth = w; } });
+        await ctx.sync();
+      });
+    }
+
     async deleteRows(tableName, keyCol, keysToDelete) {
       if (!keysToDelete.length) return;
       return Excel.run(async ctx => {
@@ -348,6 +450,7 @@ window.T = window.T || {};
         };
       }
       this.values = Object.assign({}, mock.names);
+      this.sample = Object.keys(mock.tables).length > 0;
     }
     get isLive() { return false; }
 
@@ -360,7 +463,25 @@ window.T = window.T || {};
       }
       return out;
     }
-    async readValues(refs) { return Object.fromEntries(refs.map(r => [r, this.values[r] ?? null])); }
+    async readValues(refs) {
+      // a name set up by writeCells/ensureNames (a new workbook) reads its cell
+      const viaName = r => { const f = (this.names || {})[r]; const m = f && String(f).match(/^='?(.+?)'?!\$?([A-Z]+)\$?(\d+)$/); return m ? this.values[`'${m[1]}'!${m[2]}${m[3]}`] : undefined; };
+      return Object.fromEntries(refs.map(r => [r, this.values[r] ?? viaName(r) ?? null]));
+    }
+    async inventory() {
+      // the sample data stands for a set-up workbook, whose names aren't in mock-data.js
+      if (this.sample) return { tables: Object.keys(this.tables), names: Object.keys((T.TEMPLATE || {}).names || {}), sheets: [] };
+      return { tables: Object.keys(this.tables), names: [...new Set(Object.keys(this.names || {}).concat(Object.keys(this.values).filter(k => !k.includes('!'))))], sheets: [] }; }
+    async buildTable(spec, rows) {
+      if (this.tables[spec.name]) return false;
+      const columns = spec.columns.map(c => c.n);
+      this.tables[spec.name] = { columns, formulaColumns: spec.columns.filter(c => c.f).map(c => c.n),
+        rows: rows.filter(r => r.some((v, i) => v !== null && !spec.columns[i].f) || spec.columns.every(c => c.f)).map(r => Object.fromEntries(columns.map((c, i) => [c, r[i] ?? null]))) };
+      return true;
+    }
+    async finishTable() {}
+    async writeCells(cells) { for (const c of cells) if (!String(c.v).startsWith('=')) this.values[`'${c.s}'!${c.a}`] = c.v; }
+    async setWidths() {}
     async readSelection() { throw new Error('Reading the Excel selection only works inside Excel - in the preview, choose a file or paste instead'); }
     async writeValues(map) { Object.assign(this.values, map); }
     async addRows(name, records) {
@@ -399,6 +520,8 @@ window.T = window.T || {};
 
   T.createStore = function (inExcel) {
     if (inExcel) return new ExcelStore();
+    // preview of a new, empty workbook: taskpane.html?blank
+    if (/[?&]blank\b/.test(location.search)) return new MockStore({ tables: {}, names: {} });
     if (!window.TACHETER_MOCK) throw new Error('Tacheter works inside Excel: open the Tacheter workbook and click Tacheter on the Home tab.');
     return new MockStore(window.TACHETER_MOCK);
   };

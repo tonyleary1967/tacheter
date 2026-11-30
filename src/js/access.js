@@ -27,7 +27,7 @@ window.T = window.T || {};
     { id: 'entities', group: 'trading', form: true, title: 'Customers and suppliers', text: 'Who you trade with, and the contract terms that apply', icon: '👥' },
     { id: 'products', group: 'trading', form: true, title: 'Products', text: 'Products, their elements and supplier costs', icon: '📦' },
     { id: 'terms', group: 'trading', form: true, title: 'Commercial terms', text: 'The library of payment, returns, fee and other terms', icon: '📄' },
-    { id: 'import', group: 'trading', title: 'Import data', text: 'Bring in orders from QuickBooks, CSV files or Excel', icon: '📥' },
+    { id: 'import', group: 'trading', title: 'Import data', text: 'Bring in orders, customers, suppliers and products from QuickBooks, CSV files or Excel', icon: '📥' },
     { id: 'overheads', group: 'costs', form: true, title: 'Overheads', text: 'Operating costs by account', icon: '🏢' },
     { id: 'payroll', group: 'costs', form: true, title: 'Payroll', text: 'Employees, salaries, pension and benefits', icon: '🧑‍💼' },
     { id: 'funding', group: 'costs', form: true, title: 'Funding', text: 'Equity, loans and grants', icon: '💷' },
@@ -37,7 +37,8 @@ window.T = window.T || {};
     { id: 'analysis', group: 'output', title: 'Analysis', text: 'Any figure, any breakdown, any period - with summary and comparison', icon: '🔎' },
     { id: 'dashboards', group: 'output', title: 'Dashboards', text: 'Saved reports together on one page', icon: '📈' },
     { id: 'users', group: 'admin', form: true, title: 'Users & roles', text: 'Who can use Tacheter and what each role may do', icon: '🔐' },
-    { id: 'accounts', group: 'admin', form: true, title: 'Accounts & groups', text: 'The chart of accounts and its P&L sections', icon: '🗂' }
+    { id: 'accounts', group: 'admin', form: true, title: 'Accounts & groups', text: 'The chart of accounts and its P&L sections', icon: '🗂' },
+    { id: 'setup', group: 'admin', title: 'Workbook set-up', text: 'Check this workbook has every Tacheter table, and add any that are missing', icon: '🧱' }
   ];
   T.LEVELS = ['None', 'View', 'Edit', 'Manage'];
   T.LEVEL_HELP = {
@@ -47,7 +48,8 @@ window.T = window.T || {};
   T.AREA_NOTES = {
     reports: 'Edit or Manage: can build the model', analysis: 'Edit or Manage: can save reports and send them to sheets',
     dashboards: 'Edit or Manage: can create and change dashboards', users: 'Only for administrators',
-    import: 'Edit or Manage: can import (also needs Edit on Orders, and on Customers to create them)',
+    import: 'Edit or Manage: can import (also needs Edit on the screen of what is imported, and on Customers and suppliers to create them)',
+    setup: 'Edit or Manage: can add missing tables to the workbook',
     payroll: 'None also hides individual employees in Analysis'
   };
 
@@ -64,9 +66,9 @@ window.T = window.T || {};
   /** The ready-made roles, each including what the one before it can do */
   T.PRESET_ROLES = (function () {
     const all = lvl => Object.fromEntries(T.MENU.map(m => [m.id, lvl]));
-    const general = Object.assign(all('View'), { payroll: 'None', users: 'None', accounts: 'None', import: 'None' });
+    const general = Object.assign(all('View'), { payroll: 'None', users: 'None', accounts: 'None', import: 'None', setup: 'None' });
     const enterer = Object.assign({}, general, { orders: 'Edit', entities: 'Edit', products: 'Edit', terms: 'Edit', overheads: 'Edit', funding: 'Edit', accounts: 'View', import: 'Edit' });
-    const power = Object.assign(all('Manage'), { users: 'None' });
+    const power = Object.assign(all('Manage'), { users: 'None', setup: 'View' });
     return [
       { RoleID: 'RL01', Name: 'System admin', Description: 'Can change anything, including users and roles', Locked: 'Yes', levels: all('Manage') },
       { RoleID: 'RL02', Name: 'Power user', Description: 'Can change everything except users and roles', Locked: 'No', levels: power },
@@ -259,8 +261,9 @@ window.T = window.T || {};
   /** Refuses writes the signed-in user's role doesn't allow on the screen on show. Table set-up
    *  (ensureTable, ensureColumns) is always allowed: it only creates what's missing. */
   T.guardStore = function (store) {
-    const writes = ['addRows', 'updateRows', 'deleteRows', 'writeValues', 'replaceRows', 'writeSheet', 'setNames', 'ensureNames'];
+    const writes = ['addRows', 'updateRows', 'deleteRows', 'writeValues', 'replaceRows', 'writeSheet', 'setNames', 'ensureNames', 'buildTable', 'finishTable', 'writeCells', 'setWidths'];
     for (const m of writes) {
+      if (!store[m]) continue;
       const orig = store[m].bind(store);
       store[m] = function (...args) {
         if (!unguarded && T.session && T.currentArea && !T.can(T.currentArea, 'Edit')) {

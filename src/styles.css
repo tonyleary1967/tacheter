@@ -354,3 +354,9 @@ table.names select { min-width: 220px; }
 table.names tr.group-row th { text-align: left; color: var(--accent); position: static; padding-top: 8px; }
 .chip-check input { width: auto; margin: 0; }
 .import h3 + .grid2, .import .grid2 + h3 { margin-top: 10px; }
+
+/* Workbook set-up */
+.setup .option { margin: 4px 0 8px; }
+.setup .option .hint { display: block; margin-left: 22px; }
+.setup-card h2 { font-size: 17px; margin: 0 0 8px; }
+table.setup-check td .badge { margin: 1px 4px 1px 0; display: inline-block; }
