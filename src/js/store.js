@@ -345,11 +345,14 @@ window.T = window.T || {};
         const c0 = T.colNumber(m[1]), r0 = +m[2], n = spec.columns.length;
         const last = T.colLetter(c0 + n - 1);
         const body = Math.max(1, rows.length);
-        ws.getRange(`${spec.at}:${last}${r0}`).values = [spec.columns.map(c => c.n)];
-        if (rows.length) ws.getRange(`${m[1]}${r0 + 1}:${last}${r0 + rows.length}`).values = rows.map(r => r.map(v => (v === null || v === undefined ? '' : v)));
+        // the table first, then its headings and rows: cells written beside an existing table would stretch it
+        const area = ws.getRange(`${spec.at}:${last}${r0 + body}`);
+        area.clear(Excel.ClearApplyTo.contents);
         const t = ws.tables.add(`'${spec.sheet}'!${spec.at}:${last}${r0 + body}`, true);
         t.name = spec.name;
         t.style = 'TableStyleMedium2';
+        t.getHeaderRowRange().values = [spec.columns.map(c => c.n)];
+        if (rows.length) t.getDataBodyRange().values = rows.map(r => r.map(v => (v === null || v === undefined ? '' : v)));
         spec.columns.forEach((c, i) => {
           const col = t.columns.getItemAt(i);
           if (c.nf) col.getDataBodyRange().numberFormat = Array.from({ length: body }, () => [c.nf]);

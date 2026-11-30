@@ -55,7 +55,8 @@ T.screens = T.screens || {};
     let n = 0;
     for (const t of todo) {
       say(`Creating table ${++n} of ${todo.length}: ${t.name}…`);
-      await store.buildTable(t, t.rows && !(t.optional && leaveOut.has(t.optional)) ? t.rows : []);
+      try { await store.buildTable(t, t.rows && !(t.optional && leaveOut.has(t.optional)) ? t.rows : []); }
+      catch (e) { throw new Error(`table ${t.name} on ${t.sheet} (${t.at}): ${e.message || e}`); }
     }
     // 3. the workbook names (parameters, drop-down lists, TERMVALUE)
     if (st.missingNames.length) {
