@@ -1,0 +1,544 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tacheter User Manual</title>
+<!--
+  Tacheter user manual. One self-contained page: it is uploaded with the add-in (src/manual/index.html)
+  and opened from the panel's home screen. To make a PDF, open it in a browser and use "Print or save as PDF".
+  Editing: each chapter is a <section> with an <h2>; the contents list is built from the h2/h3 headings,
+  so new sections appear in it by themselves. Record each change under "About this manual" at the end.
+-->
+<style>
+  :root {
+    --ink: #1d2733; --muted: #5b6673; --line: #d9dee5; --paper: #ffffff; --wash: #f4f6f9;
+    --brand: #1f4e79; --brand-2: #2e75b6; --note: #fff8e1; --note-line: #e6c34a; --warn: #fdecea; --warn-line: #d9534f;
+    --tip: #e8f4ec; --tip-line: #3c9a5f;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.6 "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; }
+  a { color: var(--brand-2); }
+  .layout { display: grid; grid-template-columns: 290px minmax(0, 1fr); min-height: 100vh; }
+  nav.toc { position: sticky; top: 0; height: 100vh; overflow-y: auto; background: var(--wash); border-right: 1px solid var(--line); padding: 20px 18px 40px; font-size: 14px; }
+  nav.toc .brand { font-weight: 700; color: var(--brand); font-size: 18px; margin-bottom: 2px; }
+  nav.toc .sub { color: var(--muted); font-size: 13px; margin-bottom: 14px; }
+  nav.toc input { width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; font: inherit; margin-bottom: 12px; }
+  nav.toc ol { list-style: none; margin: 0; padding: 0; }
+  nav.toc li a { display: block; padding: 3px 6px; border-radius: 4px; color: var(--ink); text-decoration: none; }
+  nav.toc li a:hover, nav.toc li a.on { background: #dfe8f3; color: var(--brand); }
+  nav.toc li.h3 a { padding-left: 20px; color: var(--muted); font-size: 13px; }
+  nav.toc li.hide { display: none; }
+  main { max-width: 900px; padding: 28px 40px 80px; }
+  .toolbar { display: flex; gap: 10px; justify-content: flex-end; margin-bottom: 8px; }
+  button.print { background: var(--brand); color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; font: inherit; font-size: 14px; cursor: pointer; }
+  button.print:hover { background: var(--brand-2); }
+  header.cover { border-bottom: 3px solid var(--brand); padding-bottom: 16px; margin-bottom: 28px; }
+  header.cover h1 { margin: 0; font-size: 38px; color: var(--brand); letter-spacing: -0.5px; }
+  header.cover .tagline { font-size: 19px; color: var(--muted); margin: 4px 0 12px; }
+  header.cover .meta { font-size: 14px; color: var(--muted); }
+  h2 { color: var(--brand); font-size: 26px; margin: 48px 0 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+  h3 { font-size: 19px; margin: 28px 0 6px; color: #223b55; }
+  h4 { font-size: 16px; margin: 20px 0 4px; }
+  p, ul, ol { margin: 8px 0 12px; }
+  li { margin: 3px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0 18px; font-size: 14.5px; }
+  th, td { border: 1px solid var(--line); padding: 6px 9px; text-align: left; vertical-align: top; }
+  th { background: var(--brand); color: #fff; font-weight: 600; }
+  tr:nth-child(even) td { background: #fafbfc; }
+  .box { border-left: 4px solid; border-radius: 4px; padding: 10px 14px; margin: 14px 0; }
+  .box > :first-child { margin-top: 0; } .box > :last-child { margin-bottom: 0; }
+  .note { background: var(--note); border-color: var(--note-line); }
+  .tip { background: var(--tip); border-color: var(--tip-line); }
+  .warn { background: var(--warn); border-color: var(--warn-line); }
+  .box b.lbl { display: block; margin-bottom: 2px; }
+  kbd, .ui { font-family: inherit; font-weight: 600; background: #eef2f7; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+  code { font-family: Consolas, "SF Mono", Menlo, monospace; font-size: 0.92em; background: #eef2f7; padding: 0 4px; border-radius: 3px; }
+  .steps { counter-reset: step; list-style: none; padding-left: 0; }
+  .steps > li { counter-increment: step; position: relative; padding-left: 36px; margin: 8px 0; }
+  .steps > li::before { content: counter(step); position: absolute; left: 0; top: 1px; width: 24px; height: 24px; border-radius: 50%; background: var(--brand); color: #fff; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+  .flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: 14px 0 18px; }
+  .flow .stage { flex: 1 1 150px; background: var(--wash); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 14px; }
+  .flow .stage b { display: block; color: var(--brand); margin-bottom: 2px; }
+  .flow .arrow { align-self: center; color: var(--muted); font-size: 20px; }
+  dl.glossary dt { font-weight: 700; margin-top: 10px; }
+  dl.glossary dd { margin: 2px 0 6px 18px; }
+  .muted { color: var(--muted); }
+  #nohits { display: none; color: var(--muted); font-size: 13px; padding: 4px 6px; }
+
+  @media (max-width: 860px) {
+    .layout { display: block; }
+    nav.toc { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+    main { padding: 18px 16px 60px; }
+    header.cover h1 { font-size: 30px; }
+  }
+
+  /* ---------- print / PDF ---------- */
+  @page { size: A4; margin: 18mm 16mm 20mm; }
+  @page { @bottom-right { content: "Page " counter(page); font-size: 9pt; color: #777; } @bottom-left { content: "Tacheter User Manual"; font-size: 9pt; color: #777; } }
+  @media print {
+    body { font-size: 10.5pt; line-height: 1.45; }
+    .layout { display: block; }
+    nav.toc, .toolbar { display: none !important; }
+    main { max-width: none; padding: 0; }
+    header.cover { min-height: 60vh; display: flex; flex-direction: column; justify-content: flex-end; border-bottom-width: 4px; }
+    header.cover h1 { font-size: 34pt; }
+    #print-contents { display: block !important; page-break-after: always; }
+    h2 { page-break-before: always; border-top: 0; margin-top: 0; font-size: 18pt; }
+    h3 { font-size: 13pt; }
+    h2, h3, h4 { page-break-after: avoid; }
+    table, .box, .flow, .steps > li { page-break-inside: avoid; }
+    th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .box, .flow .stage, .steps > li::before { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    a { color: inherit; text-decoration: none; }
+  }
+  #print-contents { display: none; }
+  #print-contents ol { columns: 1; padding-left: 18px; }
+  #print-contents li.h3 { margin-left: 18px; list-style: circle; font-size: 0.95em; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav class="toc" aria-label="Contents">
+    <div class="brand">Tacheter</div>
+    <div class="sub">User manual</div>
+    <input type="search" id="find" placeholder="Search the contents…" aria-label="Search the contents">
+    <ol id="toc"></ol>
+    <div id="nohits">No headings match.</div>
+  </nav>
+
+  <main>
+    <div class="toolbar"><button class="print" onclick="window.print()">Print or save as PDF</button></div>
+
+    <header class="cover">
+      <h1>Tacheter</h1>
+      <div class="tagline">Business modelling and forecasting in Excel: user manual</div>
+      <div class="meta">Edition 1 · December 2026 · Covers the panel version of 1 December 2026</div>
+    </header>
+
+    <div id="print-contents"><h2 style="page-break-before:auto">Contents</h2><ol></ol></div>
+
+    <!-- ================================================================== 1 -->
+    <section>
+      <h2 id="about">1. About Tacheter</h2>
+      <p>Tacheter helps you understand how a business is performing and test what would happen if things changed. You enter what the business sells, buys and spends. Tacheter turns that into a monthly model and produces a profit and loss account, cash flow and balance sheet. You can then change key parameters, such as prices, costs or how quickly customers pay, and compare the results side by side before you decide what to do.</p>
+
+      <h3 id="how-it-works">How it works</h3>
+      <p>Tacheter has two parts that work together:</p>
+      <ul>
+        <li><b>The Tacheter workbook</b>: an ordinary Excel file that holds all the data in tables, plus the report sheets. Each business (or entity) has its own workbook.</li>
+        <li><b>The Tacheter panel</b>: a set of screens that opens beside the workbook in Excel. You use it to enter and change data, import data, build the model and look at the results. It writes straight into the workbook's tables.</li>
+      </ul>
+      <div class="flow" role="img" aria-label="Data flows from entry, to the model, to reports">
+        <div class="stage"><b>1. Enter or import</b>Customers, suppliers, terms, products, orders, overheads, payroll and funding</div>
+        <div class="arrow">→</div>
+        <div class="stage"><b>2. Set parameters</b>Plan dates, price and cost adjustments, payment delays, VAT, and named cases</div>
+        <div class="arrow">→</div>
+        <div class="stage"><b>3. Build model</b>Everything becomes monthly amounts in the Ledger, for Base and every case</div>
+        <div class="arrow">→</div>
+        <div class="stage"><b>4. Report and decide</b>P&amp;L, cash flow, balance sheet, analysis, dashboards and comparisons</div>
+      </div>
+      <p>The panel works in Excel on Windows, on the Mac and in Excel on the web.</p>
+    </section>
+
+    <!-- ================================================================== 2 -->
+    <section>
+      <h2 id="getting-started">2. Getting started</h2>
+
+      <h3 id="opening">Opening the panel</h3>
+      <ol class="steps">
+        <li>Open the Tacheter workbook in Excel.</li>
+        <li>On the <span class="ui">Home</span> tab, click <span class="ui">Add-ins</span> and choose <b>Tacheter</b>. (The first time on a computer, it has to be added once; ask whoever looks after Tacheter for you.)</li>
+        <li>The panel opens on the right. You can drag its edge to make it wider; the screens rearrange themselves to fit.</li>
+      </ol>
+      <p>The home screen shows the version of the panel at the bottom (for example <i>Version 2026-12-01 10:16</i>). If you report a problem, include this. The panel updates itself when a new version is published; you just reopen it.</p>
+
+      <h3 id="new-workbook">Setting up a new workbook</h3>
+      <p>To start a new business or entity, create a new blank workbook in Excel, save it, and open the Tacheter panel in it. Because the workbook has none of the Tacheter tables, the panel offers to set it up:</p>
+      <ol class="steps">
+        <li>Choose the <b>plan start</b> and <b>plan end</b>: the first and last months the model covers. Both can be changed later under Business parameters.</li>
+        <li>Choose which starting lists you want: a standard chart of accounts, standard commercial terms, and customer and supplier types. Untick any you'd rather create yourself.</li>
+        <li>Click <span class="ui">Set up this workbook</span>. Tacheter adds the sheets, tables, drop-down lists and calculations. This takes a minute or so.</li>
+        <li>You are then asked to set up the first administrator (see below).</li>
+      </ol>
+      <div class="box tip"><b class="lbl">Tip</b>Save the new workbook (for example on OneDrive) before setting it up, so it has its own name and place from the start.</div>
+
+      <h3 id="sign-in">Signing in</h3>
+      <p>Everyone who uses a workbook has a user name and a PIN of 4 to 12 digits.</p>
+      <ul>
+        <li><b>The first person</b> to open the panel in a workbook sets up the first administrator: their name, an optional email, and a PIN.</li>
+        <li><b>Other users</b> are added by an administrator (see <a href="#users">Users &amp; roles</a>). They choose their own PIN the first time they sign in.</li>
+        <li>Tick <b>Keep me signed in</b> to skip the PIN on this computer for this workbook. Don't use it on a shared computer.</li>
+        <li><b>Forgotten PIN?</b> An administrator resets it, and you choose a new one at your next sign-in.</li>
+      </ul>
+      <div class="box note"><b class="lbl">Good to know</b>Sign-in and roles are there to stop mistakes, not to keep out a determined person: anyone who can open the workbook file can see its sheets. Control who can open the file itself through OneDrive or SharePoint sharing.</div>
+
+      <h3 id="home">The home screen</h3>
+      <p>The home screen lists the screens your role allows, in five groups. Click a group heading to open or close it.</p>
+      <table>
+        <tr><th>Group</th><th>Screens</th></tr>
+        <tr><td>Trading data</td><td>Orders · Customers and suppliers · Products · Commercial terms · Import data</td></tr>
+        <tr><td>Costs &amp; funding</td><td>Overheads · Payroll · Funding</td></tr>
+        <tr><td>Modelling</td><td>Business parameters · Parameter cases</td></tr>
+        <tr><td>Reports &amp; dashboards</td><td>Build model &amp; financial reports · Analysis · Dashboards</td></tr>
+        <tr><td>Administration</td><td>Users &amp; roles · Accounts &amp; groups · Workbook set-up</td></tr>
+      </table>
+      <p>If the workbook is missing something or needs a repair, administrators see a notice at the top of the home screen with a link to Workbook set-up.</p>
+
+      <h3 id="screens">How the entry screens work</h3>
+      <p>Most entry screens share the same layout:</p>
+      <ul>
+        <li><b>A list on the left</b> with a search box. Click a record to open it. <span class="ui">+ New</span> starts a new record.</li>
+        <li><b>The record on the right</b>, with its fields in cards. Fields marked <b>*</b> are required. Problems are shown in red beside the field, and nothing is saved until they're put right.</li>
+        <li><b>The buttons at the bottom</b>: <span class="ui">Add</span> or <span class="ui">Save</span> writes to the workbook; <span class="ui">Undo changes</span> (or <span class="ui">Clear</span>) throws away what you've typed; <span class="ui">Delete</span> removes the record, after asking you to confirm.</li>
+        <li>If you try to leave a record with unsaved changes, the panel asks whether to discard them.</li>
+        <li>On a narrow panel, the list and the record take turns; use <span class="ui">‹ List</span> to go back.</li>
+        <li><span class="ui">‹ Menu</span> at the top returns to the home screen.</li>
+      </ul>
+      <p>Dates are shown and typed as <b>dd/mm/yyyy</b>. Amounts are in pounds unless a currency is chosen.</p>
+      <p>Records that are in use elsewhere can't be deleted. For example, a customer with orders, or a supplier who supplies an element. Tacheter tells you why the Delete button is unavailable.</p>
+    </section>
+
+    <!-- ================================================================== 3 -->
+    <section>
+      <h2 id="key-ideas">3. Key ideas</h2>
+
+      <h3 id="scenarios">Scenarios and versions</h3>
+      <p>Every order, overhead and funding item belongs to a <b>scenario</b>:</p>
+      <table>
+        <tr><th>Scenario</th><th>Meaning</th></tr>
+        <tr><td>Budget</td><td>The plan agreed at the start of the year.</td></tr>
+        <tr><td>Forecast</td><td>What you now expect to happen.</td></tr>
+        <tr><td>Actual</td><td>What has happened.</td></tr>
+      </table>
+      <p>A <b>version</b> is an optional label that tells forecasts apart, such as <i>FC Q3-26</i>. Records with no version count in every version.</p>
+      <p>For orders, the scenario comes from the order <b>status</b>:</p>
+      <table>
+        <tr><th>Order status</th><th>Reported as</th></tr>
+        <tr><td>Budget, Blue Sky</td><td>Budget</td></tr>
+        <tr><td>Ordered, Prospect, LTF (latest thinking forecast)</td><td>Forecast</td></tr>
+        <tr><td>Firm, Quick Books</td><td>Actual</td></tr>
+      </table>
+
+      <h3 id="cases">Base and cases</h3>
+      <p>The <b>Base</b> case uses the values under Business parameters. A <b>parameter case</b> is a named set of changes to some of those parameters, for example <i>Price +5%</i> or <i>Slow payers</i>. Build model works out Base and every active case, so reports can show them side by side. Cases never change your data; they only change how it is modelled.</p>
+
+      <h3 id="inputs">Inputs and calculated columns</h3>
+      <p>Each table in the workbook has two kinds of column:</p>
+      <ul>
+        <li><b>Inputs</b> (bold headings): what you enter, through the panel or by import.</li>
+        <li><b>Calculated columns</b> (plain headings): worked out by Excel from the inputs, such as a product's cost or an order's value.</li>
+      </ul>
+      <p>Each record has an <b>ID</b> (such as <i>C012</i> for a customer or <i>P0045</i> for a product). Tacheter creates IDs for you. They link records together, so they never change and are never reused.</p>
+      <div class="box warn"><b class="lbl">Please don't</b>type over calculated columns, renumber IDs, or insert and delete rows in the tables by hand. Use the panel. If a calculation does go missing, <a href="#setup">Workbook set-up</a> can repair it.</div>
+    </section>
+
+    <!-- ================================================================== 4 -->
+    <section>
+      <h2 id="trading">4. Trading data</h2>
+      <p>Enter trading data in this order the first time, because each step uses the ones before it: <b>commercial terms → customers and suppliers → products → orders</b>.</p>
+
+      <h3 id="terms">Commercial terms</h3>
+      <p>Commercial terms are a shared library of the conditions you trade on: how long customers take to pay, returns, fees, currency and so on. Each customer or supplier is then given the terms that apply to them.</p>
+      <ul>
+        <li><b>Name</b> and <b>Type</b>: the type is one of Payment, Returns, Fee, Penalty, Interest, Period or Currency.</li>
+        <li><b>Applies to</b>: customers, suppliers or all.</li>
+        <li><b>Parameters</b>: the values of the term, each with a unit (%, days, £, number or text). Some types need particular parameters, and the screen tells you which. For example, a Payment term needs <i>Days to pay</i>.</li>
+        <li><b>Used by</b> shows which customers and suppliers have the term.</li>
+      </ul>
+      <p>Different values mean a different term. For example, <i>30 days</i> and <i>60 days</i> are two Payment terms.</p>
+
+      <h3 id="entities">Customers and suppliers</h3>
+      <p>Customers and suppliers share one screen. Choose a relationship (Customer or Supplier) when you add one; it can't be changed afterwards because it sets the ID (C… or V…).</p>
+      <ul>
+        <li><b>Name</b>, <b>Type</b> (for example Retailer, Fairs or Manufacturer: the types are in the EntityTypes list) and <b>Status</b> (Target, Current, On Stop, Red, Amber, Green).</li>
+        <li><b>Contract terms</b>: pick terms from the library with <i>Add a term…</i> and remove them with ×. The customer's payment days and currency come from these terms.</li>
+      </ul>
+      <p>Without a Payment term, a customer or supplier is treated as paying immediately, plus any debtor or creditor delay set in the parameters.</p>
+
+      <h3 id="products">Products</h3>
+      <p>The Products screen has two views: <span class="ui">Products</span> and <span class="ui">Elements</span>.</p>
+      <h4>Elements and sources</h4>
+      <p>An <b>element</b> is something a product is made from or costs: a material, a card, a finish, a fee. Each element has one or more <b>supplier sources</b>, each with a supplier, lead time, currency, status and up to three cost breaks (a quantity and the unit cost at that quantity).</p>
+      <h4>Products</h4>
+      <ul>
+        <li><b>Name</b>, <b>Margin</b> (gross margin on the selling price), <b>Status</b>, <b>Opening stock</b> and <b>Description</b>.</li>
+        <li><b>Elements (bill of materials)</b>: the elements the product uses and how many of each per product.</li>
+        <li><b>Cost and price</b> show what the workbook will calculate.</li>
+      </ul>
+      <div class="box note"><b class="lbl">How cost and price are worked out</b>
+        <ul>
+          <li>Each element is costed at its <b>most expensive active source</b>, using the break 1 unit cost converted to pounds.</li>
+          <li>Product cost = the sum of (element cost × quantity per product).</li>
+          <li>List price = cost ÷ (1 − margin). So a cost of £6 at a 40% margin gives a list price of £10.</li>
+          <li>The product's lead time is its longest element lead time, and its supplier payment days come from those suppliers' terms.</li>
+        </ul>
+      </div>
+      <div class="box warn"><b class="lbl">Check</b>A product with no elements, or whose elements have no active source, costs £0, so its price and every order for it show £0.</div>
+
+      <h3 id="orders">Orders</h3>
+      <p>Orders are sales and returns, in any scenario. The screen has four cards and a live summary.</p>
+      <table>
+        <tr><th>Card</th><th>What you enter</th></tr>
+        <tr><td>Order</td><td>Type (Sale or Return) · Status (which sets the scenario) · Version · Order date · Frequency (Lump-Sum, Monthly or Quarterly) and Repeats · Description</td></tr>
+        <tr><td>Customer and product</td><td>Start typing to search. Quantity and currency. The customer's terms are shown under their name.</td></tr>
+        <tr><td>Pricing</td><td>Cost per unit and list price (from the product) · Discount % · or <i>Override sell price</i> · Unit fee and Licence fee (per unit or %) · Returns: tick <i>Customer can return unsold stock</i> and give the % expected back and the return window in days</td></tr>
+        <tr><td>Dates</td><td>Delivery is the order date + the product lead time, unless you tick <i>Set the delivery date</i> · Ship after delivery (days). The strip below shows delivery, shipment, when the supplier is paid and when the customer pays.</td></tr>
+      </table>
+      <p>The <b>Order summary</b> shows revenue, returns, product cost, fees, gross profit and margin as you type.</p>
+      <p><b>Repeats</b>: a Monthly order with 12 repeats is the same order placed every month for a year, starting on the order date.</p>
+
+      <h3 id="import">Import data</h3>
+      <p>Import data brings records in from QuickBooks Online, a CSV or text file, or cells selected in Excel. Nothing is written until you click <span class="ui">Import</span>, and every import can be undone.</p>
+      <table>
+        <tr><th>You can import</th><th>Matched on</th><th>Notes</th></tr>
+        <tr><td>Orders</td><td>Source reference (your chosen columns, such as invoice number, plus product)</td><td>Importing the same file again updates those orders instead of adding them twice.</td></tr>
+        <tr><td>Customers and suppliers</td><td>Relationship and name</td><td>Payment terms such as "Net 45" or "Due on receipt", and currency, become contract terms. Missing terms can be created.</td></tr>
+        <tr><td>Products</td><td>Name</td><td>Margin from a margin column, or from price and cost, or a default. A cost creates one element with one supplier source.</td></tr>
+      </table>
+      <ol class="steps">
+        <li><b>What to import</b>: choose the target and the source (file, pasted cells or the Excel selection). Saved mappings can be picked here.</li>
+        <li><b>Layout</b>: Tacheter finds the heading row and skips report titles and "Total" lines. In QuickBooks reports, a line with just a name (such as the customer) becomes a <i>(Group heading)</i> column. Check how dates are read; UK order is preferred.</li>
+        <li><b>Match the columns</b>: Tacheter guesses which column is which; correct any it got wrong and set the values to use for every record (for example status and version for orders).</li>
+        <li><b>Names not found</b>: match each unknown customer, supplier or product to an existing record, or let Tacheter create it. Matches are remembered when you save the mapping.</li>
+        <li>Check the preview (new, updated, unchanged, problems) and click <span class="ui">Import</span>.</li>
+      </ol>
+      <p><b>Previous imports</b> lists every import with its counts. <span class="ui">Undo</span> removes what it added, puts back what it changed, and keeps any customer or term that something else now uses.</p>
+      <p>Importing needs Edit permission on Import and on the screen being imported into.</p>
+    </section>
+
+    <!-- ================================================================== 5 -->
+    <section>
+      <h2 id="costs">5. Costs &amp; funding</h2>
+
+      <h3 id="overheads">Overheads</h3>
+      <p>Operating costs other than payroll and the cost of products: rent, software, professional fees, travel and so on.</p>
+      <ul>
+        <li><b>Description</b>, <b>Account</b> (from the chart of accounts) and optional <b>Supplier</b>.</li>
+        <li><b>Amount</b> net of VAT, per occurrence. A negative amount is a refund or credit. <b>VAT rate</b> and <b>Currency</b>.</li>
+        <li><b>Scenario</b> and optional <b>Version</b>.</li>
+        <li><b>Frequency</b> (Lump sum, Monthly, Quarterly, Annual), the <b>Date</b> and, for repeating costs, <b>Until</b> (blank = to the plan end).</li>
+        <li><b>Paid after</b>: days between the cost and its payment.</li>
+      </ul>
+      <p>The total at the top of the list sums the overheads shown.</p>
+
+      <h3 id="payroll">Payroll</h3>
+      <p>One record per employee: name, role, scenario (all scenarios, or one only), start date and end date (blank while employed), salary, bonus, employer pension %, healthcare and other benefits.</p>
+      <p>The model adds employer National Insurance using the thresholds and rates under Business parameters, and applies the <i>Pay review</i> parameter to salaries. The <b>Monthly cost</b> card shows the result.</p>
+      <div class="box note"><b class="lbl">Privacy</b>Only roles with Payroll permission see individual employees. Others see payroll as a total in reports and Analysis.</div>
+
+      <h3 id="funding">Funding</h3>
+      <p>Money put into the business: <b>Equity</b> (share capital), <b>Loans</b> (repaid with interest) and <b>Grants</b> (not repaid). For each, give the investor or lender, the amount, scenario, how often it is received and when. For a loan, also give the yearly interest rate and the number of months it is repaid over. Repayments are equal and monthly, starting the month after the money arrives.</p>
+    </section>
+
+    <!-- ================================================================== 6 -->
+    <section>
+      <h2 id="modelling">6. Modelling</h2>
+
+      <h3 id="parameters">Business parameters</h3>
+      <p>These settings drive the whole model. They are saved in the <i>Model Parameters Dashboard</i> sheet. Change a value and click <span class="ui">Save changes</span>; <span class="ui">Undo changes</span> puts back the saved values.</p>
+      <table>
+        <tr><th>Group</th><th>Parameters</th></tr>
+        <tr><td>Plan</td><td>Plan start · Plan end · Current report date (months before it are reported as actuals) · Budget mode (Yes treats every month as budget) · Opening bank</td></tr>
+        <tr><td>Trading</td><td>Sell price adjust and Cost price adjust: a % change to all product prices or costs</td></tr>
+        <tr><td>Overheads</td><td>Overheads adjust · Marketing adjust · Marketing spend (% of revenue)</td></tr>
+        <tr><td>Payroll</td><td>Pay review · National Insurance thresholds (weekly) and rates</td></tr>
+        <tr><td>Cash flow</td><td>Debtor delay and Creditor delay: days added to customers' and suppliers' payment terms · Factored on delivery and on settlement: the share of revenue received early through invoice factoring</td></tr>
+        <tr><td>General</td><td>Reporting currency · VAT rate</td></tr>
+      </table>
+
+      <h3 id="parameter-cases">Parameter cases</h3>
+      <p>Cases let you test strategies without touching your data or the Base parameters.</p>
+      <ol class="steps">
+        <li>Click <span class="ui">+ New case</span> and give it a short <b>name</b> (it appears in reports) and a description.</li>
+        <li>Under <b>Parameter changes</b>, choose <i>Change a parameter…</i> and enter the value for this case. The Base value is shown beside it.</li>
+        <li>Set <b>Modelled</b> to <i>Yes</i> to include it in Build model, or <i>No</i> to keep it without running it.</li>
+        <li>Save, then rebuild the model.</li>
+      </ol>
+      <p>Changes apply to Budget and Forecast. Actuals are never changed, except by cash timing (payment delays and factoring) and payroll. <span class="ui">Duplicate</span> copies a case as a starting point for another.</p>
+      <div class="box tip"><b class="lbl">Example</b>A case called <i>Price +5%, slow payers</i> with Sell price adjust = 5% and Debtor delay = 30 days shows whether a price rise still leaves enough cash if customers pay a month later.</div>
+    </section>
+
+    <!-- ================================================================== 7 -->
+    <section>
+      <h2 id="reports">7. Reports &amp; dashboards</h2>
+
+      <h3 id="build">Build model</h3>
+      <p>Open <b>Build model &amp; financial reports</b> and click <span class="ui">Build model</span> (or <span class="ui">Rebuild model</span>). Tacheter turns the orders, overheads, payroll and funding into monthly amounts in the <b>Ledger</b> sheet, for Base and every active case. It then rewrites the report sheets and refreshes any saved reports that were sent to a sheet.</p>
+      <p>The screen shows when the model was last built. <b>Out of date</b> means data or parameters have changed since; rebuild before relying on the figures.</p>
+
+      <h3 id="report-sheets">The report sheets</h3>
+      <p>Build model writes four sheets: <b>P&amp;L</b>, <b>Income &amp; expenditure</b>, <b>Cash flow</b> and <b>Balance sheet</b>. Links to them appear on the Build model screen. At the top of each sheet, the yellow cells choose what it shows:</p>
+      <table>
+        <tr><th>Cell</th><th>Choice</th></tr>
+        <tr><td>C4, C5</td><td>The scenario and version to show</td></tr>
+        <tr><td>C6, C7</td><td>The scenario and version to compare with</td></tr>
+        <tr><td>C8</td><td>The case (Base or one of your cases)</td></tr>
+      </table>
+      <p>Your choices are kept when the model is rebuilt. The sheets are formulas over the Ledger, so they change as soon as you pick something else.</p>
+
+      <h3 id="analysis">Analysis</h3>
+      <p>Analysis answers questions such as "gross profit by customer type, by quarter, Forecast compared with Budget". Build a report from four cards:</p>
+      <table>
+        <tr><th>Card</th><th>Choices</th></tr>
+        <tr><td>Show</td><td>Any of: revenue, sales, returns, cost of sales, gross profit and margin, payroll, overheads, finance costs, other income, net profit and margin, units sold, average selling price, orders, cash in, cash out, net cash flow, closing bank, lowest bank, funding needed</td></tr>
+        <tr><td>Data</td><td>Case, scenario and version · <i>Break down by</i> customer type, customer, product, supplier, order status, P&amp;L section, line, account, source, scenario, version or case · <i>Only include</i> filters</td></tr>
+        <tr><td>Period and comparison</td><td>The whole plan, a year or your own months · figures as a total, or by month, quarter or year · <i>Compare with</i> another case, scenario or version</td></tr>
+        <tr><td>Present as</td><td>Key figures (tiles), a written summary, charts (with a choice of type) and a table</td></tr>
+      </table>
+      <ul>
+        <li><span class="ui">Save as report…</span> keeps the report so you can open it again or put it on a dashboard. Saved reports can be renamed, copied (<span class="ui">Save as…</span>) and deleted.</li>
+        <li><span class="ui">Send to sheet</span> writes the report, with Excel charts, to its own worksheet, to print or share. Sheets made this way are refreshed by each Build model.</li>
+      </ul>
+      <p>Analysis reads the Ledger, so build the model first.</p>
+
+      <h3 id="dashboards">Dashboards</h3>
+      <p>A dashboard shows several saved reports together on one page. Create a dashboard, give it a name and description, and choose the reports on it and their order. Each report shows as it was saved in Analysis.</p>
+    </section>
+
+    <!-- ================================================================== 8 -->
+    <section>
+      <h2 id="admin">8. Administration</h2>
+
+      <h3 id="users">Users &amp; roles</h3>
+      <p>The <b>Users</b> tab lists everyone who can sign in. For each user: name (as shown on the sign-in list), optional email, role, and whether they can sign in. <span class="ui">Reset PIN</span> makes them choose a new PIN at their next sign-in. Setting <i>Can sign in</i> to No keeps the record but stops them signing in.</p>
+      <p>The <b>Roles</b> tab sets what each role can do on each screen:</p>
+      <table>
+        <tr><th>Level</th><th>Allows</th></tr>
+        <tr><td>None</td><td>The screen isn't shown</td></tr>
+        <tr><td>View</td><td>Can look, can't change</td></tr>
+        <tr><td>Edit</td><td>Can add and change (on Build model: can build; on Analysis and Dashboards: can save)</td></tr>
+        <tr><td>Manage</td><td>Can also delete</td></tr>
+      </table>
+      <p>Four roles are ready-made:</p>
+      <table>
+        <tr><th>Role</th><th>For</th></tr>
+        <tr><td>System admin</td><td>Can change anything, including users and roles. Always has Manage everywhere and can't be changed.</td></tr>
+        <tr><td>Power user</td><td>Can change everything except users and roles; can view Workbook set-up.</td></tr>
+        <tr><td>Data enterer</td><td>Enters trading data, overheads and funding, and can import; views the model and reports.</td></tr>
+        <tr><td>General user</td><td>Views data and reports, but not payroll, accounts, import or administration.</td></tr>
+      </table>
+      <p>You can change the ready-made roles (except System admin) or add your own.</p>
+
+      <h3 id="accounts">Accounts &amp; groups</h3>
+      <p>The chart of accounts used for overheads. <b>Groups</b> (such as Premises or Professional fees) each belong to a P&amp;L section (Cost of sales, Payroll, Overheads, Finance or Other income). <b>Accounts</b> each belong to a group. Reports total by section, group and account.</p>
+
+      <h3 id="setup">Workbook set-up</h3>
+      <p>Workbook set-up checks that the workbook has every Tacheter table and name, and that each table still has all its calculations and readable headings.</p>
+      <ul>
+        <li><b>Missing</b> marks a table that isn't there. <span class="ui">Add what's missing</span> adds it, empty.</li>
+        <li><b>Repair</b> marks a table that has lost calculations or has hard-to-read headings. <span class="ui">Repair</span> puts them right without changing your entries.</li>
+        <li>When all is well it says <i>This workbook is complete</i>.</li>
+      </ul>
+    </section>
+
+    <!-- ================================================================== 9 -->
+    <section>
+      <h2 id="excel">9. Working in the workbook directly</h2>
+      <p>You can look at, sort, filter and copy anything in the workbook, and build your own sheets that read from the tables. To keep the model sound:</p>
+      <ul>
+        <li>Enter and change data through the panel. It checks what you type and keeps the links between records.</li>
+        <li>Don't rename tables, columns or sheets, and don't move the tables.</li>
+        <li>Don't type in calculated columns or in the Ledger and report sheets: they are rewritten by Build model.</li>
+        <li>The <i>Lists</i> sheet feeds the drop-down lists; leave it as it is.</li>
+        <li>Keep a copy before making large changes, and use version history in OneDrive if you need to go back.</li>
+      </ul>
+    </section>
+
+    <!-- ================================================================== 10 -->
+    <section>
+      <h2 id="troubleshooting">10. Troubleshooting</h2>
+      <table>
+        <tr><th>What you see</th><th>What to do</th></tr>
+        <tr><td>An order's value or a product's price is £0</td><td>Check the product has elements, each with an active supplier source and a break 1 cost. If it does, run Administration → Workbook set-up and click Repair if offered.</td></tr>
+        <tr><td>Reports don't show recent changes</td><td>Build model shows <i>Out of date</i>: click Rebuild model.</td></tr>
+        <tr><td>A screen is missing from the home screen</td><td>Your role doesn't include it. Ask an administrator.</td></tr>
+        <tr><td>Save buttons are missing</td><td>Your role can view but not change this screen.</td></tr>
+        <tr><td>The Delete button is greyed out</td><td>The record is in use. Hover over the button to see why.</td></tr>
+        <tr><td>Forgotten PIN</td><td>Ask an administrator to reset it.</td></tr>
+        <tr><td>The panel still shows an old version</td><td>Close the panel and open it again. It checks for a newer version each time it opens.</td></tr>
+        <tr><td>"Set-up finished with problems"</td><td>The workbook works, but some calculations or drop-downs weren't added. Note the message and tell whoever supports Tacheter.</td></tr>
+        <tr><td>A notice on the home screen says tables need repairing</td><td>Open Workbook set-up and click Repair.</td></tr>
+      </table>
+      <p>When reporting a problem, say which screen you were on, what you did, what happened, and the panel version from the bottom of the home screen.</p>
+    </section>
+
+    <!-- ================================================================== 11 -->
+    <section>
+      <h2 id="glossary">11. Glossary</h2>
+      <dl class="glossary">
+        <dt>Base</dt><dd>The model using the Business parameters as they stand, with no case applied.</dd>
+        <dt>Case (parameter case)</dt><dd>A named set of parameter changes, modelled alongside Base.</dd>
+        <dt>Commercial term</dt><dd>A reusable condition of trade, such as 30 days to pay, with its parameter values.</dd>
+        <dt>Creditor delay / debtor delay</dt><dd>Extra days added to when suppliers are paid, or customers pay, on top of their terms.</dd>
+        <dt>Element</dt><dd>A component or cost that goes into a product, bought from one or more supplier sources.</dd>
+        <dt>Factoring</dt><dd>Receiving part of an invoice's value early from a finance company.</dd>
+        <dt>Gross margin</dt><dd>Gross profit as a share of revenue.</dd>
+        <dt>Ledger</dt><dd>The sheet Build model writes: every amount in the model, by month, scenario and case. All reports read from it.</dd>
+        <dt>LTF</dt><dd>Latest thinking forecast: an order status reported as Forecast.</dd>
+        <dt>Scenario</dt><dd>Budget, Forecast or Actual.</dd>
+        <dt>Source (supplier source)</dt><dd>A supplier's offer for an element: lead time, currency and cost breaks.</dd>
+        <dt>Version</dt><dd>A label that tells forecasts apart, such as FC Q3-26.</dd>
+      </dl>
+    </section>
+
+    <!-- ================================================================== end -->
+    <section>
+      <h2 id="this-manual">About this manual</h2>
+      <p>This manual grows with Tacheter. Each edition notes what changed.</p>
+      <table>
+        <tr><th>Edition</th><th>Date</th><th>Changes</th></tr>
+        <tr><td>1</td><td>01/12/2026</td><td>First edition: all entry screens, import, modelling, reports, administration and workbook set-up.</td></tr>
+      </table>
+      <p class="muted">To make a PDF, click <b>Print or save as PDF</b> at the top of the page and choose <i>Save as PDF</i> (or <i>Microsoft Print to PDF</i>) as the printer.</p>
+    </section>
+  </main>
+</div>
+
+<script>
+  // Contents: built from the headings, so new sections appear by themselves
+  (function () {
+    var heads = document.querySelectorAll('main section h2, main section h3');
+    var toc = document.getElementById('toc');
+    var printList = document.querySelector('#print-contents ol');
+    var links = [];
+    heads.forEach(function (hd, i) {
+      if (!hd.id) hd.id = 's' + i;
+      var li = document.createElement('li');
+      li.className = hd.tagName.toLowerCase();
+      var a = document.createElement('a');
+      a.href = '#' + hd.id; a.textContent = hd.textContent;
+      li.appendChild(a); toc.appendChild(li); links.push({ a: a, li: li, hd: hd });
+      var pl = document.createElement('li'); pl.className = li.className; pl.textContent = hd.textContent; printList.appendChild(pl);
+    });
+    // search: filters the contents by heading and by the text under each heading
+    var find = document.getElementById('find');
+    find.addEventListener('input', function () {
+      var q = find.value.trim().toLowerCase(), any = false;
+      links.forEach(function (l) {
+        var text = l.hd.textContent.toLowerCase();
+        if (q && text.indexOf(q) < 0) {
+          // also look in the content up to the next heading
+          var n = l.hd.nextElementSibling, body = '';
+          while (n && !/^H[23]$/.test(n.tagName)) { body += ' ' + n.textContent; n = n.nextElementSibling; }
+          text = body.toLowerCase();
+        }
+        var hit = !q || text.indexOf(q) >= 0;
+        l.li.classList.toggle('hide', !hit); any = any || hit;
+      });
+      document.getElementById('nohits').style.display = any ? 'none' : 'block';
+    });
+    // highlight the section being read
+    if ('IntersectionObserver' in window) {
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (e) {
+          if (e.isIntersecting) links.forEach(function (l) { l.a.classList.toggle('on', l.hd === e.target); });
+        });
+      }, { rootMargin: '0px 0px -75% 0px' });
+      links.forEach(function (l) { io.observe(l.hd); });
+    }
+  })();
+</script>
+</body>
+</html>

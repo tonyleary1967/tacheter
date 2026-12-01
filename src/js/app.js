@@ -82,7 +82,8 @@ window.T = window.T || {};
           : `${st.repairs.length} table${st.repairs.length === 1 ? ' needs' : 's need'} repairing (missing calculations or hard-to-read headings). `,
         h('button.link', { onclick: () => T.go('setup') }, 'Open Workbook set-up')) : null,
       ...(groups.length ? groups : [h('p.empty', 'Your role doesn’t include any screens yet - ask your Tacheter administrator.')]),
-      document.body.dataset.version ? h('p.hint.version', 'Version ' + document.body.dataset.version) : null
+      h('p.hint.version', h('a', { href: 'manual/index.html', target: '_blank', rel: 'noopener' }, 'User manual'),
+        document.body.dataset.version ? ' · Version ' + document.body.dataset.version : null)
     ].filter(Boolean));
   }
 
