@@ -19,6 +19,13 @@ window.T = window.T || {};
     return m ? { sheet: m[1], address: m[2] } : null;
   }
 
+  /** The template's formula for a table column (template.js), or null */
+  function templateFormula(table, col) {
+    const t = T.TEMPLATE && T.TEMPLATE.tables.find(x => x.name === table);
+    const c = t && t.columns.find(x => x.n === col);
+    return (c && c.f) || null;
+  }
+
   // After a write: when the workbook is in Manual calculation, recalculate so the new or changed
   // rows show their calculated columns straight away (Automatic mode does this by itself).
   async function recalcIfManual(ctx) {
@@ -104,16 +111,19 @@ window.T = window.T || {};
         await ctx.sync();
         const columns = header.values[0];
         const first = body.formulas[0] || [];
-        // Formula columns get the column's own formula, so they stay calculated columns
+        // Formula columns get the column's own formula, so they stay calculated columns. If the table has lost
+        // a formula (Excel drops them when every row is deleted), the template's formula puts it back.
+        const formulaOf = i => (String(first[i]).startsWith('=') ? first[i] : templateFormula(tableName, columns[i]));
         const rows = records.map(rec => columns.map((c, i) => {
-          if (String(first[i]).startsWith('=')) return first[i];
+          const f = formulaOf(i);
+          if (f) return f;
           const v = rec[c];
           return v === undefined || v === null ? '' : v;
         }));
         // An empty table has one blank row (perhaps with its formulas): fill that instead of adding below it
         const isBlank = body.formulas.length === 1 && first.every(f => f === '' || String(f).startsWith('=')) && first.some(f => f === '');
         if (isBlank) {
-          t.getDataBodyRange().getRow(0).values = [rows.shift()];
+          t.getDataBodyRange().getRow(0).formulas = [rows.shift()];
         }
         if (rows.length) t.rows.add(null, rows);
         await ctx.sync();
@@ -353,10 +363,12 @@ window.T = window.T || {};
         t.style = 'TableStyleMedium2';
         t.getHeaderRowRange().values = [spec.columns.map(c => c.n)];
         if (rows.length) t.getDataBodyRange().values = rows.map(r => r.map(v => (v === null || v === undefined ? '' : v)));
+        // white headings on the style's dark blue; inputs are the bold ones
+        t.getHeaderRowRange().format.font.color = '#FFFFFF';
         spec.columns.forEach((c, i) => {
           const col = t.columns.getItemAt(i);
           if (c.nf) col.getDataBodyRange().numberFormat = Array.from({ length: body }, () => [c.nf]);
-          if (c.input) { const hd = col.getHeaderRowRange(); hd.format.font.bold = true; hd.format.font.color = '#0050A0'; }
+          if (c.input) col.getHeaderRowRange().format.font.bold = true;
         });
         await ctx.sync();
         return true;
@@ -368,8 +380,8 @@ window.T = window.T || {};
     async finishTable(spec) {
       const lists = window.Office && Office.context && Office.context.requirements && Office.context.requirements.isSetSupported('ExcelApi', '1.8');
       const jobs = spec.columns.map((c, i) => [c, i]).filter(([c]) => c.f || (c.list && lists));
-      const apply = (ctx, t, rows, [c, i]) => {
-        const r = t.columns.getItemAt(i).getDataBodyRange();
+      const apply = (ctx, t, rows, [c]) => {
+        const r = t.columns.getItem(c.n).getDataBodyRange();
         if (c.f) r.formulas = Array.from({ length: rows }, () => [c.f]);
         if (c.list && lists) { r.dataValidation.clear(); r.dataValidation.rule = { list: { inCellDropDown: true, source: c.list } }; }
       };
@@ -425,15 +437,68 @@ window.T = window.T || {};
       });
     }
 
+    /** Checks existing template tables: calculated columns with rows that have lost their formula, and
+     *  headings that aren't white on the panel's dark-blue table style.
+     *  Returns [{ name, gaps: [{ n, f }], darkHeader }] for the tables with a problem. */
+    async inspectTables(specs) {
+      return Excel.run(async ctx => {
+        const items = specs.map(s => ({ s, t: ctx.workbook.tables.getItemOrNullObject(s.name) }));
+        await ctx.sync();
+        const live = items.filter(x => !x.t.isNullObject);
+        for (const x of live) {
+          x.t.load('style');
+          x.head = x.t.getHeaderRowRange().load('values');
+          x.font = x.t.getHeaderRowRange().format.font.load('color');
+          x.body = x.t.getDataBodyRange().load('formulas');
+        }
+        await ctx.sync();
+        return live.map(x => {
+          const cols = x.head.values[0];
+          const gaps = x.s.columns.filter(c => c.f).filter(c => {
+            const i = cols.indexOf(c.n);
+            return i >= 0 && x.body.formulas.some(r => !String(r[i]).startsWith('='));
+          }).map(c => ({ n: c.n, f: c.f }));
+          const darkHeader = x.t.style === 'TableStyleMedium2' && String(x.font.color || '').toUpperCase() !== '#FFFFFF';
+          return { name: x.s.name, gaps, darkHeader };
+        }).filter(r => r.gaps.length || r.darkHeader);
+      });
+    }
+
+    /** Puts back lost formulas (whole column) and makes the headings white. Returns what couldn't be fixed. */
+    async repairTable(name, fix) {
+      return Excel.run(async ctx => {
+        const t = ctx.workbook.tables.getItem(name);
+        const body = t.getDataBodyRange().load('rowCount');
+        await ctx.sync();
+        const failed = [];
+        if (fix.headers) { t.getHeaderRowRange().format.font.color = '#FFFFFF'; await ctx.sync(); }
+        for (const c of fix.formulas || []) {
+          try {
+            t.columns.getItem(c.n).getDataBodyRange().formulas = Array.from({ length: body.rowCount }, () => [c.f]);
+            await ctx.sync();
+          } catch (e) { failed.push(`${name}[${c.n}]: ${e.message || e}`); }
+        }
+        await recalcIfManual(ctx);
+        return failed;
+      });
+    }
+
     async deleteRows(tableName, keyCol, keysToDelete) {
       if (!keysToDelete.length) return;
       return Excel.run(async ctx => {
         const t = ctx.workbook.tables.getItem(tableName);
         const keys = t.columns.getItem(keyCol).getDataBodyRange().load('values');
+        const body = t.getDataBodyRange().load('formulas');
         await ctx.sync();
         const wanted = new Set(keysToDelete);
         // Delete from the bottom up so row positions stay valid
-        const rows = keys.values.map((r, i) => (wanted.has(r[0]) ? i : -1)).filter(i => i >= 0).sort((a, b) => b - a);
+        let rows = keys.values.map((r, i) => (wanted.has(r[0]) ? i : -1)).filter(i => i >= 0).sort((a, b) => b - a);
+        if (rows.length && rows.length === keys.values.length) {
+          // emptying the table: keep the top row, cleared of inputs, so the table keeps its formulas
+          // (Excel forgets a table's calculated columns when its last row goes)
+          rows = rows.filter(i => i !== 0);
+          (body.formulas[0] || []).forEach((f, c) => { if (!String(f).startsWith('=')) body.getCell(0, c).clear(Excel.ClearApplyTo.contents); });
+        }
         for (const i of rows) t.rows.getItemAt(i).delete();
         await ctx.sync();
         await recalcIfManual(ctx);
@@ -483,6 +548,8 @@ window.T = window.T || {};
       return true;
     }
     async finishTable() {}
+    async inspectTables() { return []; }
+    async repairTable() { return []; }
     async writeCells(cells) { for (const c of cells) if (!String(c.v).startsWith('=')) this.values[`'${c.s}'!${c.a}`] = c.v; }
     async setWidths() {}
     async readSelection() { throw new Error('Reading the Excel selection only works inside Excel - in the preview, choose a file or paste instead'); }

@@ -26,8 +26,13 @@ T.screens = T.screens || {};
     const have = new Set(inv.tables), names = new Set(inv.names);
     const missingTables = T.TEMPLATE.tables.filter(t => !have.has(t.name)).map(t => t.name);
     const missingNames = Object.keys(T.TEMPLATE.names).filter(n => !names.has(n));
-    return { missingTables, missingNames, sheets: inv.sheets, blank: T.CORE_TABLES.every(n => !have.has(n)), complete: !missingTables.length && !missingNames.length };
+    // tables that are there but have lost formulas or have unreadable headings
+    let repairs = [];
+    if (store.inspectTables) { try { repairs = await store.inspectTables(T.TEMPLATE.tables.filter(t => have.has(t.name))); } catch (e) { console.warn('Table check skipped', e); } }
+    return { missingTables, missingNames, repairs, sheets: inv.sheets, blank: T.CORE_TABLES.every(n => !have.has(n)),
+      complete: !missingTables.length && !missingNames.length && !repairs.length };
   };
+  const noteText = note => String(note).replace(/Bold blue headers/g, 'Bold headers');
 
   /** Adds what's missing. opts: { leaveOut: ['accounts', ...], planStart, planEnd } (Excel serials). progress(text) */
   T.setupWorkbook = async function (store, opts, progress) {
@@ -47,7 +52,7 @@ T.screens = T.screens || {};
       say(`Adding the ${s.name} sheet…`);
       const own = [];
       if (s.title) own.push({ s: s.name, a: 'B2', v: s.title, b: true, sz: 16 });
-      if (s.note) own.push({ s: s.name, a: 'B3', v: s.note, i: true, fc: '#595959' });
+      if (s.note) own.push({ s: s.name, a: 'B3', v: noteText(s.note), i: true, fc: '#595959' });
       own.push(...cells.filter(c => c.s === s.name && !isFormula(c)));
       await store.writeCells(own.length ? own : [{ s: s.name, a: 'A1', v: '' }]);
     }
@@ -70,6 +75,23 @@ T.screens = T.screens || {};
       say(`Adding calculations ${++n} of ${todo.length}: ${t.name}…`);
       failed.push(...((await store.finishTable(t)) || []));
     }
+    // 4b. tables already here: lost formulas back, headings white
+    const repairs = st.repairs || [];
+    n = 0;
+    for (const r of repairs) {
+      say(`Repairing ${++n} of ${repairs.length}: ${r.name}…`);
+      failed.push(...((await store.repairTable(r.name, { formulas: r.gaps, headers: r.darkHeader })) || []));
+    }
+    if (repairs.some(r => r.darkHeader)) {
+      // the sheet notes used to say "Bold blue headers"
+      const sheets = [...new Set(repairs.filter(r => r.darkHeader).map(r => tableSpec(r.name).sheet))];
+      try {
+        const refs = sheets.map(s => `'${s}'!B3`);
+        const notes = await store.readValues(refs);
+        const fix = Object.fromEntries(refs.filter(k => /Bold blue headers/.test(String(notes[k] || ''))).map(k => [k, noteText(notes[k])]));
+        if (Object.keys(fix).length) await store.writeValues(fix);
+      } catch (e) { /* the note is cosmetic */ }
+    }
     // 5. the list formulas and the Dashboard's calculated cells
     const formulas = cells.filter(isFormula);
     if (formulas.length) { say('Adding the lists…'); failed.push(...((await store.writeCells(formulas)) || [])); }
@@ -77,7 +99,7 @@ T.screens = T.screens || {};
     if (newSheetNames.has(DASH) && store.activateSheet) { try { await store.activateSheet(DASH); } catch (e) { /* not important */ } }
     if (failed.length) console.warn('Set-up: not added', failed);
     say('Done');
-    return { tables: todo.length, names: st.missingNames.length, sheets: newSheets.length, failed };
+    return { tables: todo.length, names: st.missingNames.length, sheets: newSheets.length, repaired: repairs.length, failed };
   };
 
   /** The set-up form, used on first run (resolves when done) and by the Workbook set-up screen */
@@ -89,7 +111,9 @@ T.screens = T.screens || {};
     const optional = T.SETUP_OPTIONS.filter(o => T.TEMPLATE.tables.some(t => t.optional === o.k && st.missingTables.includes(t.name)));
     const boxes = optional.map(o => ({ o, box: h('input', { type: 'checkbox', checked: true }) }));
     const status = h('p.status');
-    const go = h('button.primary', { onclick: run }, st.blank ? 'Set up this workbook' : 'Add what’s missing');
+    const onlyRepairs = !st.blank && !st.missingTables.length && !st.missingNames.length;
+    const go = h('button.primary', { onclick: run }, st.blank ? 'Set up this workbook' : onlyRepairs ? 'Repair'
+      : (st.repairs || []).length ? 'Add what’s missing and repair' : 'Add what’s missing');
     const needsDates = !st.sheets || !st.sheets.includes(DASH);
     async function run() {
       const s = T.isoToSerial(startIn.value), e = T.isoToSerial(endIn.value);
@@ -100,7 +124,8 @@ T.screens = T.screens || {};
         if (r.failed.length) {
           // the workbook works without these, but say so rather than hide it
           await T.confirm(`The workbook is set up, but ${r.failed.length} calculation${r.failed.length === 1 ? '' : 's'} or drop-down list${r.failed.length === 1 ? '' : 's'} couldn’t be added: ${r.failed.slice(0, 6).join('; ')}${r.failed.length > 6 ? '…' : ''}. Please tell your Tacheter support person.`, { title: 'Set-up finished with problems', ok: 'Carry on', cancel: 'Close' });
-        } else T.toast(`Workbook set up: ${r.tables} tables${r.sheets ? ` on ${r.sheets} sheets` : ''}`);
+        } else if (r.tables) T.toast(`Workbook set up: ${r.tables} tables${r.sheets ? ` on ${r.sheets} sheets` : ''}${r.repaired ? `, ${r.repaired} repaired` : ''}`);
+        else T.toast(`Workbook repaired: ${r.repaired} table${r.repaired === 1 ? '' : 's'}`);
         onDone(r);
       } catch (err) {
         console.error(err);
@@ -136,17 +161,27 @@ T.screens = T.screens || {};
         T.workbookState = st;
         const groups = {};
         for (const t of T.TEMPLATE.tables) (groups[t.sheet] = groups[t.sheet] || []).push(t.name);
+        const repairs = st.repairs || [];
+        const repairOf = nm => repairs.find(r => r.name === nm);
+        const badge = nm => st.missingTables.includes(nm) ? h('span.badge.warn', 'Missing: ' + nm)
+          : repairOf(nm) ? h('span.badge.warn', 'Repair: ' + nm) : h('span.badge.type', nm);
+        const parts = [];
+        if (st.missingTables.length || st.missingNames.length) parts.push(`missing ${st.missingTables.length} table${st.missingTables.length === 1 ? '' : 's'}, ${st.missingNames.length} name${st.missingNames.length === 1 ? '' : 's'}`);
+        if (repairs.length) parts.push(`${repairs.length} table${repairs.length === 1 ? '' : 's'} to repair`);
+        const what = parts.join('; ');
         root.replaceChildren(
-          h('p.lead', 'Every Tacheter workbook has the same tables. This checks this one and adds anything missing, empty. Nothing already here is changed.'),
+          h('p.lead', 'Every Tacheter workbook has the same tables. This checks this one, adds anything missing (empty), puts back calculations that have gone from a table and makes column headings readable. Your entries are not changed.'),
           h('section.card',
-            h('h3', st.complete ? 'This workbook is complete' : `Missing: ${st.missingTables.length} table${st.missingTables.length === 1 ? '' : 's'}, ${st.missingNames.length} name${st.missingNames.length === 1 ? '' : 's'}`),
+            h('h3', st.complete ? 'This workbook is complete' : what.charAt(0).toUpperCase() + what.slice(1)),
             h('div.scroll-x', h('table.data.setup-check',
               h('thead', h('tr', h('th', 'Sheet'), h('th', 'Tables'))),
-              h('tbody', Object.entries(groups).map(([sheet, names]) => h('tr', h('td', sheet),
-                h('td', names.map(nm => h('span.badge.' + (st.missingTables.includes(nm) ? 'warn' : 'type'), (st.missingTables.includes(nm) ? 'Missing: ' : '') + nm)))))))),
-            st.missingNames.length ? h('p.small.muted', 'Names missing: ' + st.missingNames.join(', ')) : null),
+              h('tbody', Object.entries(groups).map(([sheet, names]) => h('tr', h('td', sheet), h('td', names.map(badge))))))),
+            st.missingNames.length ? h('p.small.muted', 'Names missing: ' + st.missingNames.join(', ')) : null,
+            repairs.length ? h('ul.small.muted', repairs.map(r => h('li', `${r.name}: ` + [
+              r.gaps.length ? `calculations missing in ${r.gaps.map(g => g.n).join(', ')}` : null,
+              r.darkHeader ? 'column headings hard to read' : null].filter(Boolean).join('; ')))) : null),
           st.complete ? h('p.hint', 'To start another business or entity, create a new blank workbook in Excel, open Tacheter in it and it will offer to set it up.')
-            : h('section.card', h('h3', 'Add what’s missing'), h('div', { 'data-write': '' }, setupForm(store, st, () => draw()))));
+            : h('section.card', h('h3', repairs.length && !st.missingTables.length && !st.missingNames.length ? 'Repair' : 'Add what’s missing'), h('div', { 'data-write': '' }, setupForm(store, st, () => draw()))));
       }
       await draw();
       return { isDirty: () => false };

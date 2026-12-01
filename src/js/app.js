@@ -77,7 +77,9 @@ window.T = window.T || {};
     const st = T.workbookState;
     main.append(...[
       h('p.lead', `Hello ${T.session ? T.session.user.Name : ''}. Choose what to enter, change or report on. Everything you save goes straight into the Tacheter workbook.`),
-      st && !st.complete && T.can('setup', 'Edit') ? h('div.notice', `This workbook is missing ${st.missingTables.length ? st.missingTables.length + ' Tacheter table' + (st.missingTables.length === 1 ? '' : 's') : 'some Tacheter names'}. `,
+      st && !st.complete && T.can('setup', 'Edit') ? h('div.notice', st.missingTables.length ? `This workbook is missing ${st.missingTables.length} Tacheter table${st.missingTables.length === 1 ? '' : 's'}. `
+          : st.missingNames.length ? 'This workbook is missing some Tacheter names. '
+          : `${st.repairs.length} table${st.repairs.length === 1 ? ' needs' : 's need'} repairing (missing calculations or hard-to-read headings). `,
         h('button.link', { onclick: () => T.go('setup') }, 'Open Workbook set-up')) : null,
       ...(groups.length ? groups : [h('p.empty', 'Your role doesn’t include any screens yet - ask your Tacheter administrator.')]),
       document.body.dataset.version ? h('p.hint.version', 'Version ' + document.body.dataset.version) : null
