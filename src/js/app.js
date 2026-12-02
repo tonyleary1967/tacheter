@@ -137,7 +137,7 @@ window.T = window.T || {};
       return;
     }
     const mode = document.getElementById('mode');
-    mode.textContent = inExcel ? 'Live' : 'Sample data';
+    mode.textContent = inExcel ? 'Live' : /[?&]demo\b/.test(location.search) ? 'Demo data' : 'Sample data';
     mode.title = inExcel ? 'Connected to this workbook' : 'Browser preview using sample data - nothing is saved to Excel';
     mode.className = 'mode ' + (inExcel ? 'live' : 'sample');
     document.getElementById('back').addEventListener('click', () => T.go('home'));

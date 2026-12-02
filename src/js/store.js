@@ -620,6 +620,8 @@ window.T = window.T || {};
     if (inExcel) return new ExcelStore();
     // preview of a new, empty workbook: taskpane.html?blank
     if (/[?&]blank\b/.test(location.search)) return new MockStore({ tables: {}, names: {} });
+    // the demonstration business (tools/demo): taskpane.html?demo
+    if (/[?&]demo\b/.test(location.search) && window.TACHETER_DEMO) return new MockStore(window.TACHETER_DEMO);
     if (!window.TACHETER_MOCK) throw new Error('Tacheter works inside Excel: open the Tacheter workbook and click Tacheter on the Home tab.');
     return new MockStore(window.TACHETER_MOCK);
   };

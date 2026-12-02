@@ -67,9 +67,12 @@ window.T = window.T || {};
           const rows = topRows(res, group[0], MAX_CATS);
           const labels = rows.map(r => r.name);
           const lookup = name => res.rows.find(r => r.label === name);
+          const shown = new Set(labels);
+          // the "Other (n)" bar adds up the rest for each measure, not just the one the rows were ranked by
+          const otherOf = ms => res.rows.filter(r => !shown.has(r.label)).reduce((s, r) => s + (Number(r.values[ms].whole) || 0), 0);
           const series = [];
           for (const ms of group) {
-            series.push({ name: T.MEASURES[ms].label, values: labels.map((l, i) => (lookup(l) ? lookup(l).values[ms].whole : rows[i].whole)) });
+            series.push({ name: T.MEASURES[ms].label, values: labels.map(l => (lookup(l) ? lookup(l).values[ms].whole : otherOf(ms))) });
             if (res.compare && group.length <= 2) series.push({ name: `${T.MEASURES[ms].label} (${res.compare.label})`, values: labels.map(l => { const r = lookup(l); const c = r && res.compare.rows.get(r.key); return c ? c[ms].whole : null; }), dashed: true });
           }
           let t = pick(group.length === 1 && kindOf(group[0]) === 'money' && !res.compare ? 'pie' : 'bar');

@@ -114,7 +114,7 @@
     <header class="cover">
       <h1>Tacheter</h1>
       <div class="tagline">Business modelling and forecasting in Excel: user manual</div>
-      <div class="meta">Edition 1.1 · December 2026 · Covers the panel version of 2 December 2026</div>
+      <div class="meta">Edition 1.2 · December 2026 · Covers the panel version of 2 December 2026</div>
     </header>
 
     <div id="print-contents"><h2 style="page-break-before:auto">Contents</h2><ol></ol></div>
@@ -149,10 +149,26 @@
       <h3 id="opening">Opening the panel</h3>
       <ol class="steps">
         <li>Open the Tacheter workbook in Excel.</li>
-        <li>On the <span class="ui">Home</span> tab, click <span class="ui">Add-ins</span> and choose <b>Tacheter</b>. (The first time on a computer, it has to be added once; ask whoever looks after Tacheter for you.)</li>
+        <li>On the <span class="ui">Home</span> tab, click <span class="ui">Add-ins</span> and choose <b>Tacheter</b>. (The first time on a computer, it has to be added once: see <a href="#install">Installing Tacheter on a computer</a>.)</li>
         <li>The panel opens on the right. You can drag its edge to make it wider; the screens rearrange themselves to fit.</li>
       </ol>
       <p>The home screen shows the version of the panel at the bottom (for example <i>Version 2026-12-01 10:16</i>). If you report a problem, include this. The panel updates itself when a new version is published; you just reopen it.</p>
+
+      <h3 id="install">Installing Tacheter on a computer</h3>
+      <p>Tacheter has to be added to Excel once on each computer. Excel needs a small file called the <b>manifest</b> (<code>manifest.xml</code>), which tells it where the panel lives. It holds no business data. Whoever looks after Tacheter has it: it is <code>publish\manifest.xml</code> in the Tacheter project folder. Updates to Tacheter arrive by themselves; the manifest only needs installing again if Tacheter's web address changes.</p>
+      <h4 id="install-mac">Excel for Mac</h4>
+      <ol class="steps">
+        <li>Copy <code>manifest.xml</code> to the Mac (by email, OneDrive or a USB stick), then quit Excel (Cmd+Q).</li>
+        <li>In Finder, choose <span class="ui">Go → Go to Folder…</span> (Shift+Cmd+G) and enter <code>~/Library/Containers/com.microsoft.Excel/Data/Documents/</code></li>
+        <li>If there is no folder called <b>wef</b> there, create it.</li>
+        <li>Copy <code>manifest.xml</code> into the <code>wef</code> folder.</li>
+        <li>Open Excel and the Tacheter workbook, then choose <span class="ui">Insert → My Add-ins</span> (or <span class="ui">Home → Add-ins</span>) and click <b>Tacheter</b>.</li>
+      </ol>
+      <h4 id="install-web">Excel on the web</h4>
+      <p>Open the workbook, choose <span class="ui">Insert → Add-ins → Upload My Add-in</span> and choose <code>manifest.xml</code>.</p>
+      <h4 id="install-windows">Excel for Windows</h4>
+      <p>Tacheter is added from a shared folder (a "trusted add-in catalog") that holds the manifest. Set it up once under <span class="ui">File → Options → Trust Center → Trust Center Settings → Trusted Add-in Catalogs</span>, then restart Excel and choose <span class="ui">Home → Add-ins → More Add-ins → Shared Folder → Tacheter</span>. For many users, a Microsoft 365 administrator can instead deploy the manifest to everyone from the Microsoft 365 admin centre (Integrated apps).</p>
+      <div class="box note"><b class="lbl">If Tacheter doesn't appear</b>Check the file is named <code>manifest.xml</code> and sits directly in the <code>wef</code> folder (Mac), then quit Excel completely and reopen it.</div>
 
       <h3 id="new-workbook">Setting up a new workbook</h3>
       <p>To start a new business or entity, create a new blank workbook in Excel, save it, and open the Tacheter panel in it. Because the workbook has none of the Tacheter tables, the panel offers to set it up:</p>
@@ -429,6 +445,13 @@
         <tr><td>General user</td><td>Views data and reports, but not payroll, accounts, import or administration.</td></tr>
       </table>
       <p>You can change the ready-made roles (except System admin) or add your own.</p>
+      <h4 id="new-user">Adding a new user</h4>
+      <ol class="steps">
+        <li><b>Access to the file:</b> share the Tacheter workbook with them (for example through OneDrive).</li>
+        <li><b>Install the panel</b> on their computer, once (see <a href="#install">Installing Tacheter on a computer</a>).</li>
+        <li><b>Add them in Tacheter:</b> an administrator opens <span class="ui">Administration → Users &amp; roles → Users → + New</span>, enters their name, chooses a role, leaves <i>Can sign in</i> as Yes and clicks <span class="ui">Save</span>.</li>
+        <li><b>First sign-in:</b> they open the workbook and the panel, choose their name and pick a PIN of 4 to 12 digits.</li>
+      </ol>
 
       <h3 id="accounts">Accounts &amp; groups</h3>
       <p>The chart of accounts used for overheads. <b>Groups</b> (such as Premises or Professional fees) each belong to a P&amp;L section (Cost of sales, Payroll, Overheads, Finance or Other income). <b>Accounts</b> each belong to a group. Reports total by section, group and account.</p>
@@ -501,6 +524,7 @@
         <tr><th>Edition</th><th>Date</th><th>Changes</th></tr>
         <tr><td>1</td><td>01/12/2026</td><td>First edition: all entry screens, import, modelling, reports, administration and workbook set-up.</td></tr>
         <tr><td>1.1</td><td>02/12/2026</td><td>Product SKUs: the SKU field, Next code and Assign SKUs; orders and imports find products by SKU; Product SKU in reports; Workbook set-up adds new columns.</td></tr>
+        <tr><td>1.2</td><td>02/12/2026</td><td>Installing Tacheter on a Mac, on the web and on Windows; adding a new user.</td></tr>
       </table>
       <p class="muted">To make a PDF, click <b>Print or save as PDF</b> at the top of the page and choose <i>Save as PDF</i> (or <i>Microsoft Print to PDF</i>) as the printer.</p>
     </section>
