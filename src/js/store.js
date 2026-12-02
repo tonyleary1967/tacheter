@@ -184,7 +184,13 @@ window.T = window.T || {};
         await ctx.sync();
         const have = header.values[0];
         const missing = columns.filter(c => !have.includes(c));
+        if (!missing.length) return missing;
+        const font = t.getHeaderRowRange().getCell(0, 0).format.font.load('color');
+        await ctx.sync();
         for (const c of missing) t.columns.add(null, null, c);
+        await ctx.sync();
+        // new headings look like the others (white on the dark style), bold as inputs
+        for (const c of missing) { const f = t.columns.getItem(c).getHeaderRowRange().format.font; f.color = font.color; f.bold = true; }
         await ctx.sync();
         return missing;
       });
@@ -459,8 +465,9 @@ window.T = window.T || {};
             return i >= 0 && x.body.formulas.some(r => !String(r[i]).startsWith('='));
           }).map(c => ({ n: c.n, f: c.f }));
           const darkHeader = x.t.style === 'TableStyleMedium2' && String(x.font.color || '').toUpperCase() !== '#FFFFFF';
-          return { name: x.s.name, gaps, darkHeader };
-        }).filter(r => r.gaps.length || r.darkHeader);
+          const missingCols = x.s.columns.filter(c => c.input && !cols.includes(c.n)).map(c => c.n);   // input columns added since
+          return { name: x.s.name, gaps, darkHeader, missingCols };
+        }).filter(r => r.gaps.length || r.darkHeader || r.missingCols.length);
       });
     }
 
@@ -548,7 +555,10 @@ window.T = window.T || {};
       return true;
     }
     async finishTable() {}
-    async inspectTables() { return []; }
+    async inspectTables(specs) {
+      return specs.filter(s => this.tables[s.name]).map(s => ({ name: s.name, gaps: [], darkHeader: false,
+        missingCols: s.columns.filter(c => c.input && !this.tables[s.name].columns.includes(c.n)).map(c => c.n) })).filter(r => r.missingCols.length);
+    }
     async repairTable() { return []; }
     async writeCells(cells) { for (const c of cells) if (!String(c.v).startsWith('=')) this.values[`'${c.s}'!${c.a}`] = c.v; }
     async setWidths() {}

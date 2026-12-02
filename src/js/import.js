@@ -262,7 +262,8 @@ window.T = window.T || {};
   T.ORDER_IMPORT_FIELDS = [
     { k: 'date', label: 'Order date', required: true, guess: ['date', 'transaction date', 'invoice date', 'order date', 'txn date'] },
     { k: 'customer', label: 'Customer', required: true, guess: ['customer', 'customer name', 'customer full name', 'name', 'client', 'customer/project'] },
-    { k: 'product', label: 'Product', required: true, guess: ['product/service', 'product/service full name', 'product', 'item', 'product name', 'sku', 'item name'] },
+    { k: 'product', label: 'Product', required: true, guess: ['product/service', 'product/service full name', 'product', 'item', 'product name', 'item name', 'sku'], hint: 'Name or SKU' },
+    { k: 'sku', label: 'Product SKU', guess: ['sku', 'product sku', 'item sku', 'product code', 'item code'], hint: 'Matched first, when given' },
     { k: 'qty', label: 'Quantity', guess: ['qty', 'quantity', 'units'], hint: 'Blank means 1' },
     { k: 'price', label: 'Unit sell price', guess: ['sales price', 'rate', 'unit price', 'price'], hint: 'Sets the order’s sell price' },
     { k: 'amount', label: 'Line amount', guess: ['amount', 'line amount', 'net amount', 'total', 'amount line'], hint: 'Used for the price when there’s no unit price' },
@@ -287,7 +288,9 @@ window.T = window.T || {};
     d.customerByName = new Map();
     for (const c of d.customers) d.customerByName.set(norm(c.Name), c);
     d.productByName = new Map();
-    for (const p of d.Products.rows) if (p.Status !== 'Deleted') { d.productByName.set(norm(p.Name), p); if (p.ProductID) d.productByName.set(norm(p.ProductID), p); }
+    for (const p of d.Products.rows) if (p.Status !== 'Deleted' && p.ProductID) d.productByName.set(norm(p.ProductID), p);
+    for (const [k, p] of T.productFinder(d.Products.rows)) d.productByName.set(norm(k), p);   // names and SKUs
+    d.productBySku = new Map(d.Products.rows.filter(p => p.SKU && p.Status !== 'Deleted').map(p => [T.normSku(p.SKU), p]));
     d.orderByRef = new Map();
     for (const o of d.Orders.rows) if (filled(o[REF_COL])) d.orderByRef.set(String(o[REF_COL]), o);
     d.repType = new Map(d.RevStatus.rows.map(r => [r.Status, r.RepType || '']));
@@ -342,7 +345,9 @@ window.T = window.T || {};
       row.customerName = text(get(rec, 'customer'));
       row.productName = text(get(rec, 'product'));
       const cust = lookup(d.customerByName, aliases.customer, row.customerName, id => entityById.get(id));
-      const prod = lookup(d.productByName, aliases.product, row.productName, id => productById.get(id));
+      const skuRaw = T.normSku(get(rec, 'sku'));
+      if (!row.productName && skuRaw) row.productName = skuRaw;
+      const prod = (skuRaw && d.productBySku.get(skuRaw)) || lookup(d.productByName, aliases.product, row.productName, id => productById.get(id));
       if (!row.customerName) msgs.push('No customer');
       else if (!cust) {
         unknown.customer.set(norm(row.customerName), row.customerName);
@@ -654,7 +659,8 @@ window.T = window.T || {};
 
   // ----------------------------------------------------------------------- products
   T.PRODUCT_IMPORT_FIELDS = [
-    { k: 'name', label: 'Product name', required: true, guess: ['product/service', 'product/service name', 'product/service full name', 'name', 'product', 'product name', 'item', 'item name', 'sku'] },
+    { k: 'name', label: 'Product name', required: true, guess: ['product/service', 'product/service name', 'product/service full name', 'name', 'product', 'product name', 'item', 'item name'] },
+    { k: 'sku', label: 'SKU', guess: ['sku', 'product sku', 'item sku', 'product code', 'item code', 'code'], hint: 'Matched first; otherwise by name' },
     { k: 'description', label: 'Description', guess: ['sales description', 'description', 'memo/description', 'product description'] },
     { k: 'price', label: 'Sell price', guess: ['sales price/rate', 'sales price', 'price', 'rate', 'unit price', 'sell price'], hint: 'With the cost, sets the margin' },
     { k: 'cost', label: 'Unit cost', guess: ['purchase cost', 'cost', 'unit cost', 'cost price', 'buy price'], hint: 'Becomes the product’s supplier cost' },
@@ -665,9 +671,11 @@ window.T = window.T || {};
     { k: 'leadTime', label: 'Lead time (days)', guess: ['lead time', 'lead time days', 'lead days'] }
   ];
   T.loadProductImportData = async function (store) {
+    try { await store.ensureColumns('Products', ['SKU']); } catch (e) { console.warn('SKU column not added', e); }
     const d = await store.loadTables(['Products', 'ProductElements', 'Elements', 'ElementSources', 'ElementTypes', 'Entities', 'EntityContracts', 'CommercialTerms', 'TxStatus', 'Fx', 'AppliedFx', 'EntityTypes']);
     d.productByName = new Map();
     for (const p of d.Products.rows) if (p.Status !== 'Deleted') { d.productByName.set(norm(p.Name), p); }
+    d.productBySku = new Map(d.Products.rows.filter(p => p.SKU).map(p => [T.normSku(p.SKU), p]));
     d.suppliers = d.Entities.rows.filter(e => e.Relationship === 'Supplier');
     d.supplierByName = new Map(d.suppliers.map(s => [norm(s.Name), s]));
     d.rate = cur => { const r = d.AppliedFx.rows.find(x => x.Curr === cur); const n = r ? T.num(r.RatetoGBP) : null; return n === null ? 1 : n; };
@@ -679,7 +687,7 @@ window.T = window.T || {};
     const fixed = def.fixed || {}, aliases = def.aliases || {};
     const entityById = T.byKey(d.Entities.rows, 'EntityID');
     const unknown = { supplier: new Map() };
-    const seen = new Map(), out = [];
+    const seen = new Map(), seenSku = new Map(), out = [];
     for (const rec of records) {
       const msgs = [], notes = [];
       const row = { line: rec._line, messages: msgs, notes, action: 'add' };
@@ -688,7 +696,23 @@ window.T = window.T || {};
       row.name = name;
       if (seen.has(norm(name))) msgs.push(`Also on line ${seen.get(norm(name))}`);
       seen.set(norm(name), rec._line);
-      const existing = d.productByName.get(norm(name));
+      const sku = T.normSku(get(rec, 'sku'));
+      row.sku = sku;
+      if (sku) {
+        const bad = T.skuProblem(sku);
+        if (bad) msgs.push(`SKU “${sku}”: ${bad.toLowerCase()}`);
+        if (seenSku.has(sku)) msgs.push(`SKU ${sku} is also on line ${seenSku.get(sku)}`);
+        seenSku.set(sku, rec._line);
+      }
+      // an SKU already in the workbook says which product this is; otherwise the name does
+      const bySku = sku ? d.productBySku.get(sku) : null;
+      const existing = (bySku && bySku.Status !== 'Deleted' ? bySku : null) || d.productByName.get(norm(name));
+      if (bySku && existing && bySku !== existing) msgs.push(`SKU ${sku} already belongs to ${bySku.Name}`);
+      else if (bySku && !existing) msgs.push(`SKU ${sku} belongs to a deleted product`);
+      else if (existing && existing === bySku) {
+        const sameName = d.productByName.get(norm(name));
+        if (sameName && sameName !== existing) msgs.push(`The name is already used by ${sameName.SKU || sameName.ProductID}`);
+      }
       const num = (k, label) => { const raw = get(rec, k); if (!filled(raw)) return null; const n = T.importNumber(raw); if (n === null) msgs.push(`${label} “${raw}” is not a number`); return n; };
       const price = num('price', 'Price'), cost = num('cost', 'Cost'), stock = num('stock', 'Opening stock'), lead = num('leadTime', 'Lead time');
       let margin = null;
@@ -717,13 +741,15 @@ window.T = window.T || {};
       if (!existing && margin === null) msgs.push('No margin: give a margin, a price and cost, or a default margin');
       if (cost !== null && !fixed.ElementType && (!existing || !lines.length)) msgs.push('Choose an element type for the cost');
       row.values = { Name: name, Margin: margin, OpeningStock: stock, Status: fixed.Status || 'Active' };
+      if (sku) row.values.SKU = sku;
+      else if (!existing) notes.push('No SKU yet (assign one on the Products screen)');
       if (def.map.description) row.values.Description = text(get(rec, 'description')).slice(0, 250) || null;
       row.price = price; row.cost = cost; row.currency = cur || 'GBP'; row.lead = lead; row.margin = margin; row.supplier = supplier;
       if (msgs.length) { row.action = 'error'; out.push(row); continue; }
       if (existing) {
         row.id = existing.ProductID;
         const changes = {};
-        for (const k of ['Name', 'Margin', 'OpeningStock', 'Description']) if (k in row.values && row.values[k] !== null && !same(existing[k], row.values[k])) changes[k] = row.values[k];
+        for (const k of ['SKU', 'Name', 'Margin', 'OpeningStock', 'Description']) if (k in row.values && row.values[k] !== null && !same(existing[k], row.values[k])) changes[k] = row.values[k];
         row.changes = changes;
         // the cost
         if (cost !== null) {
@@ -794,7 +820,7 @@ window.T = window.T || {};
     fresh: d => ({ fixed: { Margin: '50', ElementType: (d.ElementTypes.rows[0] || {}).Type || '', Currency: 'GBP', Status: 'Active' }, createSuppliers: false,
       newSupplierType: (d.EntityTypes.rows.find(t => t.Relationship === 'Supplier') || {}).TypeID || '', aliases: { supplier: {} } }),
     unknownKinds: [{ kind: 'supplier', title: 'Suppliers', idKey: 'EntityID', list: d => d.suppliers, create: def => (def.createSuppliers ? 'Create as a new supplier' : 'Leave blank'), none: 'Leave blank' }],
-    columns: [['Product', r => r.name || ''], ['Margin', r => (r.margin !== null && r.margin !== undefined ? (r.margin * 100).toFixed(1) + '%' : '')],
+    columns: [['SKU', r => r.sku || ''], ['Product', r => r.name || ''], ['Margin', r => (r.margin !== null && r.margin !== undefined ? (r.margin * 100).toFixed(1) + '%' : '')],
       ['Cost', r => (r.cost !== null && r.cost !== undefined ? `${T.formatMoney(r.cost, 2).replace('£', '')} ${r.currency}` : '')], ['Supplier', r => r.supplierName || '']],
     stats: c => [['New products', c.counts.add], ['Updates', c.counts.update], ['Already up to date', c.counts.same], ['Problems', c.counts.error, true], c.newSuppliers.length ? ['New suppliers', c.newSuppliers.length] : null],
     created: c => (c.newSuppliers.length ? ` and create ${c.newSuppliers.length} supplier${c.newSuppliers.length > 1 ? 's' : ''}` : '')

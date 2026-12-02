@@ -16,7 +16,7 @@ window.T = window.T || {};
 
   // The detail columns come last: Ledger tables built before 28/11/2026 have only the first 13, and get the rest added.
   T.LEDGER_COLUMNS = ['Scenario', 'Version', 'Source', 'SourceID', 'Section', 'Line', 'Account', 'Period', 'Amount', 'VAT', 'CashPeriod', 'Cash', 'Balance',
-    'Case', 'Customer', 'CustomerType', 'Product', 'Quantity', 'Supplier', 'Status'];
+    'Case', 'Customer', 'CustomerType', 'Product', 'Quantity', 'Supplier', 'Status', 'SKU'];
   T.BASE_CASE = 'Base';
   T.SECTIONS_PL = ['Revenue', 'Cost of sales', 'Payroll', 'Overheads', 'Finance', 'Other income'];
 
@@ -57,6 +57,7 @@ window.T = window.T || {};
     const adjusted = sc => sc !== 'Actual';    // the adjustment parameters simulate plans, never actuals
     const fx = new Map((tb.AppliedFx ? tb.AppliedFx.rows : []).map(r => [r.Curr, n(r.RatetoGBP) || 1]));
     const toGBP = (amount, cur) => amount * (cur && fx.has(cur) ? fx.get(cur) : 1);
+    const skuOf = new Map((tb.Products ? tb.Products.rows : []).filter(p => p.SKU).map(p => [p.ProductID, String(p.SKU)]));
 
     function add(r) {
       const row = {
@@ -64,7 +65,7 @@ window.T = window.T || {};
         Period: T.monthStart(r.Period), Amount: round2(r.Amount || 0), VAT: round2(r.VAT || 0),
         CashPeriod: r.CashPeriod === null || r.CashPeriod === undefined ? null : T.monthStart(r.CashPeriod), Cash: round2(r.Cash || 0), Balance: r.Balance,
         Case: caseName, Customer: r.Customer || null, CustomerType: r.CustomerType || null, Product: r.Product || null,
-        Quantity: r.Quantity ? Math.round(r.Quantity * 1000) / 1000 : null, Supplier: r.Supplier || null, Status: r.Status || null
+        Quantity: r.Quantity ? Math.round(r.Quantity * 1000) / 1000 : null, Supplier: r.Supplier || null, Status: r.Status || null, SKU: r.SKU || null
       };
       if (row.Period === null) row.Period = row.CashPeriod;
       if (row.CashPeriod === null) row.CashPeriod = row.Period;
@@ -96,7 +97,7 @@ window.T = window.T || {};
         const paySupp = (o['Purchase Settlement Date'] ? T.addMonths(o['Purchase Settlement Date'], k * step) + creditorShift : null) ?? sh;
         const retBy = o['Latest Returns Date'] ? T.addMonths(o['Latest Returns Date'], k * step) : sh;
         const base = { Scenario: sc, Version: o.Version, Source: 'Order', SourceID: times > 1 ? `${o.ID}/${k + 1}` : o.ID,
-          Customer: o.Customer, CustomerType: o['Cust Type'], Product: o['Product Ordered'], Status: o.Status };
+          Customer: o.Customer, CustomerType: o['Cust Type'], Product: o['Product Ordered'], SKU: skuOf.get(o['Product ID']) || null, Status: o.Status };
         // Sales, invoiced on shipment
         const gross = V * (1 + vatRate);
         add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: sh, Amount: V, VAT: V * vatRate, Balance: 'Debtors', Cash: 0, Quantity: n(o.Quantity) * (o.Type === 'Return' ? -1 : 1) }));

@@ -262,7 +262,7 @@ T.screens = T.screens || {};
           return h('tr', h('td', name), h('td', h('select', { 'aria-label': 'Match for ' + name, onchange: ev => {
             if (ev.target.value) def.aliases[k.kind][key] = ev.target.value; else delete def.aliases[k.kind][key]; recheck(); } },
             h('option', { value: '' }, (k.create && k.create(def)) || k.none || 'Not matched (rows left out)'),
-            list.map(x => h('option', { value: x[k.idKey], selected: def.aliases[k.kind][key] === x[k.idKey] }, x.Name)))));
+            list.map(x => h('option', { value: x[k.idKey], selected: def.aliases[k.kind][key] === x[k.idKey] }, k.kind === 'product' ? T.productLabel(x) : x.Name)))));
         };
         return h('section.card',
           h('h3', '4. Names not found in Tacheter'),

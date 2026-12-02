@@ -29,7 +29,7 @@ T.screens = T.screens || {};
         data.customers = data.Entities.rows.filter(e => e.Relationship === 'Customer').sort((a, b) => String(a.Name).localeCompare(String(b.Name)));
         data.customerByName = new Map(data.customers.map(e => [String(e.Name).trim().toLowerCase(), e]));
         data.products = data.Products.rows.filter(p => p.Status !== 'Deleted').sort((a, b) => String(a.Name).localeCompare(String(b.Name)));
-        data.productByName = new Map(data.Products.rows.map(p => [String(p.Name).trim().toLowerCase(), p]));
+        data.productByName = T.productFinder(data.Products.rows);   // SKU, name or "SKU · name"
         data.repType = new Map(data.RevStatus.rows.map(r => [r.Status, r.RepType || '']));
         data.versions = [...new Set(data.Orders.rows.map(o => o.Version).filter(v => v !== null && v !== ''))].map(String).sort();
         data.termById = T.byKey(data.CommercialTerms.rows, 'TermID');
@@ -112,14 +112,14 @@ T.screens = T.screens || {};
         const rows = data.Orders.rows.filter(o =>
           (scenario === 'All' || data.repType.get(o.Status) === scenario) &&
           (!version || String(o.Version ?? '') === version) &&
-          (!query || [o.ID, o.Customer, o['Product Ordered'], o.Description, (data.entityById.get(o['Customer ID']) || {}).Name]
+          (!query || [o.ID, o.Customer, o['Product Ordered'], o.Description, (data.entityById.get(o['Customer ID']) || {}).Name, (data.productById.get(o['Product ID']) || {}).SKU]
             .some(v => v && String(v).toLowerCase().includes(query))))
           .sort((a, b) => (T.num(b['Order Date']) || 0) - (T.num(a['Order Date']) || 0) || String(b.ID).localeCompare(String(a.ID)));
         count.textContent = rows.length > MAX_LIST ? `Showing ${MAX_LIST} of ${rows.length} - refine the search` : `${rows.length} order${rows.length === 1 ? '' : 's'}`;
         T.clear(list);
         for (const o of rows.slice(0, MAX_LIST)) {
           const cust = (data.entityById.get(o['Customer ID']) || {}).Name || o.Customer || o['Customer ID'];
-          const prod = (data.productById.get(o['Product ID']) || {}).Name || o['Product ID'];
+          const prod = T.productLabel(data.productById.get(o['Product ID'])) || o['Product ID'];
           const value = T.num(o['Order Value']);
           const active = draft && draft.ID === o.ID;
           list.append(h('li', { role: 'option', 'aria-selected': active ? 'true' : 'false', class: active ? 'active' : null, onclick: () => select(o.ID) },
@@ -142,7 +142,7 @@ T.screens = T.screens || {};
           ID: o.ID, orderDate: T.serialToIso(o['Order Date']), Type: str(o.Type) || 'Sale', Status: str(o.Status), Version: str(o.Version),
           OrderFreq: str(o['Order Freq']), Repeats: str(o.Repeats), Description: str(o.Description),
           CustomerID: str(o['Customer ID']), customerName: c ? c.Name : str(o['Customer ID']),
-          ProductID: str(o['Product ID']), productName: p ? p.Name : str(o['Product ID']),
+          ProductID: str(o['Product ID']), productName: p ? T.productLabel(p) : str(o['Product ID']),
           Quantity: str(o.Quantity), Currency: str(o.Currency), discount: pct(o.Discount),
           SPOverride: bool(o['SP Override']), ORSellPrice: str(o['OR Sell Price']),
           DelOverride: bool(o['Del Override']), orDelDate: T.serialToIso(o['OR Del Date']), ShipmentOffset: str(o['Shipment Offset']),
@@ -255,7 +255,7 @@ T.screens = T.screens || {};
 
         const custIn = h('input', { value: draft.customerName, list: 'o_customers', 'data-k': 'CustomerID', placeholder: 'Type to search', autocomplete: 'off',
           oninput: ev => { draft.customerName = ev.target.value; const c = data.customerByName.get(ev.target.value.trim().toLowerCase()); if (c && c.EntityID !== draft.CustomerID) { applyCustomer(c); validate(); renderDetail(); } else { if (!c) draft.CustomerID = ''; changed(); } } });
-        const prodIn = h('input', { value: draft.productName, list: 'o_products', 'data-k': 'ProductID', placeholder: 'Type to search', autocomplete: 'off',
+        const prodIn = h('input', { value: draft.productName, list: 'o_products', 'data-k': 'ProductID', placeholder: 'Type an SKU or name', autocomplete: 'off',
           oninput: ev => { draft.productName = ev.target.value; const p = data.productByName.get(ev.target.value.trim().toLowerCase()); draft.ProductID = p ? p.ProductID : ''; changed(); } });
 
         const typeSeg = h('div.segmented.type-seg', data.TxTypes.rows.map(r => r['Tx Type']).map(t =>
@@ -335,7 +335,7 @@ T.screens = T.screens || {};
             draft.Version ? h('span.badge.type', draft.Version) : null),
           h('div.order-layout', inputs, summary),
           h('datalist#o_customers', data.customers.map(c => h('option', { value: c.Name }))),
-          h('datalist#o_products', data.products.map(p => h('option', { value: p.Name }))),
+          h('datalist#o_products', data.products.map(p => h('option', { value: T.productLabel(p) }))),
           h('datalist#o_versions', data.versions.map(v => h('option', { value: v }))),
           h('div.action-bar',
             h('span.status#o_status_msg'),

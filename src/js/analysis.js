@@ -51,7 +51,7 @@ window.T = window.T || {};
 
   /** Fields a report can filter and break down by (Ledger columns) */
   T.DIMENSIONS = {
-    CustomerType: 'Customer type', Customer: 'Customer', Product: 'Product', Supplier: 'Supplier', Status: 'Order status',
+    CustomerType: 'Customer type', Customer: 'Customer', Product: 'Product', SKU: 'Product SKU', Supplier: 'Supplier', Status: 'Order status',
     Section: 'P&L section', Line: 'Line / account group', Account: 'Account', Source: 'Source', Scenario: 'Scenario', Version: 'Version', Case: 'Case'
   };
 

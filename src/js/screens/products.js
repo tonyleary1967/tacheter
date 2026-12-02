@@ -25,6 +25,8 @@ T.screens = T.screens || {};
       // ---------- data ----------
       async function load() {
         data = await store.loadTables(TABLES);
+        data.skuTaken = new Map(data.Products.rows.filter(p => p.SKU).map(p => [T.normSku(p.SKU), p]));
+        data.noSku = data.Products.rows.filter(p => !p.SKU && p.Status !== 'Deleted');
         const group = (rows, key) => {
           const m = new Map();
           for (const r of rows) { if (!m.has(r[key])) m.set(r[key], []); m.get(r[key]).push(r); }
@@ -85,12 +87,13 @@ T.screens = T.screens || {};
       const search = h('input.search', { type: 'search', 'aria-label': 'Search' });
       const typeSel = h('select', { 'aria-label': 'Element type' });
       const count = h('p.count');
+      const skuNote = h('div');
       const list = h('ul.list', { role: 'listbox' });
       const detail = h('div.detail');
       const layout = h('div.master-detail',
         h('div.master', viewSwitch,
           h('div.toolbar', search, h('button.primary.small', { onclick: () => select(null) }, '+ New')),
-          typeSel, count, list),
+          typeSel, skuNote, count, list),
         detail);
       root.replaceChildren(layout);
       search.addEventListener('input', () => { query = search.value.trim().toLowerCase(); renderList(); });
@@ -111,13 +114,35 @@ T.screens = T.screens || {};
         typeSel.hidden = mode !== 'elements';
         T.clear(typeSel).append(h('option', { value: '' }, 'All element types'),
           ...data.elementTypes.map(t => h('option', { value: t, selected: t === typeFilter }, t)));
+        const n = data.noSku.length;
+        skuNote.replaceChildren(...(mode === 'products' && n ? [h('div.notice.small', { 'data-write': '' },
+          `${n} product${n === 1 ? ' has' : 's have'} no SKU. `, h('button.link', { onclick: assignSkus }, 'Assign SKUs'))] : []));
         renderList();
+      }
+
+      /** Gives every product without an SKU the next code after a prefix the user chooses */
+      async function assignSkus() {
+        if (isDirty() && !(await T.confirmDiscard('Discard your unsaved changes?'))) return;
+        const typed = await T.askText(`Give the ${data.noSku.length} product${data.noSku.length === 1 ? '' : 's'} without an SKU the next free codes, in name order. Which prefix? (for example FLW or TCH; each can be changed afterwards)`,
+          { title: 'Assign SKUs', ok: 'Assign', value: 'SKU', maxlength: 12, validate: v => T.skuProblem(T.skuPrefix(v) + '0001') || null });
+        if (typed === null || typed === undefined) return;
+        const prefix = T.skuPrefix(typed);
+        const taken = new Set(data.skuTaken.keys()), existing = [...taken];
+        const changes = data.noSku.slice().sort((a, b) => String(a.Name).localeCompare(String(b.Name))).map(p => {
+          const sku = T.nextSku(existing, prefix, taken); existing.push(sku); taken.add(sku);
+          return { key: p.ProductID, values: { SKU: sku } };
+        });
+        try {
+          await store.updateRows('Products', 'ProductID', changes);
+          T.toast(`${changes.length} SKU${changes.length === 1 ? '' : 's'} assigned, from ${changes[0].values.SKU}`);
+          await load(); draft = null; original = null; renderMaster(); renderDetail();
+        } catch (e) { T.toast('Couldn’t assign them: ' + (e.message || e), 'bad'); }
       }
 
       function renderList() {
         T.clear(list);
         if (mode === 'products') {
-          const rows = data.Products.rows.filter(p => !query || String(p.Name).toLowerCase().includes(query) || String(p.ProductID).toLowerCase().includes(query))
+          const rows = data.Products.rows.filter(p => !query || [p.Name, p.SKU, p.ProductID].some(v => v && String(v).toLowerCase().includes(query)))
             .sort((a, b) => String(a.Name).localeCompare(String(b.Name)));
           count.textContent = rows.length > MAX_LIST ? `Showing ${MAX_LIST} of ${rows.length} - refine the search` : `${rows.length} product${rows.length === 1 ? '' : 's'}`;
           for (const p of rows.slice(0, MAX_LIST)) {
@@ -126,7 +151,7 @@ T.screens = T.screens || {};
             const active = draft && draft.ProductID === p.ProductID;
             list.append(h('li', { role: 'option', 'aria-selected': active ? 'true' : 'false', class: active ? 'active' : null, onclick: () => select(p.ProductID) },
               h('span.li-main', h('strong', p.Name),
-                h('span.muted', `${p.ProductID} · ${lines.length} element${lines.length === 1 ? '' : 's'} · ${c.ssp === null ? 'price incomplete' : 'sells at ' + T.formatMoney(c.ssp)}`)),
+                h('span.muted', `${p.SKU || 'No SKU'} · ${lines.length} element${lines.length === 1 ? '' : 's'} · ${c.ssp === null ? 'price incomplete' : 'sells at ' + T.formatMoney(c.ssp)}`)),
               p.Status && p.Status !== 'Active' ? h('span.badge.type', p.Status) : (c.complete ? null : h('span.badge.warn', 'Check'))));
           }
         } else {
@@ -155,12 +180,12 @@ T.screens = T.screens || {};
         errors = {};
         if (mode === 'products') {
           if (id === null) {
-            draft = { ProductID: null, Name: '', Description: '', margin: '50', OpeningStock: '0', Status: 'Active', lines: [] };
+            draft = { ProductID: null, SKU: '', Name: '', Description: '', margin: '50', OpeningStock: '0', Status: 'Active', lines: [] };
           } else {
             const p = data.Products.rows.find(r => r.ProductID === id);
             const m = T.num(p.Margin);
             draft = {
-              ProductID: p.ProductID, Name: str(p.Name), Description: str(p.Description),
+              ProductID: p.ProductID, SKU: str(p.SKU), Name: str(p.Name), Description: str(p.Description),
               margin: m === null ? '' : String(+(m * 100).toFixed(6)), OpeningStock: str(p.OpeningStock), Status: str(p.Status),
               lines: (data.linesByProduct.get(id) || []).map(l => ({ ProductElementID: l.ProductElementID, ElementID: l.ElementID, qty: str(l.QtyPerProduct) }))
             };
@@ -229,9 +254,10 @@ T.screens = T.screens || {};
         const isNew = !draft.ProductID;
         const orders = isNew ? 0 : (data.ordersByProduct.get(draft.ProductID) || []).length;
         detail.append(...[
-          head(isNew ? 'New product' : draft.Name || draft.ProductID, isNew ? null : draft.ProductID),
+          head(isNew ? 'New product' : draft.Name || draft.ProductID, isNew ? null : (original.SKU || 'No SKU')),
           h('section.card', h('div.grid2',
             field('Name *', input(draft, 'Name', 'Name', { maxlength: 120 }), { id: 'p_name', span: true }),
+            skuField(),
             field('Margin *', input(draft, 'margin', 'margin', { inputmode: 'decimal' }), { id: 'p_margin', affix: '%', hint: 'Gross margin on the selling price' }),
             field('Status', choose(draft, 'Status', 'Status', data.statuses), { id: 'p_status' }),
             field('Opening stock', input(draft, 'OpeningStock', 'OpeningStock', { inputmode: 'numeric' }), { id: 'p_stock', affix: 'units' }),
@@ -242,6 +268,21 @@ T.screens = T.screens || {};
           isNew ? null : h('p.muted.small', orders ? `Used by ${orders} order${orders === 1 ? '' : 's'}.` : 'Not used by any orders yet.'),
           actionBar(isNew, orders ? 'Used by orders - it can’t be deleted' : null)
         ].filter(Boolean));
+      }
+
+      /** SKU input with a "Next code" button: the next free number after the typed prefix (or one from the name) */
+      function skuField() {
+        const box = input(draft, 'SKU', 'SKU', { maxlength: 30, placeholder: 'e.g. FLW-0001', autocapitalize: 'characters', spellcheck: 'false' });
+        box.addEventListener('blur', () => { const v = T.normSku(draft.SKU); if (v !== draft.SKU) { draft.SKU = v; box.value = v; changed(); } });
+        const next = h('button.small', { type: 'button', title: 'The next free code after the letters typed, or from the product name',
+          onclick: () => {
+            const prefix = T.skuPrefix(draft.SKU) || T.skuPrefixFromName(draft.Name);
+            const others = data.Products.rows.filter(p => p.ProductID !== draft.ProductID).map(p => p.SKU).filter(Boolean);
+            draft.SKU = T.nextSku(others, prefix); box.value = draft.SKU; changed();
+          } }, 'Next code');
+        const f = field('SKU *', box, { id: 'p_sku', hint: 'Your product code: shown on orders, imports and reports. Can be changed at any time.' });
+        f.insertBefore(h('div.input-row', box, next), f.querySelector('.hint'));
+        return f;
       }
 
       function renderBom() {
@@ -311,7 +352,7 @@ T.screens = T.screens || {};
         const isNew = !draft.ElementID;
         const used = isNew ? [] : (data.linesByElement.get(draft.ElementID) || []);
         const chosen = pickSource(draft.sources);
-        const productNames = used.map(l => (data.Products.rows.find(p => p.ProductID === l.ProductID) || {}).Name || l.ProductID);
+        const productNames = used.map(l => T.productLabel(data.Products.rows.find(p => p.ProductID === l.ProductID)) || l.ProductID);
         detail.append(...[
           head(isNew ? 'New element' : draft.Name || draft.ElementID, isNew ? null : draft.ElementID),
           used.length ? h('div.notice', h('strong', `Used in ${used.length} product${used.length === 1 ? '' : 's'}`), ': ' + productNames.slice(0, 8).join(', ') +
@@ -375,6 +416,10 @@ T.screens = T.screens || {};
         else if (rows.some(r => r[idKey] !== draftId() && String(r.Name).trim().toLowerCase() === name.toLowerCase())) errors.Name = 'That name is already used';
 
         if (mode === 'products') {
+          const sku = T.normSku(draft.SKU);
+          const clash = sku && data.skuTaken.get(sku);
+          errors.SKU = T.skuProblem(sku) || (clash && clash.ProductID !== draft.ProductID ? `Already used by ${clash.Name}` : '');
+          if (!errors.SKU) delete errors.SKU;
           const m = T.num(draft.margin);
           if (draft.margin.trim() === '' || m === null) errors.margin = 'Enter a margin';
           else if (m < 0 || m >= 100) errors.margin = 'From 0 to less than 100%';
@@ -441,10 +486,10 @@ T.screens = T.screens || {};
       async function saveProduct() {
         const isNew = !draft.ProductID;
         const fields = {
-          Name: draft.Name.trim(), Description: draft.Description.trim() || null,
+          SKU: T.normSku(draft.SKU), Name: draft.Name.trim(), Description: draft.Description.trim() || null,
           Margin: +(T.num(draft.margin) / 100).toFixed(8), OpeningStock: numOrNull(draft.OpeningStock) ?? 0, Status: draft.Status || null
         };
-        const origFields = isNew ? {} : { Name: original.Name.trim(), Description: original.Description.trim() || null,
+        const origFields = isNew ? {} : { SKU: T.normSku(original.SKU), Name: original.Name.trim(), Description: original.Description.trim() || null,
           Margin: T.num(original.margin) === null ? null : +(T.num(original.margin) / 100).toFixed(8), OpeningStock: numOrNull(original.OpeningStock) ?? 0, Status: original.Status || null };
         if (isNew) {
           draft.ProductID = T.nextId(data.Products.rows.map(p => p.ProductID), T.IDS.product.prefix, T.IDS.product.width);
@@ -522,6 +567,7 @@ T.screens = T.screens || {};
         }
       }
 
+      try { await store.ensureColumns('Products', ['SKU']); } catch (e) { console.warn('SKU column not added', e); }   // workbooks from before SKUs
       await load();
       renderMaster(); renderDetail();
       return { isDirty };

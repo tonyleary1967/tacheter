@@ -114,7 +114,7 @@
     <header class="cover">
       <h1>Tacheter</h1>
       <div class="tagline">Business modelling and forecasting in Excel: user manual</div>
-      <div class="meta">Edition 1 · December 2026 · Covers the panel version of 1 December 2026</div>
+      <div class="meta">Edition 1.1 · December 2026 · Covers the panel version of 2 December 2026</div>
     </header>
 
     <div id="print-contents"><h2 style="page-break-before:auto">Contents</h2><ol></ol></div>
@@ -263,10 +263,19 @@
       <p>An <b>element</b> is something a product is made from or costs: a material, a card, a finish, a fee. Each element has one or more <b>supplier sources</b>, each with a supplier, lead time, currency, status and up to three cost breaks (a quantity and the unit cost at that quantity).</p>
       <h4>Products</h4>
       <ul>
-        <li><b>Name</b>, <b>Margin</b> (gross margin on the selling price), <b>Status</b>, <b>Opening stock</b> and <b>Description</b>.</li>
+        <li><b>Name</b>, <b>SKU</b>, <b>Margin</b> (gross margin on the selling price), <b>Status</b>, <b>Opening stock</b> and <b>Description</b>.</li>
         <li><b>Elements (bill of materials)</b>: the elements the product uses and how many of each per product.</li>
         <li><b>Cost and price</b> show what the workbook will calculate.</li>
       </ul>
+      <h4 id="sku">SKUs (product codes)</h4>
+      <p>Every product has an <b>SKU</b>: your own short code for it, such as <code>CRD-0012</code>. It is shown in the product list, chosen on orders, matched by imports and available in reports. You can search the product list by SKU.</p>
+      <ul>
+        <li>An SKU is upper case, up to 30 characters: letters, digits and <code>- . _ /</code>, with no spaces. Each SKU belongs to one product only.</li>
+        <li><span class="ui">Next code</span> fills in the next free number after the letters you've typed (type <code>CRD</code> and it gives, say, <code>CRD-0013</code>). With nothing typed, it takes the first letters of the product name.</li>
+        <li>If some products have no SKU, the product list says so; <span class="ui">Assign SKUs</span> gives them all the next free codes after a prefix you choose, in name order. You can change any of them afterwards.</li>
+        <li>Changing an SKU is safe: orders and costings link to the product itself (its hidden ID), not to the SKU.</li>
+      </ul>
+      <div class="box tip"><b class="lbl">Tip</b>If your products already have codes in QuickBooks, Shopify or on their labels, use the same codes here, so imports match them automatically.</div>
       <div class="box note"><b class="lbl">How cost and price are worked out</b>
         <ul>
           <li>Each element is costed at its <b>most expensive active source</b>, using the break 1 unit cost converted to pounds.</li>
@@ -282,7 +291,7 @@
       <table>
         <tr><th>Card</th><th>What you enter</th></tr>
         <tr><td>Order</td><td>Type (Sale or Return) · Status (which sets the scenario) · Version · Order date · Frequency (Lump-Sum, Monthly or Quarterly) and Repeats · Description</td></tr>
-        <tr><td>Customer and product</td><td>Start typing to search. Quantity and currency. The customer's terms are shown under their name.</td></tr>
+        <tr><td>Customer and product</td><td>Start typing to search: a product can be found by its SKU or its name. Quantity and currency. The customer's terms are shown under their name.</td></tr>
         <tr><td>Pricing</td><td>Cost per unit and list price (from the product) · Discount % · or <i>Override sell price</i> · Unit fee and Licence fee (per unit or %) · Returns: tick <i>Customer can return unsold stock</i> and give the % expected back and the return window in days</td></tr>
         <tr><td>Dates</td><td>Delivery is the order date + the product lead time, unless you tick <i>Set the delivery date</i> · Ship after delivery (days). The strip below shows delivery, shipment, when the supplier is paid and when the customer pays.</td></tr>
       </table>
@@ -293,9 +302,9 @@
       <p>Import data brings records in from QuickBooks Online, a CSV or text file, or cells selected in Excel. Nothing is written until you click <span class="ui">Import</span>, and every import can be undone.</p>
       <table>
         <tr><th>You can import</th><th>Matched on</th><th>Notes</th></tr>
-        <tr><td>Orders</td><td>Source reference (your chosen columns, such as invoice number, plus product)</td><td>Importing the same file again updates those orders instead of adding them twice.</td></tr>
+        <tr><td>Orders</td><td>Source reference (your chosen columns, such as invoice number, plus product)</td><td>Importing the same file again updates those orders instead of adding them twice. Products are found by SKU (from an SKU column, if there is one) or by name.</td></tr>
         <tr><td>Customers and suppliers</td><td>Relationship and name</td><td>Payment terms such as "Net 45" or "Due on receipt", and currency, become contract terms. Missing terms can be created.</td></tr>
-        <tr><td>Products</td><td>Name</td><td>Margin from a margin column, or from price and cost, or a default. A cost creates one element with one supplier source.</td></tr>
+        <tr><td>Products</td><td>SKU, if given; otherwise name</td><td>A product matched by SKU can be renamed by the import, and one matched by name can be given an SKU. Margin from a margin column, or from price and cost, or a default. A cost creates one element with one supplier source.</td></tr>
       </table>
       <ol class="steps">
         <li><b>What to import</b>: choose the target and the source (file, pasted cells or the Excel selection). Saved mappings can be picked here.</li>
@@ -428,7 +437,7 @@
       <p>Workbook set-up checks that the workbook has every Tacheter table and name, and that each table still has all its calculations and readable headings.</p>
       <ul>
         <li><b>Missing</b> marks a table that isn't there. <span class="ui">Add what's missing</span> adds it, empty.</li>
-        <li><b>Repair</b> marks a table that has lost calculations or has hard-to-read headings. <span class="ui">Repair</span> puts them right without changing your entries.</li>
+        <li><b>Repair</b> marks a table that has lost calculations, has hard-to-read headings, or is missing a column added in a newer version of Tacheter (such as the product SKU). <span class="ui">Repair</span> puts them right without changing your entries.</li>
         <li>When all is well it says <i>This workbook is complete</i>.</li>
       </ul>
     </section>
@@ -478,6 +487,7 @@
         <dt>Ledger</dt><dd>The sheet Build model writes: every amount in the model, by month, scenario and case. All reports read from it.</dd>
         <dt>LTF</dt><dd>Latest thinking forecast: an order status reported as Forecast.</dd>
         <dt>Scenario</dt><dd>Budget, Forecast or Actual.</dd>
+        <dt>SKU</dt><dd>Stock keeping unit: your own code for a product, such as CRD-0012.</dd>
         <dt>Source (supplier source)</dt><dd>A supplier's offer for an element: lead time, currency and cost breaks.</dd>
         <dt>Version</dt><dd>A label that tells forecasts apart, such as FC Q3-26.</dd>
       </dl>
@@ -490,6 +500,7 @@
       <table>
         <tr><th>Edition</th><th>Date</th><th>Changes</th></tr>
         <tr><td>1</td><td>01/12/2026</td><td>First edition: all entry screens, import, modelling, reports, administration and workbook set-up.</td></tr>
+        <tr><td>1.1</td><td>02/12/2026</td><td>Product SKUs: the SKU field, Next code and Assign SKUs; orders and imports find products by SKU; Product SKU in reports; Workbook set-up adds new columns.</td></tr>
       </table>
       <p class="muted">To make a PDF, click <b>Print or save as PDF</b> at the top of the page and choose <i>Save as PDF</i> (or <i>Microsoft Print to PDF</i>) as the printer.</p>
     </section>

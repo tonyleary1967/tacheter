@@ -101,6 +101,55 @@ window.T = window.T || {};
     caseValue: { prefix: 'CV', width: 3 }
   };
 
+  // ---------- SKUs: the product code people see and type. ProductID stays the hidden link. ----------
+  T.SKU_DIGITS = 4;
+  /** Upper case, no spaces */
+  T.normSku = v => String(v ?? '').trim().toUpperCase().replace(/\s+/g, '');
+  /** Why an SKU isn't acceptable ('' when it is) */
+  T.skuProblem = function (sku) {
+    if (!sku) return 'Enter an SKU';
+    if (sku.length > 30) return 'At most 30 characters';
+    if (!/^[A-Z0-9][A-Z0-9._\/-]*$/.test(sku)) return 'Letters, digits and - . _ / only, starting with a letter or digit';
+    return '';
+  };
+  /** The prefix part of an SKU or of what's typed: "FLW-0012" → "FLW-", "flw" → "FLW-" */
+  T.skuPrefix = function (text) {
+    const s = T.normSku(text).replace(/\d+$/, '');
+    if (!s) return '';
+    return /[-._\/]$/.test(s) ? s : s + '-';
+  };
+  /** A prefix from a product name: "Rose bouquet" → "ROS-" */
+  T.skuPrefixFromName = name => {
+    const w = String(name || '').toUpperCase().replace(/[^A-Z0-9 ]/g, '').trim().split(/\s+/)[0] || '';
+    return w ? w.slice(0, 3) + '-' : 'SKU-';
+  };
+  /** The next free SKU for a prefix: highest number already used after it, plus one */
+  T.nextSku = function (existing, prefix, taken) {
+    let max = 0;
+    for (const s of existing) {
+      const v = T.normSku(s);
+      if (!v.startsWith(prefix)) continue;
+      const m = /^(\d+)$/.exec(v.slice(prefix.length));
+      if (m) max = Math.max(max, parseInt(m[1], 10));
+    }
+    let n = max + 1, out;
+    do { out = prefix + String(n++).padStart(T.SKU_DIGITS, '0'); } while (taken && taken.has(out));
+    return out;
+  };
+  /** "FLW-0012 · Rose bouquet", or just the name when there's no SKU */
+  T.productLabel = p => (p ? (p.SKU ? `${p.SKU} · ${p.Name}` : String(p.Name ?? p.ProductID ?? '')) : '');
+  /** Finds products by SKU, name or label (lower case keys) */
+  T.productFinder = function (rows) {
+    const m = new Map();
+    for (const p of rows) {
+      if (p.Status === 'Deleted') continue;
+      if (p.Name) m.set(String(p.Name).trim().toLowerCase(), p);
+      if (p.SKU) { m.set(String(p.SKU).trim().toLowerCase(), p); m.set(T.productLabel(p).toLowerCase(), p); }
+    }
+    for (const p of rows) if (p.SKU && p.Status !== 'Deleted') m.set(String(p.SKU).trim().toLowerCase(), p);   // an SKU wins over a name
+    return m;
+  };
+
   /** Parameters the workbook reads by name (Entities[Currency] and Entities[PaymentDays] use TERMVALUE),
    *  so terms of these types must have them: [name, unit] */
   T.REQUIRED_TERM_PARAMS = {

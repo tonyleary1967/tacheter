@@ -80,6 +80,9 @@ T.screens = T.screens || {};
     n = 0;
     for (const r of repairs) {
       say(`Repairing ${++n} of ${repairs.length}: ${r.name}…`);
+      if ((r.missingCols || []).length) {
+        try { await store.ensureColumns(r.name, r.missingCols); } catch (e) { failed.push(`${r.name}: couldn’t add ${r.missingCols.join(', ')} (${e.message || e})`); }
+      }
       failed.push(...((await store.repairTable(r.name, { formulas: r.gaps, headers: r.darkHeader })) || []));
     }
     if (repairs.some(r => r.darkHeader)) {
@@ -178,6 +181,7 @@ T.screens = T.screens || {};
               h('tbody', Object.entries(groups).map(([sheet, names]) => h('tr', h('td', sheet), h('td', names.map(badge))))))),
             st.missingNames.length ? h('p.small.muted', 'Names missing: ' + st.missingNames.join(', ')) : null,
             repairs.length ? h('ul.small.muted', repairs.map(r => h('li', `${r.name}: ` + [
+              (r.missingCols || []).length ? `new column${r.missingCols.length === 1 ? '' : 's'} to add: ${r.missingCols.join(', ')}` : null,
               r.gaps.length ? `calculations missing in ${r.gaps.map(g => g.n).join(', ')}` : null,
               r.darkHeader ? 'column headings hard to read' : null].filter(Boolean).join('; ')))) : null),
           st.complete ? h('p.hint', 'To start another business or entity, create a new blank workbook in Excel, open Tacheter in it and it will offer to set it up.')
