@@ -176,18 +176,36 @@ window.T = window.T || {};
       });
     }
 
-    /** Adds any of `columns` the table doesn't have yet, at its right-hand end */
+    /** Adds any of `columns` the table doesn't have yet: at its right-hand end, or, when another table
+     *  beside it is in the way, as a whole sheet column inserted after the table's first (ID) column */
     async ensureColumns(tableName, columns) {
+      const missing = await Excel.run(async ctx => {
+        const header = ctx.workbook.tables.getItem(tableName).getHeaderRowRange().load('values');
+        await ctx.sync();
+        return columns.filter(c => !header.values[0].includes(c));
+      });
+      if (!missing.length) return missing;
+      for (const c of missing) {
+        try {
+          await Excel.run(async ctx => { ctx.workbook.tables.getItem(tableName).columns.add(null, null, c); await ctx.sync(); });
+        } catch (e) {
+          // Excel won't shift part of a neighbouring table ("would move cells in a table"). Inserting a whole
+          // sheet column inside the table moves everything on the sheet together, and the table takes it in.
+          await Excel.run(async ctx => {
+            const head = ctx.workbook.tables.getItem(tableName).getHeaderRowRange().load('address,columnIndex,rowIndex,worksheet/name');
+            await ctx.sync();
+            const ws = ctx.workbook.worksheets.getItem(head.worksheet.name);
+            const letter = T.colLetter(head.columnIndex + 2);   // the column after the first one (columnIndex is 0-based)
+            ws.getRange(`${letter}:${letter}`).insert(Excel.InsertShiftDirection.right);
+            await ctx.sync();
+            ws.getRange(`${letter}${head.rowIndex + 1}`).values = [[c]];
+            await ctx.sync();
+          });
+        }
+      }
       return Excel.run(async ctx => {
         const t = ctx.workbook.tables.getItem(tableName);
-        const header = t.getHeaderRowRange().load('values');
-        await ctx.sync();
-        const have = header.values[0];
-        const missing = columns.filter(c => !have.includes(c));
-        if (!missing.length) return missing;
         const font = t.getHeaderRowRange().getCell(0, 0).format.font.load('color');
-        await ctx.sync();
-        for (const c of missing) t.columns.add(null, null, c);
         await ctx.sync();
         // new headings look like the others (white on the dark style), bold as inputs
         for (const c of missing) { const f = t.columns.getItem(c).getHeaderRowRange().format.font; f.color = font.color; f.bold = true; }
