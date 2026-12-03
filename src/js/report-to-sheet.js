@@ -125,9 +125,9 @@ window.T = window.T || {};
     const sheet = sheetName || T.reportSheetName(title);
     const existing = await store.sheetMarker(sheet);
     if (existing !== null && existing !== T.REPORT_SHEET_MARK) throw new Error(`There's already a sheet called "${sheet}" that Tacheter didn't create, so it hasn't been replaced. Rename the report or that sheet.`);
-    const res = T.runReport(data.ledger, T.resolveDef(def, data.values), { openingBank: data.values.openingBank });
+    const res = T.runReport(data.ledger, T.resolveDef(def, data.values), T.reportCtx(data.values));
     res.def = Object.assign({}, res.def, { sheetRefresh: !!def.sheet });
-    await store.writeSheet(T.reportSheetSpec(res, sheet, title, stamp));
+    await store.writeSheet(T.withCurrency(res.currency, () => T.reportSheetSpec(res, sheet, title, stamp)));
     return sheet;
   };
 

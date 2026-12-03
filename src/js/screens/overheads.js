@@ -38,10 +38,10 @@ T.screens = T.screens || {};
     item: (r, data) => ({
       title: r.Description,
       sub: `${r.OverheadID} · ${(data.accountById.get(r.AccountID) || {}).Name || r.AccountID} · ${r.Frequency} from ${T.formatDate(r.StartDate)}`,
-      badge: `${r.Scenario} ${T.formatMoney(r.Amount, 0)}`, badgeClass: r.Scenario === 'Actual' ? 'customer' : 'type'
+      badge: `${r.Scenario} ${T.formatMoney(r.Amount, 0, r.Currency || data.base)}`, badgeClass: r.Scenario === 'Actual' ? 'customer' : 'type'
     }),
-    countNote: rows => 'total ' + T.formatMoney(rows.reduce((s, r) => s + (Number(r.Amount) || 0), 0), 0) + ' per occurrence',
-    defaults: (data, f) => ({ Scenario: f.scenario || 'Budget', Frequency: 'Monthly', Currency: 'GBP', VatRate: data.values.VatRate, StartDate: data.values._PlanStart || null }),
+    countNote: (rows, data) => { const curs = [...new Set(rows.map(r => r.Currency || data.base))]; return curs.length > 1 ? 'in ' + curs.join(', ') : 'total ' + T.formatMoney(rows.reduce((s, r) => s + (Number(r.Amount) || 0), 0), 0, curs[0]) + ' per occurrence'; },
+    defaults: (data, f) => ({ Scenario: f.scenario || 'Budget', Frequency: 'Monthly', Currency: data.base, VatRate: data.values.VatRate, StartDate: data.values._PlanStart || null }),
     sections: [
       { title: 'Cost', keys: ['Description', 'AccountID', 'SupplierID', 'Amount', 'VatRate', 'Currency'] },
       { title: 'When', keys: ['Scenario', 'Version', 'Frequency', 'StartDate', 'EndDate', 'PayDays'] }
@@ -50,10 +50,11 @@ T.screens = T.screens || {};
       { k: 'Description', label: 'Description', kind: 'text', required: true, span: true },
       { k: 'AccountID', label: 'Account', kind: 'select', required: true, span: true, rerender: true, options: accountOptions,
         hint: (d, data) => { const a = data.accountById.get(d.AccountID); return a ? `P&L: ${a.Section} · ${a.Group}` : 'The account sets where the cost appears in the P&L (new accounts: Administration > Accounts & groups)'; } },
-      { k: 'SupplierID', label: 'Supplier', kind: 'select', blank: 'None', rerender: true, options: data => data.suppliers.map(s => [s.EntityID, s.Name]), hint: 'Optional' },
-      { k: 'Amount', label: 'Amount (net of VAT)', kind: 'money', required: true, hint: 'Per occurrence. A negative amount is a refund or credit.' },
+      { k: 'SupplierID', label: 'Supplier', kind: 'select', blank: 'None', rerender: true, options: data => data.suppliers.map(s => [s.EntityID, s.Name]), hint: 'Optional. Choosing one fills in its currency.',
+        onChange: (d, data) => { const s = data.supplierById.get(d.SupplierID); if (s && s.Currency) d.Currency = String(s.Currency); } },
+      { k: 'Amount', label: 'Amount (net of VAT)', kind: 'money', currencyKey: 'Currency', required: true, hint: 'Per occurrence. A negative amount is a refund or credit.' },
       { k: 'VatRate', label: 'VAT rate', kind: 'pct', min: 0, max: 100 },
-      { k: 'Currency', label: 'Currency', kind: 'select', required: true, options: data => data.Fx.rows.map(c => [c.Currency, c.Currency]) },
+      { k: 'Currency', label: 'Currency', kind: 'select', required: true, rerender: true, options: data => data.currencies.map(c => [c, c]), hint: 'Kept as entered; reports convert it' },
       { k: 'Scenario', label: 'Scenario', kind: 'select', required: true, options: () => SCENARIOS.map(s => [s, s]) },
       { k: 'Version', label: 'Version', kind: 'datalist', options: data => data.versions.map(v => [v]), hint: 'Optional, e.g. FC Q3-26' },
       { k: 'Frequency', label: 'Frequency', kind: 'select', required: true, rerender: true, options: () => FREQS.map(s => [s, s]) },
@@ -78,9 +79,9 @@ T.screens = T.screens || {};
         h('h3', 'Total'),
         h('div.stats',
           stat('Occurrences', String(times.length), times.length ? `${T.formatDate(times[0])} – ${T.formatDate(times[times.length - 1])}` : 'None before the end date'),
-          stat('Net cost', T.formatMoney(amount * times.length)),
-          stat('VAT', T.formatMoney(amount * times.length * vat)),
-          stat('Monthly average', T.formatMoney(d.Frequency === 'Lump sum' ? amount : amount / T.FREQ_STEP[d.Frequency]))));
+          stat('Net cost', T.formatMoney(amount * times.length, 2, d.Currency || data.base)),
+          stat('VAT', T.formatMoney(amount * times.length * vat, 2, d.Currency || data.base)),
+          stat('Monthly average', T.formatMoney(d.Frequency === 'Lump sum' ? amount : amount / T.FREQ_STEP[d.Frequency], 2, d.Currency || data.base))));
     },
     onDuplicate: copy => { copy.Description = copy.Description ? copy.Description + ' (copy)' : ''; }
   });

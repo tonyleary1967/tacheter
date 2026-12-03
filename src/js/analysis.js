@@ -146,10 +146,27 @@ window.T = window.T || {};
     return out;
   }
 
-  /** Runs a report definition. Returns { def, periods, rows, total, bank, compare? } */
+  /** What runReport needs besides the ledger, from T.loadReportData's values: opening bank per case, FX rates, base currency */
+  T.reportCtx = values => ({ openingBank: values.openingBank, fx: values.fx, baseCurrency: values.ReportingCurrency || 'GBP' });
+  /** Runs fn with money shown in `cur` (T.formatMoney / T.formatMeasure without a currency), then puts it back */
+  T.withCurrency = function (cur, fn) {
+    const prev = T.displayCurrency;
+    T.displayCurrency = cur || prev;
+    try { return fn(); } finally { T.displayCurrency = prev; }
+  };
+
+  /** Runs a report definition. Returns { def, periods, rows, total, bank, compare?, currency } */
   T.runReport = function (ledger, def, ctx = {}) {
+    // every amount is converted into the report's currency here, and only here (opening bank is in the base currency)
+    const cur = def.currency || ctx.baseCurrency || 'GBP';
+    if (ctx.fx) {
+      const f = T.fxFactor(ctx.fx, ctx.baseCurrency, cur, ctx.baseCurrency);
+      ledger = T.convertLedger(ledger, ctx.fx, cur, ctx.baseCurrency);
+      ctx = Object.assign({}, ctx, { openingBank: Object.fromEntries(Object.entries(ctx.openingBank || {}).map(([k, x]) => [k, x * f])) });
+    }
     const res = evaluate(ledger, def, ctx);
     res.def = def;
+    res.currency = cur;
     if (def.compare && def.compare.field && def.compare.value !== undefined && def.compare.value !== null) {
       const cdef = JSON.parse(JSON.stringify(def));
       cdef.filters = Object.assign({}, cdef.filters, { [def.compare.field]: def.compare.value });
@@ -163,11 +180,12 @@ window.T = window.T || {};
   T.formatMeasure = function (measure, v, compact) {
     if (v === null || v === undefined || isNaN(v)) return '—';
     const M = T.MEASURES[measure];
-    if (Math.abs(v) < 0.005) return compact ? (M.kind === 'money' ? '£0' : '0') : '–';
+    const sym = T.curSymbol();   // the report's currency while it's drawn (T.displayCurrency)
+    if (Math.abs(v) < 0.005) return compact ? (M.kind === 'money' ? sym + '0' : '0') : '–';
     if (M.kind === 'pct') return T.formatPct(v, 1);
     if (M.kind === 'number') return Math.round(v).toLocaleString('en-GB');
-    if (compact && Math.abs(v) >= 1e6) return (v < 0 ? '-£' : '£') + (Math.abs(v) / 1e6).toLocaleString('en-GB', { maximumFractionDigits: 2 }) + 'm';
-    if (compact && Math.abs(v) >= 1e4) return (v < 0 ? '-£' : '£') + (Math.abs(v) / 1e3).toLocaleString('en-GB', { maximumFractionDigits: 0 }) + 'k';
+    if (compact && Math.abs(v) >= 1e6) return (v < 0 ? '-' : '') + sym + (Math.abs(v) / 1e6).toLocaleString('en-GB', { maximumFractionDigits: 2 }) + 'm';
+    if (compact && Math.abs(v) >= 1e4) return (v < 0 ? '-' : '') + sym + (Math.abs(v) / 1e3).toLocaleString('en-GB', { maximumFractionDigits: 0 }) + 'k';
     return T.formatMoney(v, Math.abs(v) < 100 ? 2 : 0);
   };
   /** "8.2% above Budget (£1.1m)" */
@@ -189,7 +207,7 @@ window.T = window.T || {};
     const f = def.filters || {};
     const who = [f.Scenario || 'All scenarios', f.Version ? `version ${f.Version}` : null, (f.Case && f.Case !== T.BASE_CASE) ? `case "${f.Case}"` : null].filter(Boolean).join(', ');
     const dims = Object.entries(f).filter(([k, v]) => Array.isArray(v) && v.length).map(([k, v]) => `${T.DIMENSIONS[k].toLowerCase()} ${v.join(', ')}`);
-    out.push(`${who}, ${span}${dims.length ? ', for ' + dims.join('; ') : ''}${res.compare ? `, compared with ${res.compare.label}` : ''}.`);
+    out.push(`${who}, ${span}${dims.length ? ', for ' + dims.join('; ') : ''}${res.compare ? `, compared with ${res.compare.label}` : ''}${res.currency ? `, in ${res.currency}` : ''}.`);
     for (const ms of def.measures) {
       const M = T.MEASURES[ms], v = res.total[ms].whole;
       let note = '';

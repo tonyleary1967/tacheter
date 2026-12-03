@@ -160,4 +160,7 @@ window.T = window.T || {};
     if (show.table) parts.push(h('section.card.table-card', h('h3', 'Figures'), T.renderTable(res)));
     return h('div.report', parts);
   };
+  // money is shown in the report's own currency while it's drawn
+  const drawReport = T.renderReport;
+  T.renderReport = (res, view) => T.withCurrency(res.currency, () => drawReport(res, view));
 })(window.T);

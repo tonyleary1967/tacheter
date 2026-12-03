@@ -105,11 +105,14 @@ T.screens = T.screens || {};
     // 4b. tables already here: lost formulas back, headings white
     const repairs = st.repairs || [];
     n = 0;
+    // new columns first, in every table: an updated formula may use a column another table gains (Products[Currency])
+    for (const r of repairs) {
+      if (!(r.missingCols || []).length) continue;
+      say(`Adding columns to ${r.name}…`);
+      try { await store.ensureColumns(r.name, r.missingCols); } catch (e) { failed.push(`${r.name}: couldn’t add ${r.missingCols.join(', ')} (${e.message || e})`); }
+    }
     for (const r of repairs) {
       say(`Repairing ${++n} of ${repairs.length}: ${r.name}…`);
-      if ((r.missingCols || []).length) {
-        try { await store.ensureColumns(r.name, r.missingCols); } catch (e) { failed.push(`${r.name}: couldn’t add ${r.missingCols.join(', ')} (${e.message || e})`); }
-      }
       failed.push(...((await store.repairTable(r.name, { formulas: r.gaps, headers: r.darkHeader })) || []));
     }
     if (repairs.some(r => r.darkHeader)) {
@@ -241,7 +244,8 @@ T.screens = T.screens || {};
             st.missingNames.length ? h('p.small.muted', 'Names missing: ' + st.missingNames.join(', ')) : null,
             repairs.length ? h('ul.small.muted', repairs.map(r => h('li', `${r.name}: ` + [
               (r.missingCols || []).length ? `new column${r.missingCols.length === 1 ? '' : 's'} to add: ${r.missingCols.join(', ')}` : null,
-              r.gaps.length ? `calculations missing in ${r.gaps.map(g => g.n).join(', ')}` : null,
+              r.gaps.some(g => !g.upd) ? `calculations missing in ${r.gaps.filter(g => !g.upd).map(g => g.n).join(', ')}` : null,
+              r.gaps.some(g => g.upd) ? `calculations to update (currencies) in ${r.gaps.filter(g => g.upd).map(g => g.n).join(', ')}` : null,
               r.darkHeader ? 'column headings hard to read' : null].filter(Boolean).join('; ')))) : null),
           st.complete ? h('p.hint', 'To start another business or entity, create a new blank workbook in Excel, open Tacheter in it and it will offer to set it up.')
             : h('section.card', h('h3', repairs.length && !st.missingTables.length && !st.missingNames.length ? 'Repair' : 'Add what’s missing'), h('div', { 'data-write': '' }, setupForm(store, st, () => draw()))),

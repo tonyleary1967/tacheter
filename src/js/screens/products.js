@@ -25,6 +25,7 @@ T.screens = T.screens || {};
       // ---------- data ----------
       async function load() {
         data = await store.loadTables(TABLES);
+        data.base = (await store.readValues(['ReportingCurrency'])).ReportingCurrency || 'GBP';
         data.skuTaken = new Map(data.Products.rows.filter(p => p.SKU).map(p => [T.normSku(p.SKU), p]));
         data.noSku = data.Products.rows.filter(p => !p.SKU && p.Status !== 'Deleted');
         const group = (rows, key) => {
@@ -40,7 +41,7 @@ T.screens = T.screens || {};
         data.ordersByProduct = group(data.Orders.rows, 'Product ID');
         data.suppliers = data.Entities.rows.filter(e => e.Relationship === 'Supplier').sort((a, b) => String(a.Name).localeCompare(String(b.Name)));
         data.statuses = data.TxStatus.rows.map(r => r.Status).filter(Boolean);
-        data.currencies = data.Fx.rows.map(r => r.Currency).filter(Boolean);
+        data.currencies = [...new Set([data.base, ...data.Fx.rows.map(r => r.Currency).filter(Boolean)])];
         data.elementTypes = data.ElementTypes.rows.map(r => r.Type).filter(Boolean);
       }
 
@@ -52,23 +53,25 @@ T.screens = T.screens || {};
         return n === null ? 1 : n;
       }
       const costGBP = s => (T.num(s.CostQ1) || 0) * rate(s.Currency);
+      /** a source's break 1 cost in the product's currency (blank = reporting currency), at the current rates */
+      const costIn = (s, cur) => costGBP(s) / rate(cur || data.base);
       /** Most expensive active source; ties go to the lowest SourceID */
       function pickSource(sources) {
         const active = (sources || []).filter(s => s.Status === 'Active');
         active.sort((a, b) => costGBP(b) - costGBP(a) || String(a.SourceID || '~').localeCompare(String(b.SourceID || '~')));
         return active[0] || null;
       }
-      function lineCost(elementId, qty) {
+      function lineCost(elementId, qty, cur) {
         const src = pickSource(data.sourcesByElement.get(elementId));
         if (!src) return { src: null, unit: null, line: null };
-        const unit = costGBP(src);
+        const unit = costIn(src, cur);
         const q = T.num(qty);
         return { src, unit, line: q === null ? null : unit * q };
       }
-      function productCosts(lines, margin) {
+      function productCosts(lines, margin, cur) {
         let base = 0, complete = lines.length > 0, lead = 0, pay = null;
         for (const l of lines) {
-          const c = lineCost(l.ElementID, l.qty);
+          const c = lineCost(l.ElementID, l.qty, cur);
           if (c.line === null) { complete = false; continue; }
           base += c.line;
           lead = Math.max(lead, T.num(c.src.LeadTime) || 0);
@@ -147,11 +150,12 @@ T.screens = T.screens || {};
           count.textContent = rows.length > MAX_LIST ? `Showing ${MAX_LIST} of ${rows.length} - refine the search` : `${rows.length} product${rows.length === 1 ? '' : 's'}`;
           for (const p of rows.slice(0, MAX_LIST)) {
             const lines = (data.linesByProduct.get(p.ProductID) || []).map(l => ({ ElementID: l.ElementID, qty: l.QtyPerProduct }));
-            const c = productCosts(lines, p.Margin);
+            const pc = p.Currency || data.base;
+            const c = productCosts(lines, p.Margin, pc);
             const active = draft && draft.ProductID === p.ProductID;
             list.append(h('li', { role: 'option', 'aria-selected': active ? 'true' : 'false', class: active ? 'active' : null, onclick: () => select(p.ProductID) },
               h('span.li-main', h('strong', p.Name),
-                h('span.muted', `${p.SKU || 'No SKU'} · ${lines.length} element${lines.length === 1 ? '' : 's'} · ${c.ssp === null ? 'price incomplete' : 'sells at ' + T.formatMoney(c.ssp)}`)),
+                h('span.muted', `${p.SKU || 'No SKU'} · ${lines.length} element${lines.length === 1 ? '' : 's'} · ${c.ssp === null ? 'price incomplete' : 'sells at ' + T.formatMoney(c.ssp, 2, pc)}`)),
               p.Status && p.Status !== 'Active' ? h('span.badge.type', p.Status) : (c.complete ? null : h('span.badge.warn', 'Check'))));
           }
         } else {
@@ -180,13 +184,13 @@ T.screens = T.screens || {};
         errors = {};
         if (mode === 'products') {
           if (id === null) {
-            draft = { ProductID: null, SKU: '', Name: '', Description: '', margin: '50', OpeningStock: '0', Status: 'Active', lines: [] };
+            draft = { ProductID: null, SKU: '', Name: '', Description: '', margin: '50', OpeningStock: '0', Status: 'Active', currency: data.base, lines: [] };
           } else {
             const p = data.Products.rows.find(r => r.ProductID === id);
             const m = T.num(p.Margin);
             draft = {
               ProductID: p.ProductID, SKU: str(p.SKU), Name: str(p.Name), Description: str(p.Description),
-              margin: m === null ? '' : String(+(m * 100).toFixed(6)), OpeningStock: str(p.OpeningStock), Status: str(p.Status),
+              margin: m === null ? '' : String(+(m * 100).toFixed(6)), OpeningStock: str(p.OpeningStock), Status: str(p.Status), currency: str(p.Currency) || data.base,
               lines: (data.linesByProduct.get(id) || []).map(l => ({ ProductElementID: l.ProductElementID, ElementID: l.ElementID, qty: str(l.QtyPerProduct) }))
             };
           }
@@ -260,6 +264,7 @@ T.screens = T.screens || {};
             skuField(),
             field('Margin *', input(draft, 'margin', 'margin', { inputmode: 'decimal' }), { id: 'p_margin', affix: '%', hint: 'Gross margin on the selling price' }),
             field('Status', choose(draft, 'Status', 'Status', data.statuses), { id: 'p_status' }),
+            field('Currency', choose(draft, 'currency', 'currency', [...new Set([draft.currency, ...data.currencies])], {}, true), { id: 'p_cur', hint: 'The currency of its cost and price; orders in another currency convert the price' }),
             field('Opening stock', input(draft, 'OpeningStock', 'OpeningStock', { inputmode: 'numeric' }), { id: 'p_stock', affix: 'units' }),
             field('Description', input(draft, 'Description', 'Description', { maxlength: 250, placeholder: 'Optional' }), { id: 'p_desc', span: true })
           )),
@@ -306,13 +311,13 @@ T.screens = T.screens || {};
 
         const rows = draft.lines.map((l, i) => {
           const e = data.elementById.get(l.ElementID) || {};
-          const c = lineCost(l.ElementID, l.qty);
+          const c = lineCost(l.ElementID, l.qty, draft.currency);
           return h('div.bom-row',
             h('span.li-main', h('strong', e.Name || l.ElementID),
-              h('span.muted', c.src ? `${e.Type || ''} · ${supplierName(c.src.SupplierID)} · ${T.formatMoney(c.unit, 4)} each` : `${e.Type || ''} · no active source, so no cost`)),
+              h('span.muted', c.src ? `${e.Type || ''} · ${supplierName(c.src.SupplierID)} · ${T.formatMoney(c.unit, 4, draft.currency)} each` : `${e.Type || ''} · no active source, so no cost`)),
             h('div.input-wrap.bom-qty', h('input', { value: l.qty, 'aria-label': 'Quantity per product of ' + (e.Name || ''), inputmode: 'decimal', 'data-k': 'qty' + i,
               oninput: ev => { l.qty = ev.target.value; changed(); } }), h('span.affix', '×')),
-            h('span.bom-cost', { 'data-line': i }, c.line === null ? '—' : T.formatMoney(c.line, 4)),
+            h('span.bom-cost', { 'data-line': i }, c.line === null ? '—' : T.formatMoney(c.line, 4, draft.currency)),
             h('button.icon', { 'aria-label': 'Remove ' + (e.Name || 'element'), title: 'Remove', onclick: () => { draft.lines.splice(i, 1); validate(); renderDetail(); } }, '×'),
             h('span.field-error.row-error', { 'data-e': 'qty' + i }));
         });
@@ -321,29 +326,30 @@ T.screens = T.screens || {};
           rows.length ? h('div.bom', rows) : h('p.empty.small', 'No elements yet. A product’s cost is the sum of its elements.'),
           h('div.add-term', picker),
           h('span.field-error', { 'data-e': 'lines' }),
-          h('p.hint', 'Each element is costed at its most expensive active source (break 1 cost, in GBP). Change sources under Elements.'));
+          h('p.hint', `Each element is costed at its most expensive active source (break 1 cost), converted into the product's currency (${draft.currency}) at the current rates. Change sources under Elements.`));
       }
 
       function costCard() {
-        const c = productCosts(draft.lines, T.num(draft.margin) === null ? null : T.num(draft.margin) / 100);
+        const c = productCosts(draft.lines, T.num(draft.margin) === null ? null : T.num(draft.margin) / 100, draft.currency);
+        const money = (v, dp) => T.formatMoney(v, dp, draft.currency);
         const gp = c.ssp === null ? null : c.ssp - c.base;
         const stat = (label, value, note) => h('div.stat', h('span.stat-label', label), h('strong.stat-value', value), note ? h('span.hint', note) : null);
         return h('section.card.costs',
           h('h3', 'Cost and price', h('span.muted.small', ' (as the workbook will calculate them)')),
           h('div.stats',
-            stat('Base cost', c.complete ? T.formatMoney(c.base, 4) : '—', c.complete ? null : 'Needs elements with sources'),
-            stat('Selling price', c.ssp === null ? '—' : T.formatMoney(c.ssp), 'Before the sell price adjustment'),
-            stat('Gross profit', gp === null ? '—' : T.formatMoney(gp), 'Per unit'),
+            stat('Base cost', c.complete ? money(c.base, 4) : '—', c.complete ? null : 'Needs elements with sources'),
+            stat('Selling price', c.ssp === null ? '—' : money(c.ssp, 2), 'Before the sell price adjustment'),
+            stat('Gross profit', gp === null ? '—' : money(gp, 2), 'Per unit'),
             stat('Lead time', c.complete ? `${c.lead} days` : '—', 'Longest element'),
-            stat('Supplier pay terms', c.complete ? `${c.pay} days` : '—', 'Shortest supplier')));
+            stat('Supplier pay terms', c.complete ? `${c.pay} days` : '—', 'Shortest; each supplier is paid on its own terms')));
       }
 
       function updateCosts() {
         const box = detail.querySelector('#p_costs'); if (box) box.replaceChildren(costCard());
         draft.lines.forEach((l, i) => {
           const el = detail.querySelector(`[data-line="${i}"]`); if (!el) return;
-          const c = lineCost(l.ElementID, l.qty);
-          el.textContent = c.line === null ? '—' : T.formatMoney(c.line, 4);
+          const c = lineCost(l.ElementID, l.qty, draft.currency);
+          el.textContent = c.line === null ? '—' : T.formatMoney(c.line, 4, draft.currency);
         });
       }
 
@@ -367,8 +373,8 @@ T.screens = T.screens || {};
             h('h3', 'Supplier sources'),
             ...draft.sources.map((s, i) => renderSource(s, i, s === chosen)),
             draft.sources.length ? null : h('p.empty.small', 'No sources yet. Without an active source the element has no cost.'),
-            h('button.small', { onclick: () => { draft.sources.push({ SourceID: null, SupplierID: '', Currency: 'GBP', Status: 'Active', LeadTime: '', Q1: '', CostQ1: '', Q2: '', CostQ2: '', Q3: '', CostQ3: '' }); validate(); renderDetail(); } }, '+ Add source'),
-            h('p.hint', 'The model uses the break 1 unit cost of the most expensive active source, converted to GBP.')),
+            h('button.small', { onclick: () => { draft.sources.push({ SourceID: null, SupplierID: '', Currency: data.base, Status: 'Active', LeadTime: '', Q1: '', CostQ1: '', Q2: '', CostQ2: '', Q3: '', CostQ3: '' }); validate(); renderDetail(); } }, '+ Add source'),
+            h('p.hint', 'Costs are kept in the source’s own currency. The supplier’s currency is filled in when you choose the supplier, and can be changed. The most expensive active source (at the current rates) is the one used for cost.')),
           actionBar(isNew, used.length ? 'Used by products - remove it from them first' : null)
         ].filter(Boolean));
       }
@@ -383,7 +389,7 @@ T.screens = T.screens || {};
             h('span.spacer'),
             h('button.icon', { 'aria-label': 'Remove source ' + (s.SourceID || i + 1), title: 'Remove', onclick: () => { draft.sources.splice(i, 1); validate(); renderDetail(); } }, '×')),
           h('div.grid4',
-            field('Supplier *', choose(s, 'SupplierID', k('SupplierID'), [['', 'Choose…'], ...data.suppliers.map(e => [e.EntityID, e.Name])], {}, true), { id: `s${i}_sup`, wide: true }),
+            field('Supplier *', supplierChoice(s, k('SupplierID')), { id: `s${i}_sup`, wide: true }),
             field('Status', choose(s, 'Status', k('Status'), data.statuses, {}, true), { id: `s${i}_status` }),
             field('Currency', choose(s, 'Currency', k('Currency'), data.currencies, {}, true), { id: `s${i}_cur` }),
             num('LeadTime', 'Lead time *', 'days'),
@@ -391,6 +397,16 @@ T.screens = T.screens || {};
             h('span.hint.gbp', gbpText(s)),
             num('Q2', 'Break 2 qty'), num('CostQ2', 'Break 2 unit cost', s.Currency || ''),
             num('Q3', 'Break 3 qty'), num('CostQ3', 'Break 3 unit cost', s.Currency || '')));
+      }
+
+      /** choosing a supplier fills in its default currency (its contract's Currency term); it can then be changed */
+      function supplierChoice(s, errKey) {
+        return h('select', { 'data-k': errKey, onchange: ev => {
+          s.SupplierID = ev.target.value;
+          const sup = data.entityById.get(s.SupplierID);
+          if (sup && sup.Currency) s.Currency = String(sup.Currency);
+          validate(); renderDetail();
+        } }, [['', 'Choose…'], ...data.suppliers.map(e => [e.EntityID, e.Name])].map(o => h('option', { value: o[0], selected: str(s.SupplierID) === o[0] }, o[1])));
       }
 
       const gbpText = s => (s.Currency && s.Currency !== 'GBP' && T.num(s.CostQ1) !== null
@@ -487,10 +503,11 @@ T.screens = T.screens || {};
         const isNew = !draft.ProductID;
         const fields = {
           SKU: T.normSku(draft.SKU), Name: draft.Name.trim(), Description: draft.Description.trim() || null,
-          Margin: +(T.num(draft.margin) / 100).toFixed(8), OpeningStock: numOrNull(draft.OpeningStock) ?? 0, Status: draft.Status || null
+          Margin: +(T.num(draft.margin) / 100).toFixed(8), OpeningStock: numOrNull(draft.OpeningStock) ?? 0, Status: draft.Status || null,
+          Currency: draft.currency || null
         };
         const origFields = isNew ? {} : { SKU: T.normSku(original.SKU), Name: original.Name.trim(), Description: original.Description.trim() || null,
-          Margin: T.num(original.margin) === null ? null : +(T.num(original.margin) / 100).toFixed(8), OpeningStock: numOrNull(original.OpeningStock) ?? 0, Status: original.Status || null };
+          Margin: T.num(original.margin) === null ? null : +(T.num(original.margin) / 100).toFixed(8), OpeningStock: numOrNull(original.OpeningStock) ?? 0, Status: original.Status || null, Currency: original.currency || null };
         if (isNew) {
           draft.ProductID = T.nextId(data.Products.rows.map(p => p.ProductID), T.IDS.product.prefix, T.IDS.product.width);
           await store.addRows('Products', [Object.assign({ ProductID: draft.ProductID }, fields)]);
@@ -567,7 +584,7 @@ T.screens = T.screens || {};
         }
       }
 
-      try { await store.ensureColumns('Products', ['SKU']); } catch (e) { console.warn('SKU column not added', e); }   // workbooks from before SKUs
+      try { await store.ensureColumns('Products', ['SKU', 'Currency']); } catch (e) { console.warn('SKU or Currency column not added', e); }   // workbooks from before SKUs and currencies
       await load();
       renderMaster(); renderDetail();
       return { isDirty };

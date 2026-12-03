@@ -283,7 +283,9 @@ window.T = window.T || {};
 
   /** Reference data for checking orders */
   T.loadOrderImportData = async function (store) {
-    const d = await store.loadTables(['Orders', 'Entities', 'EntityTypes', 'Products', 'RevStatus', 'Fx', 'CommercialTerms', 'TermParameters', 'EntityContracts']);
+    const d = await store.loadTables(['Orders', 'Entities', 'EntityTypes', 'Products', 'RevStatus', 'Fx', 'AppliedFx', 'CommercialTerms', 'TermParameters', 'EntityContracts']);
+    d.base = (await store.readValues(['ReportingCurrency'])).ReportingCurrency || 'GBP';
+    d.fx = T.fxRates(d.AppliedFx.rows);
     d.customers = d.Entities.rows.filter(e => e.Relationship === 'Customer');
     d.customerByName = new Map();
     for (const c of d.customers) d.customerByName.set(norm(c.Name), c);
@@ -411,7 +413,7 @@ window.T = window.T || {};
 
   /** Writes the checked rows (adds and updates; errors are left out). Returns { importId, added, updated, created }. */
   T.runOrderImport = async function (store, checked, def, d, source) {
-    await store.ensureColumns('Orders', [REF_COL]);
+    await store.ensureColumns('Orders', [REF_COL, 'List Price']);
     const L = await startLog(store);
     const rows = checked.rows.filter(r => r.action === 'add' || r.action === 'update');
     // 1. new customers, with the standard payment and currency terms
@@ -425,8 +427,12 @@ window.T = window.T || {};
       if (r.action === 'add') {
         const id = T.nextId(orderIds, T.IDS.order.prefix, T.IDS.order.width); orderIds.push(id);
         const terms = termDefaults(d, v['Customer ID']);
+        // kept in the customer's currency; a product priced in another gets its list price converted at today's rate
+        const prod = d.Products.rows.find(p => p.ProductID === v['Product ID']) || {};
+        const pc = prod.Currency || d.base, oc = terms.Currency || pc;
+        const listPrice = oc !== pc && T.num(prod.SSP) !== null ? +(T.num(prod.SSP) * T.fxFactor(d.fx, pc, oc, d.base)).toFixed(2) : null;
         adds.push(Object.assign({
-          ID: id, 'Order Freq': 'Lump-Sum', Repeats: 1, Description: null, Version: null, Currency: terms.Currency || 'GBP', Discount: 0,
+          ID: id, 'Order Freq': 'Lump-Sum', Repeats: 1, Description: null, Version: null, Currency: oc, 'List Price': listPrice, Discount: 0,
           'Del Override': false, 'OR Del Date': null, 'Shipment Offset': 0, 'Returns Enabled': terms['Returns Enabled'], 'Returns Pct': terms['Returns Pct'],
           'Returns Days': terms['Returns Days'], 'Unit Fee': terms['Unit Fee'], 'Unit Fee Basis': terms['Unit Fee Basis'], 'Licence Fee': 0, 'Licence Basis': '%', 'Entry Status': 'Active'
         }, v));
@@ -671,13 +677,14 @@ window.T = window.T || {};
     { k: 'leadTime', label: 'Lead time (days)', guess: ['lead time', 'lead time days', 'lead days'] }
   ];
   T.loadProductImportData = async function (store) {
-    try { await store.ensureColumns('Products', ['SKU']); } catch (e) { console.warn('SKU column not added', e); }
+    try { await store.ensureColumns('Products', ['SKU', 'Currency']); } catch (e) { console.warn('SKU or Currency column not added', e); }
     const d = await store.loadTables(['Products', 'ProductElements', 'Elements', 'ElementSources', 'ElementTypes', 'Entities', 'EntityContracts', 'CommercialTerms', 'TxStatus', 'Fx', 'AppliedFx', 'EntityTypes']);
     d.productByName = new Map();
     for (const p of d.Products.rows) if (p.Status !== 'Deleted') { d.productByName.set(norm(p.Name), p); }
     d.productBySku = new Map(d.Products.rows.filter(p => p.SKU).map(p => [T.normSku(p.SKU), p]));
     d.suppliers = d.Entities.rows.filter(e => e.Relationship === 'Supplier');
     d.supplierByName = new Map(d.suppliers.map(s => [norm(s.Name), s]));
+    d.base = (await store.readValues(['ReportingCurrency'])).ReportingCurrency || 'GBP';
     d.rate = cur => { const r = d.AppliedFx.rows.find(x => x.Curr === cur); const n = r ? T.num(r.RatetoGBP) : null; return n === null ? 1 : n; };
     return d;
   };
@@ -718,7 +725,7 @@ window.T = window.T || {};
       let margin = null;
       if (filled(get(rec, 'margin'))) { margin = importPct(get(rec, 'margin')); if (margin === null) msgs.push(`Margin “${get(rec, 'margin')}” is not a percentage`); }
       const curRaw = get(rec, 'currency');
-      const cur = filled(curRaw) ? fxCurrency(d, curRaw) : (fixed.Currency || 'GBP');
+      const cur = filled(curRaw) ? fxCurrency(d, curRaw) : (fixed.Currency || d.base);
       if (filled(curRaw) && !cur) msgs.push(`Currency ${text(curRaw)} is not in the Fx table`);
       // supplier
       const supName = text(get(rec, 'supplier'));
@@ -731,7 +738,9 @@ window.T = window.T || {};
       // cost: a product made of one element with one source gets that source's cost; a new product gets both
       const lines = existing ? d.ProductElements.rows.filter(l => l.ProductID === existing.ProductID) : [];
       const sources = lines.length === 1 ? d.ElementSources.rows.filter(s => s.ElementID === lines[0].ElementID) : [];
-      const costGBP = cost !== null ? cost * d.rate(cur || 'GBP') : (existing ? T.num(existing.BaseCost) : null);
+      // a new product takes the file's currency; an existing one keeps its own (the cost is converted to compare with the price)
+      const prodCur = existing ? (existing.Currency || d.base) : (cur || d.base);
+      const costGBP = cost !== null ? cost * d.rate(cur || d.base) / d.rate(prodCur) : (existing ? T.num(existing.BaseCost) : null);
       if (margin === null && price !== null) {
         if (costGBP !== null && price > 0) { margin = 1 - costGBP / price; if (margin < 0) notes.push('Sells below cost'); }
         else if (price !== null && cost === null && !existing) notes.push('No cost, so the price can’t set the margin');
@@ -741,10 +750,11 @@ window.T = window.T || {};
       if (!existing && margin === null) msgs.push('No margin: give a margin, a price and cost, or a default margin');
       if (cost !== null && !fixed.ElementType && (!existing || !lines.length)) msgs.push('Choose an element type for the cost');
       row.values = { Name: name, Margin: margin, OpeningStock: stock, Status: fixed.Status || 'Active' };
+      if (!existing) row.values.Currency = prodCur;
       if (sku) row.values.SKU = sku;
       else if (!existing) notes.push('No SKU yet (assign one on the Products screen)');
       if (def.map.description) row.values.Description = text(get(rec, 'description')).slice(0, 250) || null;
-      row.price = price; row.cost = cost; row.currency = cur || 'GBP'; row.lead = lead; row.margin = margin; row.supplier = supplier;
+      row.price = price; row.cost = cost; row.currency = cur || d.base; row.lead = lead; row.margin = margin; row.supplier = supplier;
       if (msgs.length) { row.action = 'error'; out.push(row); continue; }
       if (existing) {
         row.id = existing.ProductID;
@@ -817,7 +827,7 @@ window.T = window.T || {};
     hint: 'QuickBooks Online: Sales › Products and services, then Export to Excel (the icon above the list). A product with a cost gets one element and supplier source at that cost; its sell price comes from the margin. Existing names are updated.',
     guess: headers => T.guessMapping(T.PRODUCT_IMPORT_FIELDS, headers),
     load: T.loadProductImportData, check: T.checkProductImport, run: T.runProductImport,
-    fresh: d => ({ fixed: { Margin: '50', ElementType: (d.ElementTypes.rows[0] || {}).Type || '', Currency: 'GBP', Status: 'Active' }, createSuppliers: false,
+    fresh: d => ({ fixed: { Margin: '50', ElementType: (d.ElementTypes.rows[0] || {}).Type || '', Currency: d.base || 'GBP', Status: 'Active' }, createSuppliers: false,
       newSupplierType: (d.EntityTypes.rows.find(t => t.Relationship === 'Supplier') || {}).TypeID || '', aliases: { supplier: {} } }),
     unknownKinds: [{ kind: 'supplier', title: 'Suppliers', idKey: 'EntityID', list: d => d.suppliers, create: def => (def.createSuppliers ? 'Create as a new supplier' : 'Leave blank'), none: 'Leave blank' }],
     columns: [['SKU', r => r.sku || ''], ['Product', r => r.name || ''], ['Margin', r => (r.margin !== null && r.margin !== undefined ? (r.margin * 100).toFixed(1) + '%' : '')],

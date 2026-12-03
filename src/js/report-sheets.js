@@ -1,18 +1,25 @@
 /* Tacheter add-in: the report sheets (P&L, Income & expenditure, Cash flow, Balance sheet).
  * T.reportSheets(ledgerRows, values, stamp) returns one spec per sheet for store.writeSheet. Every figure
  * is a live formula over the Ledger table through two workbook names (T.REPORT_NAMES):
- *   LSUM(values, dates, case, scenario, version, section, line, account, from, to)   "" section/line/account = all
- *   LBAL(values, dates, case, scenario, version, balance, to)                         rows of one balance sheet line
- * Rows with no version count in every version. Scenario, version and case are picked on each sheet (C4:C8). */
+ *   LSUM(values, dates, case, scenario, version, section, line, account, from, to, currency)   "" section/line/account = all
+ *   LBAL(values, dates, case, scenario, version, balance, to, currency)                         rows of one balance sheet line
+ * Rows with no version count in every version. Scenario, version and case are picked on each sheet (C4:C8), and the
+ * currency in E4: each Ledger amount stays in its own currency and is converted here, at the FX rates. */
 window.T = window.T || {};
 
 (function (T) {
   'use strict';
 
+  // each Ledger row converted from its own currency into the sheet's currency (cur), through the FX rates to GBP
+  const RATE = c => `XLOOKUP(${c},AppliedFx[Curr],AppliedFx[RatetoGBP],1)`;
+  const FXF = `(${RATE('Ledger[Currency]')}/${RATE('cur')})`;
+  const CUR_CELL = '$E$4';
+  /** OPENING_BANK is in the reporting currency */
+  const OB = `(OPENING_BANK*${RATE('ReportingCurrency')}/${RATE(CUR_CELL)})`;
   const SCEN = "((Ledger[Case]=cs)*(Ledger[Scenario]=scen)*(((Ledger[Version]=\"\")+(ver<>\"\")*(Ledger[Version]=ver))>0))";
   T.REPORT_NAMES = {
-    LSUM: `=LAMBDA(vals,dates,cs,scen,ver,sec,line,acct,from,to,SUM(vals*${SCEN}*IF(sec="",1,Ledger[Section]=sec)*IF(line="",1,Ledger[Line]=line)*IF(acct="",1,Ledger[Account]=acct)*(dates>=from)*(dates<=to)))`,
-    LBAL: `=LAMBDA(vals,dates,cs,scen,ver,bal,to,SUM(vals*${SCEN}*(Ledger[Balance]=bal)*(dates<=to)))`
+    LSUM: `=LAMBDA(vals,dates,cs,scen,ver,sec,line,acct,from,to,cur,SUM(vals*${FXF}*${SCEN}*IF(sec="",1,Ledger[Section]=sec)*IF(line="",1,Ledger[Line]=line)*IF(acct="",1,Ledger[Account]=acct)*(dates>=from)*(dates<=to)))`,
+    LBAL: `=LAMBDA(vals,dates,cs,scen,ver,bal,to,cur,SUM(vals*${FXF}*${SCEN}*(Ledger[Balance]=bal)*(dates<=to)))`
   };
 
   const FIRST_ROW = 10, HEAD_ROW = 9, FIRST_COL = 3;    // data starts at C10; month headers in row 9
@@ -63,9 +70,9 @@ window.T = window.T || {};
 
   /** from/to/scenario/version arguments for a column */
   function args(c) {
-    if (c.kind === 'month') return { from: `${c.letter}$${HEAD_ROW}`, to: `${c.letter}$${HEAD_ROW}`, s: '$C$4', v: '$C$5', k: '$C$8' };
-    if (c.kind === 'compare') return { from: c.from, to: c.to, s: '$C$6', v: '$C$7', k: '$C$8' };
-    return { from: c.from, to: c.to, s: '$C$4', v: '$C$5', k: '$C$8' };
+    if (c.kind === 'month') return { from: `${c.letter}$${HEAD_ROW}`, to: `${c.letter}$${HEAD_ROW}`, s: '$C$4', v: '$C$5', k: '$C$8', c: CUR_CELL };
+    if (c.kind === 'compare') return { from: c.from, to: c.to, s: '$C$6', v: '$C$7', k: '$C$8', c: CUR_CELL };
+    return { from: c.from, to: c.to, s: '$C$4', v: '$C$5', k: '$C$8', c: CUR_CELL };
   }
 
   /** builds one sheet spec from rows: [{ label, kind: 'title'|'section'|'line'|'total'|'pct'|'blank'|'check', f(col) -> formula }] */
@@ -82,7 +89,8 @@ window.T = window.T || {};
     put(6, 2, 'Compare with'); put(6, 3, 'Budget');
     put(7, 2, 'Compare version'); put(7, 3, '');
     put(8, 2, 'Case'); put(8, 3, T.BASE_CASE);
-    put(HEAD_ROW, 2, opts.headLabel || '£');
+    put(4, 4, 'Currency'); put(4, 5, opts.currency || 'GBP');
+    put(HEAD_ROW, 2, opts.headLabel || '=$E$4');
     for (const c of cols) put(HEAD_ROW, c.col, c.head);
     let row = FIRST_ROW;
     const rowOf = {};
@@ -110,15 +118,15 @@ window.T = window.T || {};
       { address: 'B2', bold: true, size: 16 },
       { address: 'B3', italic: true, color: '#595959' },
       { address: 'B4:B8', bold: true },
-      { address: 'C4:C8', fill: '#FFF2CC' },
+      { address: 'C4:C8', fill: '#FFF2CC' }, { address: 'D4', bold: true, align: 'Right' }, { address: 'E4', fill: '#FFF2CC' },
       { address: `B${HEAD_ROW}:${lastCol.letter}${HEAD_ROW}`, bold: true, fill: '#1F4E79', color: '#FFFFFF', align: 'Right' },
       { address: `C${HEAD_ROW}:${cols.filter(c => c.kind === 'month').pop().letter}${HEAD_ROW}`, numberFormat: 'mmm yy' });
     // Office.js column widths are in points (Excel's own "column width" is in characters: 1 character is about 7 points)
     const widths = { A: 12, B: 230 };
     for (const c of cols) widths[c.letter] = c.kind === 'month' ? 72 : 86;
-    const validations = [{ address: 'C4', source: '=_Scenarios' }, { address: 'C6', source: '=_Scenarios' }];
+    const validations = [{ address: 'C4', source: '=_Scenarios' }, { address: 'C6', source: '=_Scenarios' }, { address: 'E4', source: '=_Currencies' }];
     if (versions.length) validations.push({ address: 'C5', source: versions.join(',') }, { address: 'C7', source: versions.join(',') });
-    return { sheet: name, grid, styles: styles.filter(s => !s.indent), widths, validations, keep: 'C4:C8', freeze: { rows: HEAD_ROW, columns: 2 },
+    return { sheet: name, grid, styles: styles.filter(s => !s.indent), widths, validations, keep: 'C4:E8', freeze: { rows: HEAD_ROW, columns: 2 },
       autofit: `C${HEAD_ROW}:${lastCol.letter}${row}`, after: { B: 230 } };   // figures fitted; labels fixed (row 3's long note would widen B)
   }
 
@@ -126,7 +134,7 @@ window.T = window.T || {};
     const plan = columns(values);
     const versions = [...new Set(ledger.map(r => r.Version).filter(Boolean))].sort();
     const note = s => `${s} Built by Tacheter ${stamp}: change the scenario and version in the yellow cells; rebuild from the Tacheter panel (Reports) after changing data.`;
-    const lsum = (val, dates, a, sec, line, acct) => `=LSUM(Ledger[${val}],Ledger[${dates}],${a.k},${a.s},${a.v},${q(sec)},${q(line)},${q(acct || '')},${a.from},${a.to})`;
+    const lsum = (val, dates, a, sec, line, acct) => `=LSUM(Ledger[${val}],Ledger[${dates}],${a.k},${a.s},${a.v},${q(sec)},${q(line)},${q(acct || '')},${a.from},${a.to},${a.c})`;
     const sumRows = (rows, c) => (rows.length ? `=SUM(${c.letter}${rows[0]}:${c.letter}${rows[rows.length - 1]})` : '=0');
 
     // ------------------------------------------------------------ P&L and I&E
@@ -167,8 +175,8 @@ window.T = window.T || {};
       const lines = linesBySection(ledger, 'Cash');
       const titles = { Revenue: 'Receipts from customers', 'Cost of sales': 'Paid for cost of sales', Payroll: 'Payroll paid', Overheads: 'Overheads paid', Finance: 'Finance costs paid', 'Other income': 'Other income received', VAT: 'VAT (to) / from HMRC', Funding: 'Funding' };
       const layout = [];
-      const opening = (c, a) => `=OPENING_BANK+LSUM(Ledger[Cash],Ledger[CashPeriod],${a.k},${a.s},${a.v},"","","",0,${a.from}-1)`;
-      layout.push({ kind: 'total', key: 'OPEN', label: 'Opening bank', f: (c, a) => (c.kind === 'month' ? `=OPENING_BANK+LSUM(Ledger[Cash],Ledger[CashPeriod],${a.k},${a.s},${a.v},"","","",0,${a.from}-1)` : opening(c, a)) });
+      const opening = (c, a) => `=${OB}+LSUM(Ledger[Cash],Ledger[CashPeriod],${a.k},${a.s},${a.v},"","","",0,${a.from}-1,${a.c})`;
+      layout.push({ kind: 'total', key: 'OPEN', label: 'Opening bank', f: (c, a) => (c.kind === 'month' ? `=${OB}+LSUM(Ledger[Cash],Ledger[CashPeriod],${a.k},${a.s},${a.v},"","","",0,${a.from}-1,${a.c})` : opening(c, a)) });
       layout.push({ kind: 'blank' });
       const sectionTotals = [];
       for (const sec of ['Revenue', 'Cost of sales', 'Payroll', 'Overheads', 'Finance', 'Other income', 'VAT', 'Funding']) {
@@ -190,27 +198,27 @@ window.T = window.T || {};
     // ------------------------------------------------------------ balance sheet
     function balanceLayout() {
       const bal = (b, a, kind) => {
-        const acc = `LBAL(Ledger[Amount]+Ledger[VAT],Ledger[Period],${a.k},${a.s},${a.v},"${b}",${a.to})`, cash = `LBAL(Ledger[Cash],Ledger[CashPeriod],${a.k},${a.s},${a.v},"${b}",${a.to})`;
+        const acc = `LBAL(Ledger[Amount]+Ledger[VAT],Ledger[Period],${a.k},${a.s},${a.v},"${b}",${a.to},${a.c})`, cash = `LBAL(Ledger[Cash],Ledger[CashPeriod],${a.k},${a.s},${a.v},"${b}",${a.to},${a.c})`;
         return kind === 'asset' ? `=${acc}-${cash}` : `=-(${acc}-${cash})`;
       };
       return [
         { kind: 'section', label: 'Assets' },
-        { kind: 'line', key: 'BANK', label: 'Bank', f: (c, a) => `=OPENING_BANK+LSUM(Ledger[Cash],Ledger[CashPeriod],${a.k},${a.s},${a.v},"","","",0,${a.to})` },
+        { kind: 'line', key: 'BANK', label: 'Bank', f: (c, a) => `=${OB}+LSUM(Ledger[Cash],Ledger[CashPeriod],${a.k},${a.s},${a.v},"","","",0,${a.to},${a.c})` },
         { kind: 'line', key: 'DEBT', label: 'Debtors (owed by customers)', f: (c, a) => bal('Debtors', a, 'asset') },
         { kind: 'total', key: 'TA', label: 'Total assets', f: (c, a, r) => `=${c.letter}${r.BANK}+${c.letter}${r.DEBT}` },
         { kind: 'blank' },
         { kind: 'section', label: 'Liabilities' },
         { kind: 'line', key: 'CRED', label: 'Creditors (owed to suppliers)', f: (c, a) => bal('Creditors', a, 'liability') },
-        { kind: 'line', key: 'VAT', label: 'VAT owed to HMRC', f: (c, a) => `=LSUM(Ledger[VAT],Ledger[Period],${a.k},${a.s},${a.v},"","","",0,${a.to})+LBAL(Ledger[Cash],Ledger[CashPeriod],${a.k},${a.s},${a.v},"VAT",${a.to})` },
-        { kind: 'line', key: 'LOAN', label: 'Loans', f: (c, a) => `=LBAL(Ledger[Cash],Ledger[CashPeriod],${a.k},${a.s},${a.v},"Loans",${a.to})` },
+        { kind: 'line', key: 'VAT', label: 'VAT owed to HMRC', f: (c, a) => `=LSUM(Ledger[VAT],Ledger[Period],${a.k},${a.s},${a.v},"","","",0,${a.to},${a.c})+LBAL(Ledger[Cash],Ledger[CashPeriod],${a.k},${a.s},${a.v},"VAT",${a.to},${a.c})` },
+        { kind: 'line', key: 'LOAN', label: 'Loans', f: (c, a) => `=LBAL(Ledger[Cash],Ledger[CashPeriod],${a.k},${a.s},${a.v},"Loans",${a.to},${a.c})` },
         { kind: 'total', key: 'TL', label: 'Total liabilities', f: (c, a, r) => `=${c.letter}${r.CRED}+${c.letter}${r.VAT}+${c.letter}${r.LOAN}` },
         { kind: 'blank' },
         { kind: 'grand', key: 'NA', label: 'Net assets', f: (c, a, r) => `=${c.letter}${r.TA}-${c.letter}${r.TL}` },
         { kind: 'blank' },
         { kind: 'section', label: 'Equity' },
-        { kind: 'line', key: 'OB', label: 'Opening funds (opening bank)', f: () => '=OPENING_BANK' },
-        { kind: 'line', key: 'SC', label: 'Share capital', f: (c, a) => `=LBAL(Ledger[Cash],Ledger[CashPeriod],${a.k},${a.s},${a.v},"Equity",${a.to})` },
-        { kind: 'line', key: 'RP', label: 'Retained profit', f: (c, a) => `=LSUM(Ledger[Amount],Ledger[Period],${a.k},${a.s},${a.v},"","","",0,${a.to})` },
+        { kind: 'line', key: 'OB', label: 'Opening funds (opening bank)', f: () => '=' + OB },
+        { kind: 'line', key: 'SC', label: 'Share capital', f: (c, a) => `=LBAL(Ledger[Cash],Ledger[CashPeriod],${a.k},${a.s},${a.v},"Equity",${a.to},${a.c})` },
+        { kind: 'line', key: 'RP', label: 'Retained profit', f: (c, a) => `=LSUM(Ledger[Amount],Ledger[Period],${a.k},${a.s},${a.v},"","","",0,${a.to},${a.c})` },
         { kind: 'grand', key: 'TE', label: 'Total equity', f: (c, a, r) => `=${c.letter}${r.OB}+${c.letter}${r.SC}+${c.letter}${r.RP}` },
         { kind: 'check', label: 'Check (net assets less equity, should be 0)', f: (c, a, r) => `=ROUND(${c.letter}${r.NA}-${c.letter}${r.TE},2)` }
       ];
@@ -220,10 +228,13 @@ window.T = window.T || {};
       sheet('P&L', 'Profit and loss', note('Income +, costs -, by month.'), profitLayout(false), plan, versions),
       sheet('Income & expenditure', 'Income and expenditure in full', note('Every account, by month.'), profitLayout(true), plan, versions),
       sheet('Cash flow', 'Cash flow', note('Money in +, money out -, in the month it moves.'), cashLayout(), plan, versions),
-      sheet('Balance sheet', 'Balance sheet', note('At the end of each month; year and plan columns are at the end of the period.'), balanceLayout(), plan, versions, { headLabel: '£ at month end' })
+      sheet('Balance sheet', 'Balance sheet', note('At the end of each month; year and plan columns are at the end of the period.'), balanceLayout(), plan, versions, { headLabel: '=$E$4&" at month end"' })
     ];
     const cases = [...new Set(ledger.map(r => r.Case || T.BASE_CASE))].sort((a, b) => (a === T.BASE_CASE ? -1 : b === T.BASE_CASE ? 1 : a.localeCompare(b)));
-    for (const s of sheets) s.validations.push({ address: 'C8', source: cases.join(',') });
+    for (const s of sheets) {
+      s.validations.push({ address: 'C8', source: cases.join(',') });
+      s.grid[2][3] = values.ReportingCurrency || 'GBP';   // E4, the currency picker: starts in the reporting currency
+    }
     // balance sheet columns are point-in-time: year/total columns already use their 'to' date; fix headings
     const bs = sheets[3];
     for (const c of plan.cols) {

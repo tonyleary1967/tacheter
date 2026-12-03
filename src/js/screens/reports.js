@@ -6,9 +6,9 @@ T.screens = T.screens || {};
 (function (T) {
   'use strict';
   const { h } = T;
-  const INPUT_TABLES = ['Orders', 'Overheads', 'Accounts', 'AccountGroups', 'Employees', 'Funding', 'Scenarios', 'Entities', 'AppliedFx', 'Cases', 'CaseValues', 'Products'];
+  const INPUT_TABLES = ['Orders', 'Overheads', 'Accounts', 'AccountGroups', 'Employees', 'Funding', 'Scenarios', 'Entities', 'AppliedFx', 'Cases', 'CaseValues', 'Products', 'ProductElements', 'ElementSources'];
   const PARAMS = ['_PlanStart', 'Plan_End', 'OPENING_BANK', 'VatRate', 'SP_Adjust', 'CP_Adjust', 'OOC_Adjust', 'Mktg_Adjust',
-    '_DebtorDelay', '_CreditorDelay', 'Factor_OnDelivery', 'Factor_OnSettlement', 'MarketingSpendPct', 'Pay_Adjust', '_NIEmployer', '_NIEmployerRate'];
+    '_DebtorDelay', '_CreditorDelay', 'Factor_OnDelivery', 'Factor_OnSettlement', 'MarketingSpendPct', 'Pay_Adjust', '_NIEmployer', '_NIEmployerRate', 'ReportingCurrency'];
   const BUILT = "'Ledger'!F2", PRINT = "'Ledger'!F3";
   const FORMATS = { Period: 'mmm yyyy', CashPeriod: 'mmm yyyy', Amount: '#,##0.00;[Red]-#,##0.00', VAT: '#,##0.00;[Red]-#,##0.00', Cash: '#,##0.00;[Red]-#,##0.00' };
 
@@ -87,7 +87,7 @@ T.screens = T.screens || {};
             if (sent.length) {
               const openingBank = { [T.BASE_CASE]: Number(inputs.values.OPENING_BANK) || 0 };
               for (const cs of sets) openingBank[cs.name] = Number(cs.values.OPENING_BANK) || 0;
-              const data = { ledger, values: Object.assign({}, inputs.values, { openingBank }) };
+              const data = { ledger, values: Object.assign({}, inputs.values, { openingBank, fx: T.fxRates(inputs.tables.AppliedFx.rows), ReportingCurrency: inputs.values.ReportingCurrency || 'GBP' }) };
               for (const r of sent) {
                 btn.textContent = `Refreshing ${r.name}…`;
                 const d = Object.assign(T.defaultReportDef(inputs.values, { Scenario: [] }), r.def);
@@ -129,22 +129,25 @@ T.screens = T.screens || {};
         const v = inputs.values;
         const months = T.monthsBetween(v._PlanStart, v.Plan_End);
         const inPlan = r => r.Period >= months[0] && r.Period <= months[months.length - 1];
-        const pick = ledger.filter(r => (r.Case || T.BASE_CASE) === caseName && r.Scenario === scenario && (!r.Version || r.Version === version));
+        // in the reporting currency: each amount converted at the FX rates (the Ledger keeps its own currencies)
+        const cur = v.ReportingCurrency || 'GBP';
+        const conv = T.convertLedger(ledger, T.fxRates(inputs.tables.AppliedFx.rows), cur, cur);
+        const pick = conv.filter(r => (r.Case || T.BASE_CASE) === caseName && r.Scenario === scenario && (!r.Version || r.Version === version));
         const sum = (rows, f) => rows.reduce((s, r) => s + (Number(r[f]) || 0), 0);
         const pl = sec => sum(pick.filter(r => inPlan(r) && r.Section === sec), 'Amount');
         const revenue = pl('Revenue'), cos = pl('Cost of sales'), gp = revenue + cos;
         const net = gp + pl('Payroll') + pl('Overheads') + pl('Finance') + pl('Other income');
         const monthEnds = months.map(m => T.addMonths(m, 1) - 1);
         const cv = T.caseValueSets(inputs.tables.Cases, inputs.tables.CaseValues, v).find(c => c.name === caseName);
-        const bal = T.ledgerBalances(ledger, scenario, version, months, Number((cv ? cv.values : v).OPENING_BANK) || 0, caseName);
+        const bal = T.ledgerBalances(conv, scenario, version, months, Number((cv ? cv.values : v).OPENING_BANK) || 0, caseName);
         const low = bal.reduce((a, b) => (b.Bank < a.Bank ? b : a), bal[0]);
         const last = bal[bal.length - 1];
         const unbalanced = bal.filter(b => Math.abs(b.check) > 0.05);
         const stat = (label, value, note, bad) => h('div.stat', h('span.stat-label', label), h('span.stat-value' + (bad ? '.neg' : ''), value), note ? h('span.hint', note) : null);
         const pct = (a, b) => (b ? T.formatPct(a / b) : '—');
-        summary.append(
+        T.withCurrency(cur, () => summary.append(
           h('section.card',
-            h('h3', `${caseName !== T.BASE_CASE ? caseName + ' · ' : ''}${scenario}${version ? ' · ' + version : ''}:${T.formatDate(months[0]).slice(3)} to ${T.formatDate(monthEnds[monthEnds.length - 1]).slice(3)}`),
+            h('h3', `${caseName !== T.BASE_CASE ? caseName + ' · ' : ''}${scenario}${version ? ' · ' + version : ''}: ${T.formatDate(months[0]).slice(3)} to ${T.formatDate(monthEnds[monthEnds.length - 1]).slice(3)}, in ${cur}`),
             h('div.stats',
               stat('Revenue', T.formatMoney(revenue, 0)),
               stat('Gross profit', T.formatMoney(gp, 0), `${pct(gp, revenue)} margin`, gp < 0),
@@ -156,7 +159,7 @@ T.screens = T.screens || {};
               stat('Funding needed', T.formatMoney(Math.max(0, -low.Bank), 0), low.Bank < 0 ? 'to keep the bank above zero' : 'none'))),
           h('p.small' + (unbalanced.length ? '.status.bad' : '.muted'),
             unbalanced.length ? `Balance sheet check failed in ${unbalanced.length} months (first: ${T.formatDate(unbalanced[0].month)}, difference ${T.formatMoney(unbalanced[0].check)}).`
-              : 'Balance sheet check: assets less liabilities equal opening bank, capital and retained profit in every month.'));
+              : 'Balance sheet check: assets less liabilities equal opening bank, capital and retained profit in every month.')));
       }
 
       inputs = await readInputs();

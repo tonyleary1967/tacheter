@@ -39,11 +39,35 @@ window.T = window.T || {};
     const n = Number(String(v).replace(/[£,%\s]/g, ''));
     return isNaN(n) ? null : n;
   };
-  T.formatMoney = function (v, dp = 2) {
+  // ---------- currencies ----------
+  // Every amount is stored in the currency it was entered in; it's converted only in reports (docs/contract-terms-proposal.md).
+  T.CURRENCY_SYMBOLS = { GBP: '£', USD: '$', EUR: '€', Euro: '€', JPY: '¥', CNY: '¥', INR: '₹', AUD: 'A$', CAD: 'C$', NZD: 'NZ$', CHF: 'CHF ', SEK: 'kr ', NOK: 'kr ', DKK: 'kr ' };
+  /** '£' for GBP, '$' for USD…, otherwise the code and a space. No currency: the display currency (default £) */
+  T.curSymbol = function (cur) {
+    const c = cur || T.displayCurrency || 'GBP';
+    return T.CURRENCY_SYMBOLS[c] || (String(c) + ' ');
+  };
+  /** money with its currency's symbol: formatMoney(12.5) '£12.50'; formatMoney(12.5, 2, 'USD') '$12.50' */
+  T.formatMoney = function (v, dp = 2, cur) {
     const n = T.num(v);
     if (n === null) return '';
-    return (n < 0 ? '-£' : '£') + Math.abs(n).toLocaleString('en-GB', { minimumFractionDigits: dp, maximumFractionDigits: dp });
+    const s = T.curSymbol(cur);
+    return (n < 0 ? '-' : '') + s + Math.abs(n).toLocaleString('en-GB', { minimumFractionDigits: dp, maximumFractionDigits: dp });
   };
+  /** { currency: rate to GBP } from the AppliedFx table rows (GBP and unknown currencies are 1) */
+  T.fxRates = function (appliedFxRows) {
+    const out = { GBP: 1 };
+    for (const r of appliedFxRows || []) if (r.Curr) out[r.Curr] = Number(r.RatetoGBP) || 1;
+    return out;
+  };
+  /** Multiplier from one currency to another, through GBP. Blank means `base` (the reporting currency). */
+  T.fxFactor = function (fx, from, to, base) {
+    const f = from || base || 'GBP', t = to || base || 'GBP';
+    if (f === t) return 1;
+    const rf = (fx && fx[f]) || 1, rt = (fx && fx[t]) || 1;
+    return rf / rt;
+  };
+  T.convertAmount = (amount, fx, from, to, base) => (amount === null || amount === undefined ? amount : amount * T.fxFactor(fx, from, to, base));
   T.formatPct = function (fraction, dp = 1) {
     const n = T.num(fraction);
     if (n === null) return '';

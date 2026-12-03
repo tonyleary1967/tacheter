@@ -13,9 +13,8 @@ window.T = window.T || {};
       title: 'Plan', items: [
         { ref: '_PlanStart', label: 'Plan start', kind: 'date' },
         { ref: DASH + 'D6', label: 'Plan end', kind: 'date' },
-        { ref: '_RepDate', label: 'Current report date', kind: 'date', help: 'Months before this date are reported as actuals' },
-        { ref: DASH + 'D9', label: 'Budget mode', kind: 'yesno', help: 'Yes treats every month as budget' },
-        { ref: DASH + 'D10', label: 'Opening bank', kind: 'money' }
+        { ref: '_RepDate', label: 'Current report date', kind: 'date', help: 'Not used by the model yet' },
+        { ref: DASH + 'D10', label: 'Opening bank', kind: 'money', help: 'In the reporting currency' }
       ]
     },
     {
@@ -49,7 +48,7 @@ window.T = window.T || {};
     },
     {
       title: 'General', items: [
-        { ref: 'ReportingCurrency', label: 'Reporting currency', kind: 'currency' },
+        { ref: 'ReportingCurrency', label: 'Reporting currency', kind: 'currency', help: 'The default for new customers, suppliers, products and reports. Amounts stay in the currency they were entered in; reports convert them.' },
         { ref: 'VatRate', label: 'VAT rate', kind: 'pct' }
       ]
     }
@@ -159,4 +158,33 @@ window.T = window.T || {};
 
   /** Term types where an entity can only have one term at a time */
   T.SINGLE_TERM_TYPES = ['Payment', 'Currency', 'Returns'];
+
+  // ---------- currency terms: a customer's or supplier's default currency is the Currency term in their contract ----------
+  const termTypeName = (d, t) => t.TermType || ((d.TermTypes ? d.TermTypes.rows : []).find(x => x.TermTypeID === t.TermTypeID) || {}).TermType;
+  /** The currency a term sets, or null if it isn't a currency term. d: { CommercialTerms, TermParameters, TermTypes } */
+  T.currencyOfTerm = function (d, termId) {
+    const t = d.CommercialTerms.rows.find(x => x.TermID === termId);
+    if (!t || termTypeName(d, t) !== 'Currency') return null;
+    const p = d.TermParameters.rows.find(x => x.TermID === termId && x.ParameterName === 'Currency');
+    return p && p.ParameterValue ? String(p.ParameterValue) : null;
+  };
+  /** The existing "Trading currency" term for a currency, or null */
+  T.currencyTermId = function (d, cur) {
+    const t = d.CommercialTerms.rows.find(x => T.currencyOfTerm(d, x.TermID) === cur);
+    return t ? t.TermID : null;
+  };
+  /** The term for a currency, created ("Trading currency - USD") if there isn't one. Returns its TermID. */
+  T.ensureCurrencyTerm = async function (store, d, cur) {
+    const have = T.currencyTermId(d, cur);
+    if (have) return have;
+    const id = T.nextId(d.CommercialTerms.rows.map(t => t.TermID), T.IDS.term.prefix, T.IDS.term.width);
+    const pid = T.nextId(d.TermParameters.rows.map(p => p.TermParamID), T.IDS.termParam.prefix, T.IDS.termParam.width);
+    const typeId = ((d.TermTypes ? d.TermTypes.rows : []).find(t => t.TermType === 'Currency') || {}).TermTypeID || null;
+    const term = { TermID: id, TermTypeID: typeId, AppliesTo: 'All', Name: `Trading currency - ${cur}`, Description: null };
+    const param = { TermParamID: pid, TermID: id, ParameterName: 'Currency', ParameterValue: cur, Unit: 'text' };
+    await store.addRows('CommercialTerms', [term]);
+    await store.addRows('TermParameters', [param]);
+    d.CommercialTerms.rows.push(Object.assign({ TermType: 'Currency' }, term)); d.TermParameters.rows.push(param);
+    return id;
+  };
 })(window.T);

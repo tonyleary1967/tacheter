@@ -19,7 +19,8 @@ T.screens = T.screens || {};
 
   T.screens.payroll = T.recordView({
     table: 'Employees', key: 'EmployeeID', idFmt: T.IDS.employee, noun: 'employee', listLabel: 'Employees',
-    tables: ['Employees', 'Scenarios'],
+    tables: ['Employees', 'Scenarios', 'Fx'],
+    ensureColumns: ['Currency'],
     values: ['Pay_Adjust', '_NIEmployer', '_NIEmployerRate', '_PlanStart'],
     searchPlaceholder: 'Search name or role',
     filters: [{ id: 'scenario', kind: 'segmented', all: 'Everyone', options: data => [['All', 'All scenarios'], ...data.Scenarios.rows.map(s => [s.Scenario, s.Scenario])],
@@ -29,13 +30,13 @@ T.screens = T.screens || {};
     item: (r, data) => ({
       title: r.Name,
       sub: `${r.EmployeeID} · ${r.Role || 'No role'} · from ${T.formatDate(r.StartDate)}${r.EndDate ? ' to ' + T.formatDate(r.EndDate) : ''}`,
-      badge: `${r.Scenario === 'All' ? '' : r.Scenario + ' '}${T.formatMoney(monthly(r, data.values).total, 0)}/m`, badgeClass: r.Scenario === 'All' ? 'type' : 'supplier'
+      badge: `${r.Scenario === 'All' ? '' : r.Scenario + ' '}${T.formatMoney(monthly(r, data.values).total, 0, r.Currency || data.base)}/m`, badgeClass: r.Scenario === 'All' ? 'type' : 'supplier'
     }),
     countNote: (rows, data) => 'monthly cost ' + T.formatMoney(rows.reduce((s, r) => s + monthly(r, data.values).total, 0), 0),
-    defaults: data => ({ Scenario: 'All', StartDate: data.values._PlanStart, PensionPct: 0.03 }),
+    defaults: data => ({ Scenario: 'All', StartDate: data.values._PlanStart, PensionPct: 0.03, Currency: data.base }),
     sections: [
       { title: 'Employee', keys: ['Name', 'Role', 'Scenario', 'StartDate', 'EndDate'] },
-      { title: 'Pay (per year)', keys: ['Salary', 'Bonus', 'PensionPct', 'Healthcare', 'OtherBenefit'] }
+      { title: 'Pay (per year)', keys: ['Currency', 'Salary', 'Bonus', 'PensionPct', 'Healthcare', 'OtherBenefit'] }
     ],
     fields: [
       { k: 'Name', label: 'Name', kind: 'text', required: true, span: true },
@@ -44,11 +45,12 @@ T.screens = T.screens || {};
         hint: 'Use one scenario for a planned hire or leaver' },
       { k: 'StartDate', label: 'Start date', kind: 'date', required: true },
       { k: 'EndDate', label: 'End date', kind: 'date', hint: 'Blank while employed' },
-      { k: 'Salary', label: 'Salary', kind: 'money', required: true, min: 0, hint: 'Before the pay review parameter' },
-      { k: 'Bonus', label: 'Bonus', kind: 'money', min: 0 },
+      { k: 'Currency', label: 'Currency', kind: 'select', rerender: true, options: data => data.currencies.map(c => [c, c]), hint: 'Kept as entered; reports convert it' },
+      { k: 'Salary', label: 'Salary', kind: 'money', currencyKey: 'Currency', required: true, min: 0, hint: 'Before the pay review parameter' },
+      { k: 'Bonus', label: 'Bonus', kind: 'money', currencyKey: 'Currency', min: 0 },
       { k: 'PensionPct', label: 'Employer pension', kind: 'pct', min: 0, max: 100 },
-      { k: 'Healthcare', label: 'Healthcare', kind: 'money', min: 0 },
-      { k: 'OtherBenefit', label: 'Other benefits', kind: 'money', min: 0 }
+      { k: 'Healthcare', label: 'Healthcare', kind: 'money', currencyKey: 'Currency', min: 0 },
+      { k: 'OtherBenefit', label: 'Other benefits', kind: 'money', currencyKey: 'Currency', min: 0 }
     ],
     heading: (d, data, isNew) => isNew ? 'New employee' : (d.Name || d.EmployeeID),
     validate(d, data, errors, val) {
@@ -57,7 +59,7 @@ T.screens = T.screens || {};
     },
     summary(d, data, val) {
       const m = monthly({ Salary: val('Salary'), PensionPct: val('PensionPct'), Bonus: val('Bonus'), Healthcare: val('Healthcare'), OtherBenefit: val('OtherBenefit') }, data.values);
-      const stat = (label, value) => h('div.stat', h('span.stat-label', label), h('span.stat-value', T.formatMoney(value)));
+      const stat = (label, value) => h('div.stat', h('span.stat-label', label), h('span.stat-value', T.formatMoney(value, 2, d.Currency || data.base)));
       const adj = Number(data.values.Pay_Adjust) || 0;
       return h('section.card',
         h('h3', 'Monthly cost', h('span.muted.small', adj ? ` (after the ${T.formatPct(adj)} pay review)` : '')),

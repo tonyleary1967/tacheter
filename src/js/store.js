@@ -504,10 +504,14 @@ window.T = window.T || {};
         await ctx.sync();
         return live.map(x => {
           const cols = x.head.values[0];
+          // a formula the template changed since (upd) counts as a gap when the workbook still has the old one
+          const norm = f => String(f).replace(/_xlfn\.|_xlws\.|@|\s/g, '').toUpperCase();
           const gaps = x.s.columns.filter(c => c.f).filter(c => {
             const i = cols.indexOf(c.n);
-            return i >= 0 && x.body.formulas.some(r => !String(r[i]).startsWith('='));
-          }).map(c => ({ n: c.n, f: c.f }));
+            if (i < 0) return false;
+            if (x.body.formulas.some(r => !String(r[i]).startsWith('='))) return true;
+            return !!c.upd && x.body.formulas.length > 0 && norm(x.body.formulas[0][i]) !== norm(c.f);
+          }).map(c => ({ n: c.n, f: c.f, upd: !!c.upd }));
           const darkHeader = x.t.style === 'TableStyleMedium2' && String(x.font.color || '').toUpperCase() !== '#FFFFFF';
           const missingCols = x.s.columns.filter(c => c.input && !cols.includes(c.n)).map(c => c.n);   // input columns added since
           return { name: x.s.name, gaps, darkHeader, missingCols };

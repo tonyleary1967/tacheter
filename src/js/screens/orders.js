@@ -23,7 +23,9 @@ T.screens = T.screens || {};
       // ---------- data ----------
       async function load() {
         data = await store.loadTables(TABLES);
-        settings = await store.readValues(['_DebtorDelay', '_CreditorDelay']);
+        settings = await store.readValues(['_DebtorDelay', '_CreditorDelay', 'ReportingCurrency']);
+        data.base = settings.ReportingCurrency || 'GBP';
+        try { data.fx = T.fxRates((await store.loadTables(['AppliedFx'])).AppliedFx.rows); } catch (e) { data.fx = { GBP: 1 }; }
         data.entityById = T.byKey(data.Entities.rows, 'EntityID');
         data.productById = T.byKey(data.Products.rows, 'ProductID');
         data.customers = data.Entities.rows.filter(e => e.Relationship === 'Customer').sort((a, b) => String(a.Name).localeCompare(String(b.Name)));
@@ -55,13 +57,26 @@ T.screens = T.screens || {};
         return { term: t, params };
       }
 
+      // ---------- currencies: the order is kept in its own currency; a product priced in another is converted ----------
+      const prodCur = d => ((data.productById.get(d.ProductID) || {}).Currency) || data.base;
+      const orderCur = d => d.Currency || prodCur(d);
+      const crossCurrency = d => !!d.ProductID && prodCur(d) !== orderCur(d);
+      /** an order in another currency than its product's stores the converted list price (changeable); otherwise none */
+      function fillListPrice() {
+        const p = data.productById.get(draft.ProductID);
+        draft.listPrice = crossCurrency(draft) && p && T.num(p.SSP) !== null ? (T.num(p.SSP) * T.fxFactor(data.fx, prodCur(draft), orderCur(draft), data.base)).toFixed(2) : '';
+      }
+
       // ---------- calculations (mirror the Orders formula columns) ----------
       function calc(d) {
         const p = data.productById.get(d.ProductID) || {};
         const c = data.entityById.get(d.CustomerID) || {};
         const sign = d.Type === 'Return' ? -1 : 1;
         const qty = T.num(d.Quantity) || 0;
-        const rate = T.num(p.BaseCost), ssp = T.num(p.SSP);
+        const f = T.fxFactor(data.fx, prodCur(d), orderCur(d), data.base);
+        const own = T.num(d.listPrice);
+        const rate = T.num(p.BaseCost) === null ? null : T.num(p.BaseCost) * f;
+        const ssp = own ? own : (T.num(p.SSP) === null ? null : T.num(p.SSP) * f);
         const disc = (T.num(d.discount) || 0) / 100;
         const spDisc = d.SPOverride ? T.num(d.ORSellPrice) : (ssp === null ? null : ssp * (1 - disc));
         const value = spDisc === null ? null : qty * spDisc * sign;
@@ -125,7 +140,7 @@ T.screens = T.screens || {};
           list.append(h('li', { role: 'option', 'aria-selected': active ? 'true' : 'false', class: active ? 'active' : null, onclick: () => select(o.ID) },
             h('span.li-main', h('strong', `${cust}`),
               h('span.muted', `${o.ID} · ${T.formatDate(o['Order Date'])} · ${T.num(o.Quantity) ?? ''} × ${prod}`),
-              h('span.muted', [data.repType.get(o.Status) || '', o.Version || '', value === null ? '' : T.formatMoney(value)].filter(Boolean).join(' · '))),
+              h('span.muted', [data.repType.get(o.Status) || '', o.Version || '', value === null ? '' : T.formatMoney(value, 2, o.Currency || (data.productById.get(o['Product ID']) || {}).Currency || data.base)].filter(Boolean).join(' · '))),
             h('span.badge.' + (o.Type === 'Return' ? 'warn' : 'type'), o.Type === 'Return' ? 'Return' : o.Status || '')));
         }
         if (!rows.length) list.append(h('li.empty-row', 'No orders match.'));
@@ -143,7 +158,7 @@ T.screens = T.screens || {};
           OrderFreq: str(o['Order Freq']), Repeats: str(o.Repeats), Description: str(o.Description),
           CustomerID: str(o['Customer ID']), customerName: c ? c.Name : str(o['Customer ID']),
           ProductID: str(o['Product ID']), productName: p ? T.productLabel(p) : str(o['Product ID']),
-          Quantity: str(o.Quantity), Currency: str(o.Currency), discount: pct(o.Discount),
+          Quantity: str(o.Quantity), Currency: str(o.Currency), listPrice: str(o['List Price']), discount: pct(o.Discount),
           SPOverride: bool(o['SP Override']), ORSellPrice: str(o['OR Sell Price']),
           DelOverride: bool(o['Del Override']), orDelDate: T.serialToIso(o['OR Del Date']), ShipmentOffset: str(o['Shipment Offset']),
           ReturnsEnabled: bool(o['Returns Enabled']), returnsPct: pct(o['Returns Pct']), returnsDays: str(o['Returns Days']),
@@ -159,7 +174,7 @@ T.screens = T.screens || {};
           ID: null, orderDate: today.toISOString().slice(0, 10), Type: 'Sale',
           Status: scenario === 'Budget' ? 'Budget' : scenario === 'Actual' ? 'Firm' : 'Ordered', Version: version,
           OrderFreq: 'Lump-Sum', Repeats: '1', Description: '', CustomerID: '', customerName: '', ProductID: '', productName: '',
-          Quantity: '', Currency: 'GBP', discount: '0', SPOverride: false, ORSellPrice: '', DelOverride: false, orDelDate: '', ShipmentOffset: '0',
+          Quantity: '', Currency: data.base, listPrice: '', discount: '0', SPOverride: false, ORSellPrice: '', DelOverride: false, orDelDate: '', ShipmentOffset: '0',
           ReturnsEnabled: false, returnsPct: '', returnsDays: '', unitFee: '0', unitFeeBasis: '£/unit', licence: '0', licenceBasis: '%', EntryStatus: 'Active'
         };
       }
@@ -208,6 +223,7 @@ T.screens = T.screens || {};
           if (f) { draft.unitFeeBasis = f.unit === '%' ? '%' : '£/unit'; draft.unitFee = f.unit === '%' ? pct(f.value) : str(f.value); notes.push('unit fee'); }
         } else { draft.unitFee = '0'; draft.unitFeeBasis = '£/unit'; }
         notes.unshift('currency');
+        fillListPrice();
         T.toast(`Filled in ${notes.join(', ')} from ${cust.Name}’s terms`, 'info');
       }
 
@@ -256,7 +272,7 @@ T.screens = T.screens || {};
         const custIn = h('input', { value: draft.customerName, list: 'o_customers', 'data-k': 'CustomerID', placeholder: 'Type to search', autocomplete: 'off',
           oninput: ev => { draft.customerName = ev.target.value; const c = data.customerByName.get(ev.target.value.trim().toLowerCase()); if (c && c.EntityID !== draft.CustomerID) { applyCustomer(c); validate(); renderDetail(); } else { if (!c) draft.CustomerID = ''; changed(); } } });
         const prodIn = h('input', { value: draft.productName, list: 'o_products', 'data-k': 'ProductID', placeholder: 'Type an SKU or name', autocomplete: 'off',
-          oninput: ev => { draft.productName = ev.target.value; const p = data.productByName.get(ev.target.value.trim().toLowerCase()); draft.ProductID = p ? p.ProductID : ''; changed(); } });
+          oninput: ev => { draft.productName = ev.target.value; const p = data.productByName.get(ev.target.value.trim().toLowerCase()); const was = draft.ProductID; draft.ProductID = p ? p.ProductID : ''; if (draft.ProductID && draft.ProductID !== was) { fillListPrice(); validate(); renderDetail(); } else changed(); } });
 
         const typeSeg = h('div.segmented.type-seg', data.TxTypes.rows.map(r => r['Tx Type']).map(t =>
           h('button', { type: 'button', class: draft.Type === t ? 'on' : null, onclick: () => { draft.Type = t; validate(); renderDetail(); } }, t)));
@@ -280,16 +296,21 @@ T.screens = T.screens || {};
               field('Customer *', custIn, { span: true, hint: termsNote(draft.CustomerID) || null }),
               field('Product *', prodIn, { span: true }),
               field('Quantity *', input('Quantity', null, { inputmode: 'decimal' }), { affix: 'units' }),
-              field('Currency', choose('Currency', data.Fx.rows.map(r => r.Currency))))),
+              field('Currency', h('select', { 'data-k': 'Currency', onchange: ev => { draft.Currency = ev.target.value; fillListPrice(); validate(); renderDetail(); } },
+                [...new Set([orderCur(draft), data.base, ...data.Fx.rows.map(r => r.Currency).filter(Boolean)])].map(c => h('option', { value: c, selected: orderCur(draft) === c }, c))),
+                { hint: 'From the customer’s terms; the order is kept in this currency' }))),
           // 3. Pricing
           h('section.card',
             h('h3', 'Pricing'),
             h('div.grid2',
-              ro('Cost per unit', 'o_rate'), ro('List price', 'o_ssp'),
+              ro('Cost per unit', 'o_rate'),
+              crossCurrency(draft)
+                ? field('List price', input('listPrice', null, { inputmode: 'decimal' }), { affix: orderCur(draft), hint: `The product is priced in ${prodCur(draft)}: converted at today’s rate and kept with the order. You can change it.` })
+                : ro('List price', 'o_ssp'),
               field('Discount', input('discount', null, { inputmode: 'decimal', disabled: draft.SPOverride }), { affix: '%' }),
               h('div.field',
                 check('SPOverride', 'Override sell price', () => { if (draft.SPOverride && !draft.ORSellPrice) { const c = calc(Object.assign({}, draft, { SPOverride: false })); draft.ORSellPrice = c.spDisc === null ? '' : c.spDisc.toFixed(2); } }),
-                draft.SPOverride ? h('div.input-wrap.prefix', h('span.affix', '£'), input('ORSellPrice', null, { inputmode: 'decimal', 'aria-label': 'Sell price', id: 'o_ORSellPrice' }))
+                draft.SPOverride ? h('div.input-wrap.prefix', h('span.affix', T.curSymbol(orderCur(draft)).trim()), input('ORSellPrice', null, { inputmode: 'decimal', 'aria-label': 'Sell price', id: 'o_ORSellPrice' }))
                   : h('strong.ro-value', { id: 'o_spdisc' }, '—'),
                 h('span.field-error', { 'data-e': 'ORSellPrice' })),
               feeField('Unit fee', 'unitFee', 'unitFeeBasis', 'Per unit, or % of order value'),
@@ -350,7 +371,7 @@ T.screens = T.screens || {};
 
       function feeField(label, key, basisKey, hint) {
         const basis = h('select', { 'aria-label': label + ' basis', onchange: ev => { draft[basisKey] = ev.target.value; validate(); renderDetail(); } },
-          data.FeeBasis.rows.map(r => h('option', { value: r.Basis, selected: draft[basisKey] === r.Basis }, r.Basis === '%' ? '%' : '£ per unit')));
+          data.FeeBasis.rows.map(r => h('option', { value: r.Basis, selected: draft[basisKey] === r.Basis }, r.Basis === '%' ? '%' : `per unit (${orderCur(draft)})`)));
         const val = input(key, null, { inputmode: 'decimal' });
         val.id = 'o_' + key;
         return h('div.field', h('label', { for: val.id }, label), h('div.fee-wrap', val, basis), h('span.hint', hint), h('span.field-error', { 'data-e': key }));
@@ -360,10 +381,11 @@ T.screens = T.screens || {};
         if (!draft) return;
         const c = calc(draft);
         const set = (id, text) => { const el = detail.querySelector('#' + id); if (el) el.textContent = text; };
-        const money = v => (v === null || v === undefined ? '—' : T.formatMoney(v));
-        set('o_rate', c.rate === null ? '—' : T.formatMoney(c.rate, 4));
+        const cur = orderCur(draft);
+        const money = v => (v === null || v === undefined ? '—' : T.formatMoney(v, 2, cur));
+        set('o_rate', c.rate === null ? '—' : T.formatMoney(c.rate, 4, cur));
         set('o_ssp', money(c.ssp));
-        set('o_spdisc', c.spDisc === null ? '—' : T.formatMoney(c.spDisc) + ' after discount');
+        set('o_spdisc', c.spDisc === null ? '—' : T.formatMoney(c.spDisc, 2, cur) + ' after discount');
         set('o_s_value', money(c.value));
         set('o_s_returns', c.returns ? money(-c.returns) : '—');
         set('o_s_net', money(c.net));
@@ -407,6 +429,7 @@ T.screens = T.screens || {};
         numIn('Repeats', { min: 1, int: true, required: true, label: 'how many times' });
         numIn('discount', { max: 100 });
         if (draft.SPOverride) numIn('ORSellPrice', { required: true, label: 'the sell price' });
+        if (crossCurrency(draft)) numIn('listPrice', { required: true, label: 'the list price' });
         numIn('unitFee', draft.unitFeeBasis === '%' ? { max: 100 } : {});
         numIn('licence', draft.licenceBasis === '%' ? { max: 100 } : {});
         if (draft.ReturnsEnabled) { numIn('returnsPct', { max: 100, required: true, label: 'the returns %' }); numIn('returnsDays', { int: true, required: true, label: 'the window' }); }
@@ -434,7 +457,7 @@ T.screens = T.screens || {};
         return {
           'Order Date': T.isoToSerial(d.orderDate), Type: d.Type, Status: d.Status, Version: d.Version.trim() || null,
           'Order Freq': d.OrderFreq || null, Repeats: numOrNull(d.Repeats), Description: d.Description.trim() || null,
-          'Customer ID': d.CustomerID, 'Product ID': d.ProductID, Quantity: numOrNull(d.Quantity), Currency: d.Currency || null,
+          'Customer ID': d.CustomerID, 'Product ID': d.ProductID, Quantity: numOrNull(d.Quantity), Currency: d.Currency || null, 'List Price': crossCurrency(d) ? numOrNull(d.listPrice) : null,
           Discount: frac(d.discount) ?? 0,
           'SP Override': !!d.SPOverride, 'OR Sell Price': d.SPOverride ? numOrNull(d.ORSellPrice) : null,
           'Del Override': !!d.DelOverride, 'OR Del Date': d.DelOverride ? T.isoToSerial(d.orDelDate) : null,
@@ -486,6 +509,7 @@ T.screens = T.screens || {};
         }
       }
 
+      try { await store.ensureColumns('Orders', ['List Price']); } catch (e) { console.warn('List Price column not added', e); }   // workbooks from before currencies
       await load();
       renderVersions(); renderList(); renderDetail();
       return { isDirty };

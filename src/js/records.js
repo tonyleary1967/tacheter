@@ -61,10 +61,15 @@ window.T = window.T || {};
         const visible = f => !f.show || f.show(draft, data);
         const val = k => fromInput(fieldByKey[k], draft[k]);   // stored form of a draft field
 
+        let columnsChecked = false;
         async function load() {
+          // input columns added since the workbook was made (e.g. Currency)
+          if (cfg.ensureColumns && !columnsChecked) { columnsChecked = true; try { await store.ensureColumns(cfg.table, cfg.ensureColumns); } catch (e) { console.warn(`${cfg.table}: columns not added`, e); } }
           data = await store.loadTables(cfg.tables);
           data.rows = data[cfg.table].rows;
           data.values = cfg.values && cfg.values.length ? await store.readValues(cfg.values) : {};
+          data.base = (await store.readValues(['ReportingCurrency'])).ReportingCurrency || 'GBP';   // money without a currency of its own
+          data.currencies = [...new Set([data.base, ...((data.Fx && data.Fx.rows) || []).map(r => r.Currency).filter(Boolean)])];
           if (cfg.prepare) cfg.prepare(data);
         }
 
@@ -146,7 +151,7 @@ window.T = window.T || {};
           if (f.kind === 'select') {
             const opts = f.options(data, draft);
             const hasBlank = !f.required || draft[f.k] === '';
-            return h('select', Object.assign(common, { onchange: ev => { draft[f.k] = ev.target.value; f.rerender ? (validate(), renderDetail()) : changed(); } }),
+            return h('select', Object.assign(common, { onchange: ev => { draft[f.k] = ev.target.value; if (f.onChange) f.onChange(draft, data); f.rerender ? (validate(), renderDetail()) : changed(); } }),
               hasBlank ? h('option', { value: '' }, f.required ? 'Choose…' : (f.blank || '—')) : null,
               groupOptions(opts, draft[f.k]));
           }
@@ -170,11 +175,13 @@ window.T = window.T || {};
           return out;
         }
         function fieldEl(f) {
-          const affix = f.affix || { money: '£', pct: '%' }[f.kind];
+          // money shows its record's currency (f.currencyKey, e.g. 'Currency'), else the reporting currency
+          const isMoney = f.kind === 'money' && !f.affix;
+          const affix = f.affix || (isMoney ? T.curSymbol(f.currencyKey ? draft[f.currencyKey] || data.base : data.base).trim() : { pct: '%' }[f.kind]);
           const ctl = control(f);
           return h('div.field' + (f.span ? '.span2' : ''),
             h('label', { for: 'r_' + f.k }, f.label + (f.required ? ' *' : '')),
-            affix ? h('div.input-wrap' + (affix === '£' ? '.prefix' : ''), affix === '£' ? h('span.affix', affix) : null, ctl, affix === '£' ? null : h('span.affix', affix)) : ctl,
+            affix ? h('div.input-wrap' + (isMoney ? '.prefix' : ''), isMoney ? h('span.affix', affix) : null, ctl, isMoney ? null : h('span.affix', affix)) : ctl,
             f.hint ? h('span.hint', typeof f.hint === 'function' ? f.hint(draft, data) : f.hint) : null,
             h('span.field-error', { 'data-e': f.k }));
         }

@@ -20,14 +20,20 @@ T.screens = T.screens || {};
     try { ledger = (await store.loadTables(['Ledger'])).Ledger.rows; } catch (e) { ledger = null; }
     // without Payroll access, pay is shown by line (Salaries, Pension…) and not by employee
     if (ledger && T.can && !T.can('payroll')) ledger = ledger.map(r => (r.Source === 'Payroll' ? Object.assign({}, r, { Account: r.Line, SourceID: null }) : r));
-    const values = await store.readValues(['_PlanStart', 'Plan_End', 'OPENING_BANK']);
+    const values = await store.readValues(['_PlanStart', 'Plan_End', 'OPENING_BANK', 'ReportingCurrency']);
+    values.ReportingCurrency = values.ReportingCurrency || 'GBP';
+    // FX rates, for showing a report in any currency (the Ledger keeps each amount in its own)
+    let fxRows = [];
+    try { fxRows = (await store.loadTables(['AppliedFx'])).AppliedFx.rows; } catch (e) { /* GBP only */ }
+    values.fx = T.fxRates(fxRows);
+    const currencies = [...new Set([values.ReportingCurrency, ...fxRows.map(r => r.Curr).filter(Boolean), ...(ledger || []).map(r => r.Currency).filter(Boolean)])];
     let cases = null;
     try { cases = await store.loadTables(['Cases', 'CaseValues']); } catch (e) { /* no cases yet */ }
     values.openingBank = { [T.BASE_CASE]: Number(values.OPENING_BANK) || 0 };
     if (cases) for (const c of T.caseValueSets(cases.Cases, cases.CaseValues, { OPENING_BANK: values.OPENING_BANK })) values.openingBank[c.name] = Number(c.values.OPENING_BANK) || 0;
     const dimValues = {};
     for (const k of Object.keys(T.DIMENSIONS)) dimValues[k] = [...new Set((ledger || []).map(r => r[k]).filter(v => v !== null && v !== '' && v !== undefined))].sort((a, b) => String(a).localeCompare(String(b)));
-    return { ledger, values, dimValues };
+    return { ledger, values, dimValues, currencies };
   };
 
   /** A sensible first report */
@@ -38,6 +44,7 @@ T.screens = T.screens || {};
       by: null,
       window: { preset: 'plan', from: T.monthStart(values._PlanStart), to: T.monthStart(values.Plan_End), grain: 'total' },
       compare: null,
+      currency: values.ReportingCurrency || 'GBP',
       view: { show: { tiles: true, text: true, chart: true, table: true }, chart: 'auto' }
     };
   };
@@ -79,7 +86,8 @@ T.screens = T.screens || {};
           sel('Case', f.Case, cases, v => { f.Case = v; }),
           sel('Scenario', f.Scenario, scen, v => { f.Scenario = v; }),
           dimValues.Version.length ? sel('Version', f.Version, vers, v => { f.Version = v; }) : null,
-          sel('Break down by', def.by || '', [['', 'Nothing (totals)'], ...Object.keys(T.DIMENSIONS).filter(k => dimValues[k].length > 0).map(k => [k, T.DIMENSIONS[k]])], v => { def.by = v || null; })),
+          sel('Break down by', def.by || '', [['', 'Nothing (totals)'], ...Object.keys(T.DIMENSIONS).filter(k => dimValues[k].length > 0).map(k => [k, T.DIMENSIONS[k]])], v => { def.by = v || null; }),
+          (data.currencies || []).length > 1 ? sel('Show in', def.currency || data.values.ReportingCurrency, data.currencies.map(c => [c, c]), v => { def.currency = v; }) : null),
         h('div.filters-row', h('span.small.muted', 'Only include: '), filterChips.length ? filterChips : h('span.small.muted', 'everything')),
         h('div.filter-add', fDimSel, fVal));
 
@@ -116,7 +124,7 @@ T.screens = T.screens || {};
     const def = T.resolveDef(saved, data.values);   // presets (whole plan, a year) become dates
     if (!def.measures.length) { output.append(h('p.empty', 'Choose at least one figure to show.')); return null; }
     if (def.window.to < def.window.from) { output.append(h('p.empty', '"To" is before "From".')); return null; }
-    const res = T.runReport(data.ledger, def, { openingBank: data.values.openingBank });
+    const res = T.runReport(data.ledger, def, T.reportCtx(data.values));
     output.append(T.renderReport(res, def.view));
     return res;
   };

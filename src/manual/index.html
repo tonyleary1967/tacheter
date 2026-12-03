@@ -114,7 +114,7 @@
     <header class="cover">
       <h1>Tacheter</h1>
       <div class="tagline">Business modelling and forecasting in Excel: user manual</div>
-      <div class="meta">Edition 1.3 · December 2026 · Covers the panel version of 2 December 2026</div>
+      <div class="meta">Edition 1.4 · December 2026 · Covers the panel version of 3 December 2026</div>
     </header>
 
     <div id="print-contents"><h2 style="page-break-before:auto">Contents</h2><ol></ol></div>
@@ -248,6 +248,15 @@
       </ul>
       <p>Each record has an <b>ID</b> (such as <i>C012</i> for a customer or <i>P0045</i> for a product). Tacheter creates IDs for you. They link records together, so they never change and are never reused.</p>
       <div class="box warn"><b class="lbl">Please don't</b>type over calculated columns, renumber IDs, or insert and delete rows in the tables by hand. Use the panel. If a calculation does go missing, <a href="#setup">Workbook set-up</a> can repair it.</div>
+
+      <h3 id="currencies">Currencies</h3>
+      <p>Every amount is kept in the <b>currency it was entered in</b>. Tacheter converts amounts only when you look at a report, where everything has to be in one currency.</p>
+      <ul>
+        <li><b>Defaults:</b> each customer, supplier and product has a default currency, chosen when it is added (the reporting currency to start with). A customer's or supplier's currency is kept as the <i>Currency</i> term in their contract.</li>
+        <li><b>Each entry</b> starts in the default and can be changed: an order starts in the customer's currency, an element source in its supplier's, an overhead in its supplier's.</li>
+        <li><b>Reports</b> are shown in the reporting currency (under Business parameters) unless you pick another: <i>Show in</i> on Analysis, cell E4 on the report sheets.</li>
+        <li><b>Rates:</b> each currency's rate to pounds is the average of its rates on the FX sheet (the FXRates table). Other pairs go through pounds: dollars to euros is dollars → pounds → euros. Every amount in a report uses the same rates, so the balance sheet still balances.</li>
+      </ul>
     </section>
 
     <!-- ================================================================== 4 -->
@@ -269,17 +278,18 @@
       <p>Customers and suppliers share one screen. Choose a relationship (Customer or Supplier) when you add one; it can't be changed afterwards because it sets the ID (C… or V…).</p>
       <ul>
         <li><b>Name</b>, <b>Type</b> (for example Retailer, Fairs or Manufacturer: the types are in the EntityTypes list) and <b>Status</b> (Target, Current, On Stop, Red, Amber, Green).</li>
-        <li><b>Contract terms</b>: pick terms from the library with <i>Add a term…</i> and remove them with ×. The customer's payment days and currency come from these terms.</li>
+        <li><b>Currency</b>: their default currency. It is kept as the <i>Currency</i> term in their contract (a <i>Trading currency</i> term is made for a currency that has none yet). Their orders, element sources and overheads start in it.</li>
+        <li><b>Contract terms</b>: pick terms from the library with <i>Add a term…</i> and remove them with ×. The customer's payment days come from these terms.</li>
       </ul>
       <p>Without a Payment term, a customer or supplier is treated as paying immediately, plus any debtor or creditor delay set in the parameters.</p>
 
       <h3 id="products">Products</h3>
       <p>The Products screen has two views: <span class="ui">Products</span> and <span class="ui">Elements</span>.</p>
       <h4>Elements and sources</h4>
-      <p>An <b>element</b> is something a product is made from or costs: a material, a card, a finish, a fee. Each element has one or more <b>supplier sources</b>, each with a supplier, lead time, currency, status and up to three cost breaks (a quantity and the unit cost at that quantity).</p>
+      <p>An <b>element</b> is something a product is made from or costs: a material, a card, a finish, a fee. Each element has one or more <b>supplier sources</b>, each with a supplier, lead time, currency, status and up to three cost breaks (a quantity and the unit cost at that quantity). Choosing the supplier fills in its currency, which you can change; the costs are kept in that currency.</p>
       <h4>Products</h4>
       <ul>
-        <li><b>Name</b>, <b>SKU</b>, <b>Margin</b> (gross margin on the selling price), <b>Status</b>, <b>Opening stock</b> and <b>Description</b>.</li>
+        <li><b>Name</b>, <b>SKU</b>, <b>Margin</b> (gross margin on the selling price), <b>Status</b>, <b>Currency</b> (of its cost and price), <b>Opening stock</b> and <b>Description</b>.</li>
         <li><b>Elements (bill of materials)</b>: the elements the product uses and how many of each per product.</li>
         <li><b>Cost and price</b> show what the workbook will calculate.</li>
       </ul>
@@ -294,10 +304,10 @@
       <div class="box tip"><b class="lbl">Tip</b>If your products already have codes in QuickBooks, Shopify or on their labels, use the same codes here, so imports match them automatically.</div>
       <div class="box note"><b class="lbl">How cost and price are worked out</b>
         <ul>
-          <li>Each element is costed at its <b>most expensive active source</b>, using the break 1 unit cost converted to pounds.</li>
+          <li>Each element is costed at its <b>most expensive active source</b>, using the break 1 unit cost converted into the product's currency at the current rates.</li>
           <li>Product cost = the sum of (element cost × quantity per product).</li>
           <li>List price = cost ÷ (1 − margin). So a cost of £6 at a 40% margin gives a list price of £10.</li>
-          <li>The product's lead time is its longest element lead time, and its supplier payment days come from those suppliers' terms.</li>
+          <li>The product's lead time is its longest element lead time. In the model, each supplier is paid for its own elements, in its own currency, on its own payment terms.</li>
         </ul>
       </div>
       <div class="box warn"><b class="lbl">Check</b>A product with no elements, or whose elements have no active source, costs £0, so its price and every order for it show £0.</div>
@@ -307,8 +317,8 @@
       <table>
         <tr><th>Card</th><th>What you enter</th></tr>
         <tr><td>Order</td><td>Type (Sale or Return) · Status (which sets the scenario) · Version · Order date · Frequency (Lump-Sum, Monthly or Quarterly) and Repeats · Description</td></tr>
-        <tr><td>Customer and product</td><td>Start typing to search: a product can be found by its SKU or its name. Quantity and currency. The customer's terms are shown under their name.</td></tr>
-        <tr><td>Pricing</td><td>Cost per unit and list price (from the product) · Discount % · or <i>Override sell price</i> · Unit fee and Licence fee (per unit or %) · Returns: tick <i>Customer can return unsold stock</i> and give the % expected back and the return window in days</td></tr>
+        <tr><td>Customer and product</td><td>Start typing to search: a product can be found by its SKU or its name. Quantity and currency: the order starts in the customer's currency and is kept in the currency chosen. The customer's terms are shown under their name.</td></tr>
+        <tr><td>Pricing</td><td>Cost per unit and list price (from the product; when the order's currency differs from the product's, the list price is converted at today's rate, kept with the order and can be changed) · Discount % · or <i>Override sell price</i> · Unit fee and Licence fee (per unit or %) · Returns: tick <i>Customer can return unsold stock</i> and give the % expected back and the return window in days</td></tr>
         <tr><td>Dates</td><td>Delivery is the order date + the product lead time, unless you tick <i>Set the delivery date</i> · Ship after delivery (days). The strip below shows delivery, shipment, when the supplier is paid and when the customer pays.</td></tr>
       </table>
       <p>The <b>Order summary</b> shows revenue, returns, product cost, fees, gross profit and margin as you type.</p>
@@ -341,7 +351,7 @@
       <p>Operating costs other than payroll and the cost of products: rent, software, professional fees, travel and so on.</p>
       <ul>
         <li><b>Description</b>, <b>Account</b> (from the chart of accounts) and optional <b>Supplier</b>.</li>
-        <li><b>Amount</b> net of VAT, per occurrence. A negative amount is a refund or credit. <b>VAT rate</b> and <b>Currency</b>.</li>
+        <li><b>Amount</b> net of VAT, per occurrence. A negative amount is a refund or credit. <b>VAT rate</b> and <b>Currency</b> (choosing a supplier fills in theirs).</li>
         <li><b>Scenario</b> and optional <b>Version</b>.</li>
         <li><b>Frequency</b> (Lump sum, Monthly, Quarterly, Annual), the <b>Date</b> and, for repeating costs, <b>Until</b> (blank = to the plan end).</li>
         <li><b>Paid after</b>: days between the cost and its payment.</li>
@@ -349,12 +359,12 @@
       <p>The total at the top of the list sums the overheads shown.</p>
 
       <h3 id="payroll">Payroll</h3>
-      <p>One record per employee: name, role, scenario (all scenarios, or one only), start date and end date (blank while employed), salary, bonus, employer pension %, healthcare and other benefits.</p>
+      <p>One record per employee: name, role, scenario (all scenarios, or one only), start date and end date (blank while employed), the currency they are paid in, salary, bonus, employer pension %, healthcare and other benefits.</p>
       <p>The model adds employer National Insurance using the thresholds and rates under Business parameters, and applies the <i>Pay review</i> parameter to salaries. The <b>Monthly cost</b> card shows the result.</p>
       <div class="box note"><b class="lbl">Privacy</b>Only roles with Payroll permission see individual employees. Others see payroll as a total in reports and Analysis.</div>
 
       <h3 id="funding">Funding</h3>
-      <p>Money put into the business: <b>Equity</b> (share capital), <b>Loans</b> (repaid with interest) and <b>Grants</b> (not repaid). For each, give the investor or lender, the amount, scenario, how often it is received and when. For a loan, also give the yearly interest rate and the number of months it is repaid over. Repayments are equal and monthly, starting the month after the money arrives.</p>
+      <p>Money put into the business: <b>Equity</b> (share capital), <b>Loans</b> (repaid with interest) and <b>Grants</b> (not repaid). For each, give the investor or lender, the amount and its currency, scenario, how often it is received and when. For a loan, also give the yearly interest rate and the number of months it is repaid over. Repayments are equal and monthly, starting the month after the money arrives.</p>
     </section>
 
     <!-- ================================================================== 6 -->
@@ -365,12 +375,12 @@
       <p>These settings drive the whole model. They are saved in the <i>Model Parameters Dashboard</i> sheet. Change a value and click <span class="ui">Save changes</span>; <span class="ui">Undo changes</span> puts back the saved values.</p>
       <table>
         <tr><th>Group</th><th>Parameters</th></tr>
-        <tr><td>Plan</td><td>Plan start · Plan end · Current report date (months before it are reported as actuals) · Budget mode (Yes treats every month as budget) · Opening bank</td></tr>
+        <tr><td>Plan</td><td>Plan start · Plan end · Current report date (not used by the model yet) · Opening bank (in the reporting currency)</td></tr>
         <tr><td>Trading</td><td>Sell price adjust and Cost price adjust: a % change to all product prices or costs</td></tr>
         <tr><td>Overheads</td><td>Overheads adjust · Marketing adjust · Marketing spend (% of revenue)</td></tr>
         <tr><td>Payroll</td><td>Pay review · National Insurance thresholds (weekly) and rates</td></tr>
         <tr><td>Cash flow</td><td>Debtor delay and Creditor delay: days added to customers' and suppliers' payment terms · Factored on delivery and on settlement: the share of revenue received early through invoice factoring</td></tr>
-        <tr><td>General</td><td>Reporting currency · VAT rate</td></tr>
+        <tr><td>General</td><td>Reporting currency (the default for new records and for reports; see <a href="#currencies">Currencies</a>) · VAT rate</td></tr>
       </table>
 
       <h3 id="parameter-cases">Parameter cases</h3>
@@ -400,6 +410,7 @@
         <tr><td>C4, C5</td><td>The scenario and version to show</td></tr>
         <tr><td>C6, C7</td><td>The scenario and version to compare with</td></tr>
         <tr><td>C8</td><td>The case (Base or one of your cases)</td></tr>
+        <tr><td>E4</td><td>The currency the sheet is shown in (the reporting currency to start with)</td></tr>
       </table>
       <p>Your choices are kept when the model is rebuilt. The sheets are formulas over the Ledger, so they change as soon as you pick something else.</p>
 
@@ -408,7 +419,7 @@
       <table>
         <tr><th>Card</th><th>Choices</th></tr>
         <tr><td>Show</td><td>Any of: revenue, sales, returns, cost of sales, gross profit and margin, payroll, overheads, finance costs, other income, net profit and margin, units sold, average selling price, orders, cash in, cash out, net cash flow, closing bank, lowest bank, funding needed</td></tr>
-        <tr><td>Data</td><td>Case, scenario and version · <i>Break down by</i> customer type, customer, product, supplier, order status, P&amp;L section, line, account, source, scenario, version or case · <i>Only include</i> filters</td></tr>
+        <tr><td>Data</td><td>Case, scenario and version · <i>Break down by</i> customer type, customer, product, supplier, order status, P&amp;L section, line, account, source, scenario, version or case · <i>Only include</i> filters · <i>Show in</i>: the currency of the figures</td></tr>
         <tr><td>Period and comparison</td><td>The whole plan, a year or your own months · figures as a total, or by month, quarter or year · <i>Compare with</i> another case, scenario or version</td></tr>
         <tr><td>Present as</td><td>Key figures (tiles), a written summary, charts (with a choice of type) and a table</td></tr>
       </table>
@@ -460,7 +471,7 @@
       <p>Workbook set-up checks that the workbook has every Tacheter table and name, and that each table still has all its calculations and readable headings.</p>
       <ul>
         <li><b>Missing</b> marks a table that isn't there. <span class="ui">Add what's missing</span> adds it, empty.</li>
-        <li><b>Repair</b> marks a table that has lost calculations, has hard-to-read headings, or is missing a column added in a newer version of Tacheter (such as the product SKU). <span class="ui">Repair</span> puts them right without changing your entries.</li>
+        <li><b>Repair</b> marks a table that has lost calculations, has hard-to-read headings, or is missing a column added in a newer version of Tacheter (such as the product SKU). <span class="ui">Repair</span> puts them right without changing your entries. After an update to Tacheter it can also mark <i>calculations to update</i> (for example for currencies); Repair rewrites those columns.</li>
         <li>When all is well it says <i>This workbook is complete</i>.</li>
       </ul>
       <h4 id="old-parts">Parts left over from earlier versions</h4>
@@ -529,6 +540,7 @@
         <tr><td>1.1</td><td>02/12/2026</td><td>Product SKUs: the SKU field, Next code and Assign SKUs; orders and imports find products by SKU; Product SKU in reports; Workbook set-up adds new columns.</td></tr>
         <tr><td>1.2</td><td>02/12/2026</td><td>Installing Tacheter on a Mac, on the web and on Windows; adding a new user.</td></tr>
         <tr><td>1.3</td><td>02/12/2026</td><td>Removing parts left over from earlier versions; saving as .xlsx without macros.</td></tr>
+        <tr><td>1.4</td><td>03/12/2026</td><td>Currencies: amounts kept in the currency entered; default currencies for customers, suppliers and products; converted list prices on orders; reports in any currency; suppliers paid on their own terms.</td></tr>
       </table>
       <p class="muted">To make a PDF, click <b>Print or save as PDF</b> at the top of the page and choose <i>Save as PDF</i> (or <i>Microsoft Print to PDF</i>) as the printer.</p>
     </section>

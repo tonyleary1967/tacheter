@@ -7,7 +7,7 @@ T.screens = T.screens || {};
   'use strict';
   const { h } = T;
   const MAX_LIST = 200;
-  const TABLES = ['Entities', 'EntityTypes', 'EntityStatus', 'CommercialTerms', 'TermParameters', 'EntityContracts', 'Orders', 'ElementSources'];
+  const TABLES = ['Entities', 'EntityTypes', 'EntityStatus', 'CommercialTerms', 'TermParameters', 'EntityContracts', 'Orders', 'ElementSources', 'TermTypes', 'Fx'];
 
   T.screens.entities = {
     async mount(root, store) {
@@ -19,6 +19,8 @@ T.screens = T.screens || {};
       // ---------- data ----------
       async function load() {
         data = await store.loadTables(TABLES);
+        data.base = (await store.readValues(['ReportingCurrency'])).ReportingCurrency || 'GBP';
+        data.currencies = [...new Set([data.base, ...data.Fx.rows.map(r => r.Currency).filter(Boolean)])];
         data.typeById = T.byKey(data.EntityTypes.rows, 'TypeID');
         data.termById = T.byKey(data.CommercialTerms.rows, 'TermID');
         data.paramsByTerm = new Map();
@@ -33,6 +35,9 @@ T.screens = T.screens || {};
         }
       }
       const entityTerms = id => (data.linksByEntity.get(id) || []).map(l => l.TermID);
+      const isCurrencyTerm = id => T.currencyOfTerm(data, id) !== null;
+      /** the entity's default currency: its Currency term, else the reporting currency */
+      const currencyOf = terms => { const id = terms.find(isCurrencyTerm); return id ? T.currencyOfTerm(data, id) : data.base; };
       const termSummary = termId => (data.paramsByTerm.get(termId) || [])
         .map(p => `${p.ParameterName}: ${T.formatByUnit(p.ParameterValue, p.Unit)}`).join(' · ');
       const usage = id => ({
@@ -75,14 +80,16 @@ T.screens = T.screens || {};
         if (isDirty() && !(await T.confirmDiscard('Discard your unsaved changes to this record?'))) return;
         errors = {};
         if (id === null) {
-          draft = { EntityID: null, Name: '', Relationship: show === 'Supplier' ? 'Supplier' : 'Customer', TypeID: '', Status: '', terms: [] };
-          // New customers start with the standard payment and currency terms, if they exist
+          draft = { EntityID: null, Name: '', Relationship: show === 'Supplier' ? 'Supplier' : 'Customer', TypeID: '', Status: '', terms: [], currency: data.base };
+          // New customers start with the standard payment term, if it exists, and the reporting currency
           for (const t of data.CommercialTerms.rows) {
-            if (/^Payment Terms - 30 days$|^Trading currency - GBP$/.test(t.Name)) draft.terms.push(t.TermID);
+            if (/^Payment Terms - 30 days$/.test(t.Name)) draft.terms.push(t.TermID);
           }
+          const ct = T.currencyTermId(data, draft.currency); if (ct) draft.terms.push(ct);
         } else {
           const e = data.Entities.rows.find(r => r.EntityID === id);
           draft = { EntityID: e.EntityID, Name: e.Name || '', Relationship: e.Relationship, TypeID: e.TypeID || '', Status: e.Status || '', terms: entityTerms(id) };
+          draft.currency = currencyOf(draft.terms);
         }
         original = JSON.parse(JSON.stringify(draft));
         layout.classList.add('show-detail');
@@ -106,6 +113,8 @@ T.screens = T.screens || {};
         const statusIn = h('select', { id: 'e_status', onchange: ev => { draft.Status = ev.target.value; refresh(); } },
           h('option', { value: '' }, '—'), data.EntityStatus.rows.map(s => h('option', { value: s.Status, selected: draft.Status === s.Status }, s.Status)));
 
+        const curIn = h('select', { id: 'e_cur', onchange: ev => setCurrency(ev.target.value) },
+          [...new Set([draft.currency, ...data.currencies])].map(c => h('option', { value: c, selected: draft.currency === c }, c)));
         const u = isNew ? { orders: 0, sources: 0 } : usage(draft.EntityID);
         // (DOM append would print null as text, so empty slots are filtered out)
         detail.append(...[
@@ -119,7 +128,9 @@ T.screens = T.screens || {};
               h('div.field', h('label', { for: 'e_rel' }, 'Relationship'), relIn,
                 isNew ? null : h('span.hint', 'Fixed once created (it sets the ID)')),
               h('div.field', h('label', { for: 'e_type' }, 'Type *'), typeIn, h('span.field-error', errors.TypeID || '')),
-              h('div.field', h('label', { for: 'e_status' }, 'Status'), statusIn)
+              h('div.field', h('label', { for: 'e_status' }, 'Status'), statusIn),
+              h('div.field', h('label', { for: 'e_cur' }, 'Currency'), curIn,
+                h('span.hint', `The default for this ${draft.Relationship.toLowerCase()}'s ${draft.Relationship === 'Supplier' ? 'element sources and overheads' : 'orders'}: each entry can still choose another`))
             )
           ),
           renderTerms(),
@@ -162,6 +173,14 @@ T.screens = T.screens || {};
         );
       }
 
+      /** a new default currency: its term replaces the old one (made on save if there isn't one yet) */
+      function setCurrency(cur) {
+        draft.currency = cur;
+        draft.terms = draft.terms.filter(x => !isCurrencyTerm(x));
+        const ct = T.currencyTermId(data, cur); if (ct) draft.terms.push(ct);
+        renderDetail();
+      }
+
       function addTerm(id) {
         const t = data.termById.get(id);
         let note = '';
@@ -170,6 +189,7 @@ T.screens = T.screens || {};
           if (clash) { draft.terms = draft.terms.filter(x => x !== clash); note = `Replaced ${data.termById.get(clash).Name} - only one ${t.TermType.toLowerCase()} term applies.`; }
         }
         draft.terms.push(id);
+        if (isCurrencyTerm(id)) draft.currency = T.currencyOfTerm(data, id);
         renderDetail();
         if (note) T.toast(note, 'info');
       }
@@ -218,6 +238,9 @@ T.screens = T.screens || {};
             const changed = Object.fromEntries(Object.entries(fields).filter(([k, v]) => String(v ?? '') !== String(original[k] ?? '')));
             if (Object.keys(changed).length) await store.updateRows('Entities', 'EntityID', [{ key: draft.EntityID, values: changed }]);
           }
+          // the default currency is always held as the contract's Currency term (made if it's a new currency)
+          const curTerm = await T.ensureCurrencyTerm(store, data, draft.currency);
+          draft.terms = draft.terms.filter(x => !isCurrencyTerm(x)).concat(curTerm);
           // Contract: add new links, remove dropped ones
           const before = isNew ? [] : original.terms;
           const added = draft.terms.filter(t => !before.includes(t));
