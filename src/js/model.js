@@ -156,8 +156,124 @@ window.T = window.T || {};
     Currency: [['Currency', 'text']]
   };
 
-  /** Term types where an entity can only have one term at a time */
-  T.SINGLE_TERM_TYPES = ['Payment', 'Currency', 'Returns'];
+  /** Term types where only one term applies at a time (several are fine if their dates don't overlap) */
+  T.SINGLE_TERM_TYPES = ['Payment', 'Currency', 'Returns', 'Fee'];
+
+  // ---------- term kinds: what each type of term means to the model (docs/contract-terms-proposal.md) ----------
+  /** kind (= TermType name) -> { for, used, effect, params: [{ name, unit, required, choices, help }] }.
+   *  used: the model applies it now. The Commercial terms screen offers these parameters. */
+  T.TERM_KINDS = {
+    Payment: { for: 'All', used: true, effect: 'Sets when each invoice is paid: the days to pay, counted from the invoice date or from the end of its month.',
+      params: [{ name: 'Days to pay', unit: 'days', required: true },
+        { name: 'Counted from', unit: 'text', choices: ['Invoice date', 'End of month'], help: 'End of month: for example 30 days EOM is paid 30 days after the end of the invoice month' }] },
+    Returns: { for: 'Customer', used: true, effect: 'Budget and Forecast orders expect this share back, credited when the return window closes and taken off what the customer pays.',
+      params: [{ name: 'Max returns', unit: '%', required: true }, { name: 'Return window', unit: 'days', required: true, help: 'Days after shipment' }] },
+    Fee: { for: 'Customer', used: true, effect: 'Budget and Forecast orders pay this fee (per unit, in the order’s currency, or a % of the order value), taken off what the customer pays.',
+      params: [{ name: 'Amount per unit', unit: '£' }, { name: 'Share of sales', unit: '%' }, { name: 'Unit name', unit: 'text' }], oneOf: ['£', '%'] },
+    Currency: { for: 'All', used: true, effect: 'The default currency for orders, element sources and overheads. Each entry can still choose another.',
+      params: [{ name: 'Currency', unit: 'text', required: true }] },
+    Interest: { for: 'All', used: false, effect: 'Late payment: not used by the model yet (planned).',
+      params: [{ name: 'Days to start', unit: 'days' }, { name: 'Interest rate', unit: '%' }] },
+    Penalty: { for: 'All', used: false, effect: 'Not used by the model.' , params: [] },
+    Period: { for: 'All', used: false, effect: 'Not used by the model.', params: [] }
+  };
+
+  /** Default terms: a term that applies to every customer (or supplier) of a type, or to all of them (blank TypeID),
+   *  when their own contract has none of that kind. Created by the panel. */
+  T.TERM_TABLES = { DefaultTerms: ['DefaultTermID', 'Relationship', 'TypeID', 'TermID', 'Start', 'End'] };
+  T.IDS.defaultTerm = { prefix: 'DT', width: 3 };
+  T.CONTRACT_DATE_COLUMNS = ['Start', 'End'];
+
+  /** Adds contract dates and the DefaultTerms table to a workbook that lacks them (safe to call often) */
+  T.ensureTermTables = async function (store) {
+    try { await store.ensureColumns('EntityContracts', T.CONTRACT_DATE_COLUMNS); } catch (e) { /* no EntityContracts table (an empty workbook) */ }
+    try { await store.ensureTable('Commercial Terms', 'DefaultTerms', T.TERM_TABLES.DefaultTerms, null, null, 'AH'); } catch (e) { /* not allowed or no sheet */ }
+  };
+
+  /** Payment date: from + days, or the end of from's month + days */
+  T.payDate = function (from, pay) {
+    if (!from) return from;
+    if (!pay) return from;
+    if (pay.eom) { const d = T.serialToDate(from); return T.dateToSerial(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0))) + pay.days; }
+    return from + pay.days;
+  };
+
+  /**
+   * Which term of each kind applies to a customer or supplier on a date. For each kind the first match wins:
+   *   1. the entity's own contract (EntityContracts), valid on the date (blank Start/End = always)
+   *   2. the default for the entity's type (DefaultTerms with its TypeID)
+   *   3. the default for all customers or all suppliers (DefaultTerms with a blank TypeID)
+   * (An order's own values come before all of these: the caller checks them.)
+   * tb: { CommercialTerms, TermParameters, EntityContracts, Entities, TermTypes?, DefaultTerms? } (each { rows })
+   */
+  T.termResolver = function (tb) {
+    const rows = k => (tb[k] && tb[k].rows) || [];
+    const typeName = new Map(rows('TermTypes').map(t => [t.TermTypeID, t.TermType]));
+    const termById = new Map(rows('CommercialTerms').map(t => [t.TermID, Object.assign({}, t, { kind: t.TermType || typeName.get(t.TermTypeID) || '' })]));
+    const params = new Map();
+    for (const p of rows('TermParameters')) { if (!params.has(p.TermID)) params.set(p.TermID, []); params.get(p.TermID).push(p); }
+    const ent = new Map(rows('Entities').map(e => [e.EntityID, e]));
+    const num = v => (v === null || v === undefined || v === '' || isNaN(v) ? null : Number(v));
+    const dt = v => { const x = num(v); return x && x > 0 ? x : null; };
+    const links = new Map();   // key -> [{ term, start, end, source }]
+    const push = (key, term, start, end, source) => { if (!term) return; if (!links.has(key)) links.set(key, []); links.get(key).push({ term, start: dt(start), end: dt(end), source }); };
+    for (const l of rows('EntityContracts')) push('E|' + l.EntityID, termById.get(l.TermID), l.Start, l.End, 'contract');
+    for (const d of rows('DefaultTerms')) push(d.TypeID ? 'T|' + d.TypeID : 'R|' + (d.Relationship || 'Customer'), termById.get(d.TermID), d.Start, d.End, d.TypeID ? 'type' : 'default');
+    const valid = (l, date) => !date || ((!l.start || l.start <= date) && (!l.end || date <= l.end));
+    const cache = new Map();
+
+    /** { term, source, params: [{ ParameterName, ParameterValue, Unit }] } or null */
+    function find(entityId, kind, date) {
+      const ck = `${entityId}|${kind}|${date || ''}`;
+      if (cache.has(ck)) return cache.get(ck);
+      const e = ent.get(entityId) || {};
+      let hit = null;
+      for (const key of ['E|' + entityId, e.TypeID ? 'T|' + e.TypeID : null, 'R|' + (e.Relationship || 'Customer')]) {
+        if (!key) continue;
+        const ok = (links.get(key) || []).filter(l => l.term.kind === kind && valid(l, date));
+        if (ok.length) {
+          // overlapping dated terms: the one that started last wins
+          ok.sort((a, b) => (b.start || 0) - (a.start || 0));
+          hit = { term: ok[0].term, source: ok[0].source, params: params.get(ok[0].term.TermID) || [] };
+          break;
+        }
+      }
+      cache.set(ck, hit);
+      return hit;
+    }
+    const byUnit = (ps, unit) => ps.find(p => p.Unit === unit && num(p.ParameterValue) !== null);
+    const byName = (ps, name) => ps.find(p => String(p.ParameterName || '').trim().toLowerCase() === name.toLowerCase());
+
+    return {
+      find,
+      /** { days, eom, term, source } or null */
+      payment(entityId, date) {
+        const f = find(entityId, 'Payment', date); if (!f) return null;
+        const d = byName(f.params, 'Days to pay') || byUnit(f.params, 'days');
+        const from = byName(f.params, 'Counted from');
+        return { days: d ? num(d.ParameterValue) || 0 : 0, eom: !!from && /month/i.test(String(from.ParameterValue)), term: f.term, source: f.source };
+      },
+      /** { pct, days, term, source } or null */
+      returns(entityId, date) {
+        const f = find(entityId, 'Returns', date); if (!f) return null;
+        const p = byUnit(f.params, '%'), d = byUnit(f.params, 'days');
+        return { pct: p ? num(p.ParameterValue) : 0, days: d ? num(d.ParameterValue) : 0, term: f.term, source: f.source };
+      },
+      /** { perUnit, pct, unitName, term, source } or null (one of perUnit / pct) */
+      fee(entityId, date) {
+        const f = find(entityId, 'Fee', date); if (!f) return null;
+        const pu = byUnit(f.params, '£'), pc = byUnit(f.params, '%'), un = byName(f.params, 'Unit name');
+        return { perUnit: pu ? num(pu.ParameterValue) : 0, pct: pu ? 0 : (pc ? num(pc.ParameterValue) : 0), unitName: un ? String(un.ParameterValue || '') : '', term: f.term, source: f.source };
+      },
+      currency(entityId, date) {
+        const f = find(entityId, 'Currency', date); if (!f) return null;
+        const c = byName(f.params, 'Currency'); return c && c.ParameterValue ? String(c.ParameterValue) : null;
+      }
+    };
+  };
+
+  /** Short description of a resolved term's source, for screens */
+  T.termSourceText = s => ({ contract: 'their contract', type: 'the default for their type', default: 'the business default' }[s] || '');
 
   // ---------- currency terms: a customer's or supplier's default currency is the Currency term in their contract ----------
   const termTypeName = (d, t) => t.TermType || ((d.TermTypes ? d.TermTypes.rows : []).find(x => x.TermTypeID === t.TermTypeID) || {}).TermType;

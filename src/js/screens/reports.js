@@ -7,6 +7,7 @@ T.screens = T.screens || {};
   'use strict';
   const { h } = T;
   const INPUT_TABLES = ['Orders', 'Overheads', 'Accounts', 'AccountGroups', 'Employees', 'Funding', 'Scenarios', 'Entities', 'AppliedFx', 'Cases', 'CaseValues', 'Products', 'ProductElements', 'ElementSources'];
+  const TERM_TABLES = ['CommercialTerms', 'TermParameters', 'TermTypes', 'EntityContracts', 'DefaultTerms'];
   const PARAMS = ['_PlanStart', 'Plan_End', 'OPENING_BANK', 'VatRate', 'SP_Adjust', 'CP_Adjust', 'OOC_Adjust', 'Mktg_Adjust',
     '_DebtorDelay', '_CreditorDelay', 'Factor_OnDelivery', 'Factor_OnSettlement', 'MarketingSpendPct', 'Pay_Adjust', '_NIEmployer', '_NIEmployerRate', 'ReportingCurrency'];
   const BUILT = "'Ledger'!F2", PRINT = "'Ledger'!F3";
@@ -18,12 +19,21 @@ T.screens = T.screens || {};
 
       async function readInputs() {
         await T.ensureCaseTables(store);
+        await T.ensureTermTables(store);
         const tables = await store.loadTables(INPUT_TABLES);
+        // contract terms (live): older workbooks may lack DefaultTerms
+        for (const n of TERM_TABLES) { try { Object.assign(tables, await store.loadTables([n])); } catch (e) { /* not there */ } }
         const values = await store.readValues(PARAMS);
         return { tables, values };
       }
       async function readBuildInfo() {
-        try { const r = await store.readValues([BUILT, PRINT]); return { when: r[BUILT], print: r[PRINT] }; } catch (e) { return { when: null, print: null }; }
+        try {
+          const r = await store.readValues([BUILT, PRINT]);
+          // Excel turns the "dd/mm/yyyy hh:mm" stamp into a date number: show it as a date and time again
+          let when = r[BUILT];
+          if (typeof when === 'number' && when > 1) { const mins = Math.round((when % 1) * 1440); when = `${T.formatDate(Math.floor(when))} ${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`; }
+          return { when, print: r[PRINT] };
+        } catch (e) { return { when: null, print: null }; }
       }
       async function loadLedger() {
         try { const t = await store.loadTables(['Ledger']); return t.Ledger.rows; } catch (e) { return null; }

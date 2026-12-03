@@ -68,7 +68,10 @@ window.T = window.T || {};
       linesOf.get(pe.ProductID).push(pe);
     }
     const entById = new Map(tb.Entities.rows.map(e => [e.EntityID, e]));
-    /** [{ unit cost, currency, supplier name, pay days }] for one unit of a product; null when it has no costed elements */
+    // contract terms, live: which term applies to a customer or supplier on a date (contract, type default, business default)
+    const hasTerms = !!(tb.CommercialTerms && tb.TermParameters && tb.EntityContracts);
+    const terms = hasTerms ? T.termResolver(tb) : null;
+    /** [{ unit cost, currency, supplier id and name }] for one unit of a product; null when it has no costed elements */
     // one part per supplier and currency (a product's elements from the same supplier make one Ledger row per order)
     const partsCache = new Map();
     const costParts = productId => {
@@ -78,8 +81,8 @@ window.T = window.T || {};
         const s = srcById.get(pe.SourceID);
         if (!s) continue;
         const sup = entById.get(s.SupplierID) || {};
-        const p = { unit: n(s.CostQ1) * n(pe.QtyPerProduct), cur: curOf(s.Currency), supplier: sup.Name || s.Supplier || null, days: n(sup.PaymentDays) };
-        const k = `${p.supplier}|${p.cur}|${p.days}`;
+        const p = { unit: n(s.CostQ1) * n(pe.QtyPerProduct), cur: curOf(s.Currency), supplierId: s.SupplierID || null, supplier: sup.Name || s.Supplier || null, days: n(sup.PaymentDays) };
+        const k = `${p.supplierId || p.supplier}|${p.cur}`;
         if (bySup.has(k)) bySup.get(k).unit += p.unit; else bySup.set(k, p);
       }
       const parts = bySup.size ? [...bySup.values()] : null;
@@ -113,18 +116,39 @@ window.T = window.T || {};
       const adj = adjusted(sc);
       const sp = adj && !o['SP Override'] ? 1 + SP : 1, cp = adj ? 1 + CP : 1;
       const V = n(o['Order Value']) * sp;
-      const R = n(o['Returns Value']) * sp;
       const C = n(o['Order Cost']) * cp;
-      const F = n(o['Unit Fees']) * (o['Unit Fee Basis'] === '%' ? sp : 1);
-      const L = n(o['Licence Amount']) * (o['Licence Basis'] === '£/unit' ? 1 : sp);
+      const sign = o.Type === 'Return' ? -1 : 1, qty = n(o.Quantity);
+      // Returns and unit fees: the order's own values when it has them (blank = use the contract terms, live).
+      // Actuals take only what's on the order.
+      const blank = x => x === null || x === undefined || x === '';
+      const ownReturns = !blank(o['Returns Enabled']), ownFee = !blank(o['Unit Fee']) || !blank(o['Unit Fee Basis']);
+      const liveTerms = terms && adj;
       const step = stepOf(o['Order Freq']);
       const times = step ? Math.max(1, Math.round(n(o.Repeats)) || 1) : 1;
       for (let k = 0; k < times; k++) {
         const sh = T.addMonths(o['Shipment Date'], k * step);
-        // a case that changes the debtor/creditor delay moves the workbook's settlement dates by the difference
-        const settle = (o['Customer Settlement Date'] ? T.addMonths(o['Customer Settlement Date'], k * step) + debtorShift : null) ?? sh;
+        const od = n(o['Order Date']) ? T.addMonths(o['Order Date'], k * step) : sh;   // terms valid on the order date apply
+        // Customer pays: their payment term (days, or days after the end of the month) plus the debtor delay.
+        // Without any payment term: the workbook's date, moved by a case's change in the debtor delay.
+        const pay = terms ? terms.payment(o['Customer ID'], od) : null;
+        const settle = pay ? T.payDate(sh, pay) + n(v._DebtorDelay)
+          : ((o['Customer Settlement Date'] ? T.addMonths(o['Customer Settlement Date'], k * step) + debtorShift : null) ?? sh);
         const paySupp = (o['Purchase Settlement Date'] ? T.addMonths(o['Purchase Settlement Date'], k * step) + creditorShift : null) ?? sh;
-        const retBy = o['Latest Returns Date'] ? T.addMonths(o['Latest Returns Date'], k * step) : sh;
+        let R = 0, retBy = sh, F = 0;
+        if (ownReturns) {
+          R = n(o['Returns Value']) * sp;
+          retBy = o['Latest Returns Date'] ? T.addMonths(o['Latest Returns Date'], k * step) : sh;
+        } else if (liveTerms && o.Type !== 'Return') {
+          const rt = terms.returns(o['Customer ID'], od);
+          if (rt) { R = V * n(rt.pct); retBy = sh + n(rt.days); }
+        }
+        if (ownFee) F = n(o['Unit Fees']) * (o['Unit Fee Basis'] === '%' ? sp : 1);
+        else if (liveTerms) {
+          const ft = terms.fee(o['Customer ID'], od);
+          if (ft) F = ft.pct ? V * ft.pct : qty * n(ft.perUnit) * sign;
+        }
+        // licence: per unit as the workbook works it out; a % is of the order value less returns
+        const L = o['Licence Basis'] === '£/unit' ? n(o['Licence Amount']) : (V - R) * n(o['Licence Fee']);
         const base = { Scenario: sc, Version: o.Version, Source: 'Order', SourceID: times > 1 ? `${o.ID}/${k + 1}` : o.ID,
           Customer: o.Customer, CustomerType: o['Cust Type'], Product: o['Product Ordered'], SKU: skuOf.get(o['Product ID']) || null, Status: o.Status,
           Currency: curOf(o.Currency) };
@@ -144,15 +168,17 @@ window.T = window.T || {};
         // Customer unit fees: deducted from what the customer pays
         if (F) add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Customer fees', Period: sh, Amount: -F, CashPeriod: settle, Cash: -F, Balance: 'Debtors' }));
         // Product cost: taken when the order ships (no stock held). Each element source is booked in its own currency,
-        // against its supplier, and paid on that supplier's payment days (plus the creditor delay) from the purchase invoice.
+        // against its supplier, and paid on that supplier's payment term (plus the creditor delay) from the purchase invoice.
         const parts = costParts(o['Product ID']);
         if (parts) {
-          const units = n(o.Quantity) * (o.Type === 'Return' ? -1 : 1);
+          const units = qty * sign;
           const inv = n(o['Purchase Inv date']) ? T.addMonths(o['Purchase Inv date'], k * step) : sh;
           for (const p of parts) {
             const amt = p.unit * units * cp;
             if (!amt) continue;
-            add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Product cost', Period: sh, Amount: -amt, VAT: -amt * vatRate, CashPeriod: inv + p.days + n(v._CreditorDelay), Cash: -amt * (1 + vatRate), Balance: 'Creditors', Supplier: p.supplier, Currency: p.cur }));
+            const sp_ = terms && p.supplierId ? terms.payment(p.supplierId, od) : null;
+            const paid = (sp_ ? T.payDate(inv, sp_) : inv + p.days) + n(v._CreditorDelay);
+            add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Product cost', Period: sh, Amount: -amt, VAT: -amt * vatRate, CashPeriod: paid, Cash: -amt * (1 + vatRate), Balance: 'Creditors', Supplier: p.supplier, Currency: p.cur }));
           }
         } else if (C) add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Product cost', Period: sh, Amount: -C, VAT: -C * vatRate, CashPeriod: paySupp, Cash: -C * (1 + vatRate), Balance: 'Creditors' }));
         // Licence fees: paid to the licensor after the creditor delay
@@ -188,14 +214,20 @@ window.T = window.T || {};
       let amount = n(o.Amount);   // in the overhead's own currency
       if (adjusted(o.Scenario)) amount *= (1 + OOC) * (isMarketing(grp, group) ? 1 + MKT : 1);
       const vat = amount * n(o.VatRate);
-      const days = o.PayDays !== null && o.PayDays !== '' && o.PayDays !== undefined ? n(o.PayDays)
-        : (o.SupplierID && n(suppDays.get(o.SupplierID)) ? n(suppDays.get(o.SupplierID)) : n(v._CreditorDelay));
+      // paid after the overhead's own pay days, or its supplier's payment term on the date, or the creditor delay
+      const ownDays = o.PayDays !== null && o.PayDays !== '' && o.PayDays !== undefined;
+      const paidOn = d => {
+        if (ownDays) return d + n(o.PayDays);
+        const pt = terms && o.SupplierID ? terms.payment(o.SupplierID, d) : null;
+        if (pt && (pt.days || pt.eom)) return T.payDate(d, pt);
+        return d + (o.SupplierID && n(suppDays.get(o.SupplierID)) ? n(suppDays.get(o.SupplierID)) : n(v._CreditorDelay));
+      };
       const step = stepOf(o.Frequency);
       const dates = step ? T.occurrences(o.StartDate, n(o.EndDate) || planEnd, step) : [n(o.StartDate)];
       dates.forEach((d, i) => add({
         Scenario: o.Scenario, Version: o.Version, Source: 'Overhead', SourceID: dates.length > 1 ? `${o.OverheadID}/${i + 1}` : o.OverheadID,
         Section: section === 'Other income' ? 'Other income' : section, Line: group, Account: acc.Name,
-        Period: d, Amount: -amount, VAT: -vat, CashPeriod: d + days, Cash: -(amount + vat), Balance: 'Creditors',
+        Period: d, Amount: -amount, VAT: -vat, CashPeriod: paidOn(d), Cash: -(amount + vat), Balance: 'Creditors',
         Supplier: o.SupplierID ? entName.get(o.SupplierID) : null, Currency: o.Currency
       }));
     }

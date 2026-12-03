@@ -12,6 +12,7 @@ T.screens = T.screens || {};
     'CommercialTerms', 'TermParameters', 'EntityContracts'];
   const MAX_LIST = 200;
   const SCENARIOS = ['All', 'Budget', 'Forecast', 'Actual'];
+  const OWN_COLS = ['Returns Enabled', 'Returns Pct', 'Returns Days', 'Unit Fee', 'Unit Fee Basis'];
 
   T.screens.orders = {
     async mount(root, store) {
@@ -46,16 +47,22 @@ T.screens = T.screens || {};
           const t = data.termById.get(l.TermID);
           if (t) data.termsByEntity.get(l.EntityID).push(t);
         }
+        // live contract terms: the order uses the terms in force on its order date
+        let extra = {};
+        for (const n of ['DefaultTerms', 'TermTypes']) { try { Object.assign(extra, await store.loadTables([n])); } catch (e) { /* older workbook */ } }
+        data.terms = T.termResolver(Object.assign({}, data, extra));
       }
       const termTypeName = t => t.TermType || '';
-      /** A customer's term of one type, with its parameters as {name: {value, unit}} */
-      function customerTerm(entityId, type) {
-        const t = (data.termsByEntity.get(entityId) || []).find(x => termTypeName(x) === type);
-        if (!t) return null;
-        const params = {};
-        for (const p of data.paramsByTerm.get(t.TermID) || []) params[p.ParameterName] = { value: p.ParameterValue, unit: p.Unit };
-        return { term: t, params };
+      const isPlan = d => ['Budget', 'Forecast'].includes(data.repType.get(d.Status));
+      /** the terms that apply to the draft (null when there's no customer) */
+      function liveTerms(d) {
+        if (!d.CustomerID) return null;
+        const od = T.isoToSerial(d.orderDate) || T.dateToSerial(new Date());
+        return { pay: data.terms.payment(d.CustomerID, od), returns: data.terms.returns(d.CustomerID, od), fee: data.terms.fee(d.CustomerID, od) };
       }
+      const fromText = t => `${t.term.Name}${t.source !== 'contract' ? ', ' + T.termSourceText(t.source) : ''}`;
+      const returnsText = r => (r ? `${T.formatPct(r.pct, 1)} within ${r.days} days (${fromText(r)})` : 'none');
+      const feeText = (f, cur) => (f ? (f.pct ? `${T.formatPct(f.pct, 2)} of the order value` : `${T.formatMoney(f.perUnit, 2, cur)} per ${f.unitName ? f.unitName.toLowerCase() : 'unit'}`) + ` (${fromText(f)})` : 'none');
 
       // ---------- currencies: the order is kept in its own currency; a product priced in another is converted ----------
       const prodCur = d => ((data.productById.get(d.ProductID) || {}).Currency) || data.base;
@@ -80,11 +87,17 @@ T.screens = T.screens || {};
         const disc = (T.num(d.discount) || 0) / 100;
         const spDisc = d.SPOverride ? T.num(d.ORSellPrice) : (ssp === null ? null : ssp * (1 - disc));
         const value = spDisc === null ? null : qty * spDisc * sign;
-        const returnsPct = (T.num(d.returnsPct) || 0) / 100;
-        const returns = value !== null && d.ReturnsEnabled && d.Type === 'Sale' ? value * returnsPct : 0;
+        // returns and unit fee: the order's own, or the customer's terms (Budget and Forecast only)
+        const lt = liveTerms(d), plan = isPlan(d);
+        const rt = d.returnsMode === 'own' ? { pct: (T.num(d.returnsPct) || 0) / 100, days: T.num(d.returnsDays) || 0 }
+          : d.returnsMode === 'terms' && plan && lt && lt.returns ? lt.returns : null;
+        const returns = value !== null && rt && d.Type === 'Sale' ? value * rt.pct : 0;
         const cost = rate === null ? null : qty * rate * sign;
-        const fee = d.unitFeeBasis === '%' ? (T.num(d.unitFee) || 0) / 100 : T.num(d.unitFee) || 0;
-        const unitFees = d.unitFeeBasis === '%' ? (value === null ? null : value * fee) : qty * fee * sign;
+        let unitFees = 0;
+        if (d.feeMode === 'own') {
+          const fee = d.unitFeeBasis === '%' ? (T.num(d.unitFee) || 0) / 100 : T.num(d.unitFee) || 0;
+          unitFees = d.unitFeeBasis === '%' ? (value === null ? null : value * fee) : qty * fee * sign;
+        } else if (plan && lt && lt.fee) unitFees = lt.fee.pct ? (value === null ? null : value * lt.fee.pct) : qty * lt.fee.perUnit * sign;
         const lic = d.licenceBasis === '£/unit' ? T.num(d.licence) || 0 : (T.num(d.licence) || 0) / 100;
         const licence = d.licenceBasis === '£/unit' ? qty * lic * sign : (value === null ? null : (value - returns) * lic);
         const parts = [value, cost, unitFees, licence];
@@ -94,8 +107,8 @@ T.screens = T.screens || {};
         const orderDate = T.isoToSerial(d.orderDate);
         const delivery = d.DelOverride ? T.isoToSerial(d.orDelDate) : (orderDate === null ? null : orderDate + (T.num(p.LeadTime) || 0));
         const shipment = delivery === null ? null : delivery + (T.num(d.ShipmentOffset) || 0);
-        const returnsBy = d.ReturnsEnabled && shipment !== null ? shipment + (T.num(d.returnsDays) || 0) : null;
-        const custPays = shipment === null ? null : shipment + (T.num(c.PaymentDays) || 0) + (T.num(settings._DebtorDelay) || 0);
+        const returnsBy = rt && shipment !== null ? shipment + (rt.days || 0) : null;
+        const custPays = shipment === null ? null : (lt && lt.pay ? T.payDate(shipment, lt.pay) : shipment + (T.num(c.PaymentDays) || 0)) + (T.num(settings._DebtorDelay) || 0);
         const suppPays = delivery === null ? null : delivery + (T.num(p.PayTerms) || 0) + (T.num(settings._CreditorDelay) || 0);
         return { rate, ssp, spDisc, value, returns, net, cost, unitFees, licence, gp, margin: gp !== null && net ? gp / net : null,
           delivery, shipment, returnsBy, custPays, suppPays, sign };
@@ -106,12 +119,13 @@ T.screens = T.screens || {};
       const versionSel = h('select', { 'aria-label': 'Version' });
       const search = h('input.search', { type: 'search', placeholder: 'Search customer, product or ID', 'aria-label': 'Search orders' });
       const count = h('p.count');
+      const resetBox = h('div');
       const list = h('ul.list', { role: 'listbox', 'aria-label': 'Orders' });
       const detail = h('div.detail');
       const layout = h('div.master-detail',
         h('div.master',
           h('div.toolbar', search, h('button.primary.small', { onclick: () => select(null) }, '+ New')),
-          scenarioSeg, versionSel, count, list),
+          scenarioSeg, versionSel, count, resetBox, list),
         detail);
       root.replaceChildren(layout);
       search.addEventListener('input', () => { query = search.value.trim().toLowerCase(); renderList(); });
@@ -131,6 +145,11 @@ T.screens = T.screens || {};
             .some(v => v && String(v).toLowerCase().includes(query))))
           .sort((a, b) => (T.num(b['Order Date']) || 0) - (T.num(a['Order Date']) || 0) || String(b.ID).localeCompare(String(a.ID)));
         count.textContent = rows.length > MAX_LIST ? `Showing ${MAX_LIST} of ${rows.length} - refine the search` : `${rows.length} order${rows.length === 1 ? '' : 's'}`;
+        // Budget and Forecast orders with their own returns or fee values (copied from the terms before 03/12/2026)
+        const own = rows.filter(o => ['Budget', 'Forecast'].includes(data.repType.get(o.Status)) && OWN_COLS.some(c => !blankCell(o[c])));
+        T.clear(resetBox);
+        if (own.length) resetBox.append(h('button.small', { onclick: () => resetToTerms(own), title: 'Clears the returns and unit fee typed on these orders, so the customers’ contract terms apply (and follow any change to them)' },
+          `Use contract terms for ${own.length} order${own.length === 1 ? '' : 's'}…`));
         T.clear(list);
         for (const o of rows.slice(0, MAX_LIST)) {
           const cust = (data.entityById.get(o['Customer ID']) || {}).Name || o.Customer || o['Customer ID'];
@@ -150,6 +169,7 @@ T.screens = T.screens || {};
       const str = v => (v === null || v === undefined ? '' : String(v));
       const pct = v => { const n = T.num(v); return n === null ? '' : String(+(n * 100).toFixed(6)); };
       const bool = v => v === true || v === 'TRUE' || v === 1;
+      const blankCell = v => v === null || v === undefined || v === '';
 
       function fromRow(o) {
         const c = data.entityById.get(o['Customer ID']), p = data.productById.get(o['Product ID']);
@@ -161,7 +181,10 @@ T.screens = T.screens || {};
           Quantity: str(o.Quantity), Currency: str(o.Currency), listPrice: str(o['List Price']), discount: pct(o.Discount),
           SPOverride: bool(o['SP Override']), ORSellPrice: str(o['OR Sell Price']),
           DelOverride: bool(o['Del Override']), orDelDate: T.serialToIso(o['OR Del Date']), ShipmentOffset: str(o['Shipment Offset']),
-          ReturnsEnabled: bool(o['Returns Enabled']), returnsPct: pct(o['Returns Pct']), returnsDays: str(o['Returns Days']),
+          // blank on the order = the customer's terms, live
+          returnsMode: blankCell(o['Returns Enabled']) ? 'terms' : bool(o['Returns Enabled']) ? 'own' : 'none',
+          returnsPct: pct(o['Returns Pct']), returnsDays: str(o['Returns Days']),
+          feeMode: blankCell(o['Unit Fee']) && blankCell(o['Unit Fee Basis']) ? 'terms' : 'own',
           unitFee: o['Unit Fee Basis'] === '%' ? pct(o['Unit Fee']) : str(o['Unit Fee']), unitFeeBasis: str(o['Unit Fee Basis']) || '£/unit',
           licence: o['Licence Basis'] === '£/unit' ? str(o['Licence Fee']) : pct(o['Licence Fee']), licenceBasis: str(o['Licence Basis']) || '%',
           EntryStatus: str(o['Entry Status']) || 'Active'
@@ -175,7 +198,7 @@ T.screens = T.screens || {};
           Status: scenario === 'Budget' ? 'Budget' : scenario === 'Actual' ? 'Firm' : 'Ordered', Version: version,
           OrderFreq: 'Lump-Sum', Repeats: '1', Description: '', CustomerID: '', customerName: '', ProductID: '', productName: '',
           Quantity: '', Currency: data.base, listPrice: '', discount: '0', SPOverride: false, ORSellPrice: '', DelOverride: false, orDelDate: '', ShipmentOffset: '0',
-          ReturnsEnabled: false, returnsPct: '', returnsDays: '', unitFee: '0', unitFeeBasis: '£/unit', licence: '0', licenceBasis: '%', EntryStatus: 'Active'
+          returnsMode: 'terms', returnsPct: '', returnsDays: '', feeMode: 'terms', unitFee: '', unitFeeBasis: '£/unit', licence: '0', licenceBasis: '%', EntryStatus: 'Active'
         };
       }
 
@@ -199,42 +222,24 @@ T.screens = T.screens || {};
 
       function isDirty() { return !!draft && JSON.stringify(draft) !== JSON.stringify(original); }
 
-      /** Customer chosen: fill currency, returns and unit fee from their contract terms */
+      /** Customer chosen: the currency defaults from their terms. Returns, fees and payment stay live (shown, not copied). */
       function applyCustomer(cust) {
         draft.CustomerID = cust ? cust.EntityID : '';
         if (!cust) return;
-        const notes = [];
-        const cur = customerTerm(cust.EntityID, 'Currency');
-        draft.Currency = (cur && cur.params.Currency && cur.params.Currency.value) || cust.Currency || draft.Currency || 'GBP';
-        const ret = customerTerm(cust.EntityID, 'Returns');
-        if (ret) {
-          draft.ReturnsEnabled = true;
-          const pctP = Object.values(ret.params).find(p => p.unit === '%');
-          const daysP = Object.values(ret.params).find(p => p.unit === 'days');
-          draft.returnsPct = pctP ? pct(pctP.value) : draft.returnsPct;
-          draft.returnsDays = daysP ? str(daysP.value) : draft.returnsDays;
-          notes.push('returns');
-        } else {
-          draft.ReturnsEnabled = false; draft.returnsPct = ''; draft.returnsDays = '';
-        }
-        const fee = customerTerm(cust.EntityID, 'Fee');
-        if (fee) {
-          const f = Object.values(fee.params).find(p => p.unit === '£' || p.unit === '%');
-          if (f) { draft.unitFeeBasis = f.unit === '%' ? '%' : '£/unit'; draft.unitFee = f.unit === '%' ? pct(f.value) : str(f.value); notes.push('unit fee'); }
-        } else { draft.unitFee = '0'; draft.unitFeeBasis = '£/unit'; }
-        notes.unshift('currency');
+        const od = T.isoToSerial(draft.orderDate) || T.dateToSerial(new Date());
+        draft.Currency = data.terms.currency(cust.EntityID, od) || cust.Currency || draft.Currency || data.base;
         fillListPrice();
-        T.toast(`Filled in ${notes.join(', ')} from ${cust.Name}’s terms`, 'info');
       }
 
-      function termsNote(custId) {
-        if (!custId) return '';
-        const c = data.entityById.get(custId) || {};
+      /** what the customer's terms mean for this order */
+      function termsNote(d) {
+        const lt = liveTerms(d);
+        if (!lt) return '';
         const parts = [];
-        const pay = T.num(c.PaymentDays);
-        parts.push(pay ? `Pays in ${pay} days` : 'No payment term');
-        for (const t of data.termsByEntity.get(custId) || []) {
-          if (['Payment', 'Currency'].includes(termTypeName(t))) continue;
+        if (lt.pay) parts.push(`Pays ${lt.pay.days} days after ${lt.pay.eom ? 'the end of the invoice month' : 'invoice'} (${fromText(lt.pay)})`);
+        else parts.push('No payment term');
+        for (const t of data.termsByEntity.get(d.CustomerID) || []) {
+          if (['Payment', 'Currency', 'Returns', 'Fee'].includes(termTypeName(t))) continue;
           parts.push(t.Name);
         }
         return parts.join(' · ');
@@ -293,7 +298,7 @@ T.screens = T.screens || {};
           h('section.card',
             h('h3', 'Customer and product'),
             h('div.grid2',
-              field('Customer *', custIn, { span: true, hint: termsNote(draft.CustomerID) || null }),
+              field('Customer *', custIn, { span: true, hint: termsNote(draft) || null }),
               field('Product *', prodIn, { span: true }),
               field('Quantity *', input('Quantity', null, { inputmode: 'decimal' }), { affix: 'units' }),
               field('Currency', h('select', { 'data-k': 'Currency', onchange: ev => { draft.Currency = ev.target.value; fillListPrice(); validate(); renderDetail(); } },
@@ -313,11 +318,11 @@ T.screens = T.screens || {};
                 draft.SPOverride ? h('div.input-wrap.prefix', h('span.affix', T.curSymbol(orderCur(draft)).trim()), input('ORSellPrice', null, { inputmode: 'decimal', 'aria-label': 'Sell price', id: 'o_ORSellPrice' }))
                   : h('strong.ro-value', { id: 'o_spdisc' }, '—'),
                 h('span.field-error', { 'data-e': 'ORSellPrice' })),
-              feeField('Unit fee', 'unitFee', 'unitFeeBasis', 'Per unit, or % of order value'),
+              feeChoice(),
               feeField('Licence fee', 'licence', 'licenceBasis', 'Per unit, or % of net revenue'),
-              h('div.field.span2', check('ReturnsEnabled', 'Customer can return unsold stock')),
-              draft.ReturnsEnabled ? field('Returns', input('returnsPct', null, { inputmode: 'decimal' }), { affix: '%', hint: 'Share of the order expected back' }) : null,
-              draft.ReturnsEnabled ? field('Return window', input('returnsDays', null, { inputmode: 'numeric' }), { affix: 'days', hint: 'After shipment' }) : null)),
+              returnsChoice(),
+              draft.returnsMode === 'own' ? field('Returns', input('returnsPct', null, { inputmode: 'decimal' }), { affix: '%', hint: 'Share of the order expected back' }) : null,
+              draft.returnsMode === 'own' ? field('Return window', input('returnsDays', null, { inputmode: 'numeric' }), { affix: 'days', hint: 'After shipment' }) : null)),
           // 4. Dates
           h('section.card',
             h('h3', 'Dates'),
@@ -329,7 +334,7 @@ T.screens = T.screens || {};
               field('Ship after delivery', input('ShipmentOffset', null, { inputmode: 'numeric' }), { affix: 'days' })),
             h('div.date-strip',
               ro('Delivery', 'o_d_delivery'), ro('Shipment', 'o_d_ship'), ro('Supplier paid', 'o_d_supp'),
-              ro('Customer pays', 'o_d_cust'), draft.ReturnsEnabled ? ro('Returns by', 'o_d_returns') : null))
+              ro('Customer pays', 'o_d_cust'), ro('Returns by', 'o_d_returns')))
         );
 
         const summary = h('aside.order-summary',
@@ -377,10 +382,35 @@ T.screens = T.screens || {};
         return h('div.field', h('label', { for: val.id }, label), h('div.fee-wrap', val, basis), h('span.hint', hint), h('span.field-error', { 'data-e': key }));
       }
 
+      /** Returns: the customer's terms (live), this order's own, or none */
+      function returnsChoice() {
+        const sel = h('select', { id: 'o_returnsMode', onchange: ev => { draft.returnsMode = ev.target.value;
+          if (draft.returnsMode === 'own' && !draft.returnsPct) { const lt = liveTerms(draft); if (lt && lt.returns) { draft.returnsPct = pct(lt.returns.pct); draft.returnsDays = str(lt.returns.days); } }
+          validate(); renderDetail(); } },
+          [['terms', 'From the customer’s terms'], ['own', 'Set for this order'], ['none', 'No returns']].map(([v, l]) => h('option', { value: v, selected: draft.returnsMode === v }, l)));
+        return h('div.field.span2', h('label', { for: 'o_returnsMode' }, 'Returns of unsold stock'), sel, h('span.hint#o_returns_hint'));
+      }
+      /** Unit fee: the customer's terms (live) or this order's own */
+      function feeChoice() {
+        const sel = h('select', { id: 'o_feeMode', 'aria-label': 'Unit fee from', onchange: ev => { draft.feeMode = ev.target.value;
+          if (draft.feeMode === 'own' && draft.unitFee === '') { const lt = liveTerms(draft); const f = lt && lt.fee; draft.unitFeeBasis = f && f.pct ? '%' : '£/unit'; draft.unitFee = f ? (f.pct ? pct(f.pct) : str(f.perUnit)) : '0'; }
+          validate(); renderDetail(); } },
+          [['terms', 'From the customer’s terms'], ['own', 'Set for this order']].map(([v, l]) => h('option', { value: v, selected: draft.feeMode === v }, l)));
+        if (draft.feeMode !== 'own') return h('div.field', h('label', { for: 'o_feeMode' }, 'Unit fee'), sel, h('span.hint#o_fee_hint'));
+        const f = feeField('Unit fee', 'unitFee', 'unitFeeBasis', 'Per unit, or % of order value');
+        f.insertBefore(sel, f.children[1]);
+        return f;
+      }
+
       function updateSummary() {
         if (!draft) return;
         const c = calc(draft);
         const set = (id, text) => { const el = detail.querySelector('#' + id); if (el) el.textContent = text; };
+        const lt = liveTerms(draft), plan = isPlan(draft);
+        const live = what => (!draft.CustomerID ? 'Choose a customer to see their terms' : !plan ? `Actual orders use only what’s on the order: their ${what} terms aren’t applied` : null);
+        set('o_returns_hint', draft.returnsMode !== 'terms' ? (draft.returnsMode === 'none' ? 'No returns on this order, whatever the terms say' : 'This order’s own returns, whatever the terms say')
+          : live('returns') || `Currently ${returnsText(lt.returns)}. Changes to the terms update this order.`);
+        set('o_fee_hint', live('fee') || `Currently ${feeText(lt.fee, orderCur(draft))}. Changes to the terms update this order.`);
         const cur = orderCur(draft);
         const money = v => (v === null || v === undefined ? '—' : T.formatMoney(v, 2, cur));
         set('o_rate', c.rate === null ? '—' : T.formatMoney(c.rate, 4, cur));
@@ -430,9 +460,9 @@ T.screens = T.screens || {};
         numIn('discount', { max: 100 });
         if (draft.SPOverride) numIn('ORSellPrice', { required: true, label: 'the sell price' });
         if (crossCurrency(draft)) numIn('listPrice', { required: true, label: 'the list price' });
-        numIn('unitFee', draft.unitFeeBasis === '%' ? { max: 100 } : {});
+        if (draft.feeMode === 'own') numIn('unitFee', draft.unitFeeBasis === '%' ? { max: 100 } : {});
         numIn('licence', draft.licenceBasis === '%' ? { max: 100 } : {});
-        if (draft.ReturnsEnabled) { numIn('returnsPct', { max: 100, required: true, label: 'the returns %' }); numIn('returnsDays', { int: true, required: true, label: 'the window' }); }
+        if (draft.returnsMode === 'own') { numIn('returnsPct', { max: 100, required: true, label: 'the returns %' }); numIn('returnsDays', { int: true, required: true, label: 'the window' }); }
         if (draft.DelOverride) need('orDelDate', 'Enter the delivery date');
         numIn('ShipmentOffset', { int: true });
         return Object.keys(errors).length === 0;
@@ -462,8 +492,11 @@ T.screens = T.screens || {};
           'SP Override': !!d.SPOverride, 'OR Sell Price': d.SPOverride ? numOrNull(d.ORSellPrice) : null,
           'Del Override': !!d.DelOverride, 'OR Del Date': d.DelOverride ? T.isoToSerial(d.orDelDate) : null,
           'Shipment Offset': numOrNull(d.ShipmentOffset) ?? 0,
-          'Returns Enabled': !!d.ReturnsEnabled, 'Returns Pct': d.ReturnsEnabled ? frac(d.returnsPct) : null, 'Returns Days': d.ReturnsEnabled ? numOrNull(d.returnsDays) : null,
-          'Unit Fee': d.unitFeeBasis === '%' ? frac(d.unitFee) ?? 0 : numOrNull(d.unitFee) ?? 0, 'Unit Fee Basis': d.unitFeeBasis || null,
+          // blank = the customer's terms, live (the Ledger works them out); FALSE = no returns on this order
+          'Returns Enabled': d.returnsMode === 'terms' ? null : d.returnsMode === 'own',
+          'Returns Pct': d.returnsMode === 'own' ? frac(d.returnsPct) : null, 'Returns Days': d.returnsMode === 'own' ? numOrNull(d.returnsDays) : null,
+          'Unit Fee': d.feeMode === 'own' ? (d.unitFeeBasis === '%' ? frac(d.unitFee) ?? 0 : numOrNull(d.unitFee) ?? 0) : null,
+          'Unit Fee Basis': d.feeMode === 'own' ? d.unitFeeBasis || null : null,
           'Licence Fee': d.licenceBasis === '%' ? frac(d.licence) ?? 0 : numOrNull(d.licence) ?? 0, 'Licence Basis': d.licenceBasis || null,
           'Entry Status': d.EntryStatus || 'Active'
         };
@@ -494,6 +527,19 @@ T.screens = T.screens || {};
           msg.textContent = 'Couldn’t save: ' + (e.message || e); msg.className = 'status bad';
           btn.disabled = false;
         }
+      }
+
+      /** clears the orders' own returns and fee values, so the live contract terms apply */
+      async function resetToTerms(orders) {
+        if (isDirty() && !(await T.confirmDiscard())) return;
+        if (!(await T.confirm(`Clear the returns and unit fee on ${orders.length} Budget and Forecast order${orders.length === 1 ? '' : 's'} (those shown in the list), so each uses its customer’s contract terms instead? Orders with “No returns” set also change.`,
+          { title: 'Use contract terms', ok: 'Use contract terms' }))) return;
+        try {
+          const empty = Object.fromEntries(OWN_COLS.map(c => [c, null]));
+          await store.updateRows('Orders', 'ID', orders.map(o => ({ key: o.ID, values: empty })));
+          T.toast(`${orders.length} order${orders.length === 1 ? '' : 's'} now use the contract terms`);
+          await load(); draft = null; original = null; renderList(); renderDetail();
+        } catch (e) { T.toast('Couldn’t change the orders: ' + (e.message || e), 'bad'); }
       }
 
       async function remove() {

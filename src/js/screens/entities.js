@@ -18,7 +18,9 @@ T.screens = T.screens || {};
 
       // ---------- data ----------
       async function load() {
+        await T.ensureTermTables(store);   // contract Start/End columns
         data = await store.loadTables(TABLES);
+        try { data.DefaultTerms = (await store.loadTables(['DefaultTerms'])).DefaultTerms; } catch (e) { data.DefaultTerms = null; }
         data.base = (await store.readValues(['ReportingCurrency'])).ReportingCurrency || 'GBP';
         data.currencies = [...new Set([data.base, ...data.Fx.rows.map(r => r.Currency).filter(Boolean)])];
         data.typeById = T.byKey(data.EntityTypes.rows, 'TypeID');
@@ -34,10 +36,22 @@ T.screens = T.screens || {};
           data.linksByEntity.get(l.EntityID).push(l);
         }
       }
-      const entityTerms = id => (data.linksByEntity.get(id) || []).map(l => l.TermID);
+      /** the entity's contract: [{ cid, termId, start, end }] (dates as yyyy-mm-dd, '' = open) */
+      const entityTerms = id => (data.linksByEntity.get(id) || []).map(l => ({ cid: l.ContractTermID, termId: l.TermID, start: T.serialToIso(l.Start) || '', end: T.serialToIso(l.End) || '' }));
+      const link = termId => ({ cid: null, termId, start: '', end: '' });
       const isCurrencyTerm = id => T.currencyOfTerm(data, id) !== null;
       /** the entity's default currency: its Currency term, else the reporting currency */
-      const currencyOf = terms => { const id = terms.find(isCurrencyTerm); return id ? T.currencyOfTerm(data, id) : data.base; };
+      const currencyOf = terms => { const l = terms.find(x => isCurrencyTerm(x.termId)); return l ? T.currencyOfTerm(data, l.termId) : data.base; };
+      const kindOf = termId => (data.termById.get(termId) || {}).TermType || '';
+      /** single-kind terms whose dates overlap: [[a, b]] */
+      function overlaps(terms) {
+        const out = [];
+        const lo = x => x.start || '0000', hi = x => x.end || '9999';
+        terms.forEach((a, i) => terms.slice(i + 1).forEach(b => {
+          if (kindOf(a.termId) === kindOf(b.termId) && T.SINGLE_TERM_TYPES.includes(kindOf(a.termId)) && lo(a) <= hi(b) && lo(b) <= hi(a)) out.push([a, b]);
+        }));
+        return out;
+      }
       const termSummary = termId => (data.paramsByTerm.get(termId) || [])
         .map(p => `${p.ParameterName}: ${T.formatByUnit(p.ParameterValue, p.Unit)}`).join(' · ');
       const usage = id => ({
@@ -83,9 +97,9 @@ T.screens = T.screens || {};
           draft = { EntityID: null, Name: '', Relationship: show === 'Supplier' ? 'Supplier' : 'Customer', TypeID: '', Status: '', terms: [], currency: data.base };
           // New customers start with the standard payment term, if it exists, and the reporting currency
           for (const t of data.CommercialTerms.rows) {
-            if (/^Payment Terms - 30 days$/.test(t.Name)) draft.terms.push(t.TermID);
+            if (/^Payment Terms - 30 days$/.test(t.Name)) draft.terms.push(link(t.TermID));
           }
-          const ct = T.currencyTermId(data, draft.currency); if (ct) draft.terms.push(ct);
+          const ct = T.currencyTermId(data, draft.currency); if (ct) draft.terms.push(link(ct));
         } else {
           const e = data.Entities.rows.find(r => r.EntityID === id);
           draft = { EntityID: e.EntityID, Name: e.Name || '', Relationship: e.Relationship, TypeID: e.TypeID || '', Status: e.Status || '', terms: entityTerms(id) };
@@ -106,7 +120,7 @@ T.screens = T.screens || {};
         const types = data.EntityTypes.rows.filter(t => t.Relationship === draft.Relationship);
 
         const nameIn = h('input', { id: 'e_name', value: draft.Name, maxlength: 120, oninput: ev => { draft.Name = ev.target.value; validate(); refresh(); } });
-        const relIn = h('select', { id: 'e_rel', disabled: !isNew, onchange: ev => { draft.Relationship = ev.target.value; draft.TypeID = ''; draft.terms = draft.terms.filter(applies); renderDetail(); } },
+        const relIn = h('select', { id: 'e_rel', disabled: !isNew, onchange: ev => { draft.Relationship = ev.target.value; draft.TypeID = ''; draft.terms = draft.terms.filter(l => applies(l.termId)); renderDetail(); } },
           ['Customer', 'Supplier'].map(v => h('option', { value: v, selected: draft.Relationship === v }, v)));
         const typeIn = h('select', { id: 'e_type', onchange: ev => { draft.TypeID = ev.target.value; validate(); refresh(); } },
           h('option', { value: '' }, 'Choose…'), types.map(t => h('option', { value: t.TypeID, selected: draft.TypeID === t.TypeID }, t.Type)));
@@ -151,47 +165,79 @@ T.screens = T.screens || {};
       };
 
       function renderTerms() {
-        const available = data.CommercialTerms.rows.filter(t => applies(t.TermID) && !draft.terms.includes(t.TermID));
+        const available = data.CommercialTerms.rows.filter(t => applies(t.TermID) && !isCurrencyTerm(t.TermID));
         const byType = new Map();
         for (const t of available) { const k = t.TermType || 'Other'; if (!byType.has(k)) byType.set(k, []); byType.get(k).push(t); }
         const picker = h('select', { 'aria-label': 'Term to add' },
-          h('option', { value: '' }, available.length ? 'Add a term…' : 'No more terms available'),
+          h('option', { value: '' }, available.length ? 'Add a term…' : 'No terms available'),
           [...byType.entries()].map(([type, ts]) => h('optgroup', { label: type }, ts.map(t => h('option', { value: t.TermID }, t.Name)))));
         picker.addEventListener('change', () => { if (picker.value) addTerm(picker.value); });
+        const clash = overlaps(draft.terms);
+        const shown = draft.terms.filter(l => !isCurrencyTerm(l.termId))
+          .sort((a, b) => kindOf(a.termId).localeCompare(kindOf(b.termId)) || (a.start || '').localeCompare(b.start || ''));
 
         return h('section.card',
           h('h3', 'Contract terms'),
-          draft.terms.length ? h('ul.terms', draft.terms.map(id => {
-            const t = data.termById.get(id);
+          shown.length ? h('ul.terms', shown.map(l => {
+            const t = data.termById.get(l.termId);
+            const bad = clash.some(p => p.includes(l));
+            const dateIn = (key, label) => h('input', { type: 'date', value: l[key], 'aria-label': `${label} for ${t ? t.Name : l.termId}`, class: bad ? 'invalid' : null,
+              onchange: ev => { l[key] = ev.target.value; renderDetail(); } });
             return h('li',
               h('span.term-type', t ? t.TermType : '?'),
-              h('span.li-main', h('strong', t ? t.Name : id), h('span.muted', termSummary(id))),
-              h('button.icon', { 'aria-label': 'Remove term ' + (t ? t.Name : id), title: 'Remove', onclick: () => { draft.terms = draft.terms.filter(x => x !== id); renderDetail(); } }, '×'));
-          })) : h('p.empty.small', 'No terms yet. Payment days then fall back to the debtor/creditor delay only.'),
+              h('span.li-main', h('strong', t ? t.Name : l.termId), h('span.muted', termSummary(l.termId)),
+                h('span.term-dates', h('label', 'From ', dateIn('start', 'From')), h('label', 'to ', dateIn('end', 'To')))),
+              h('button.icon', { 'aria-label': 'Remove term ' + (t ? t.Name : l.termId), title: 'Remove', onclick: () => { draft.terms = draft.terms.filter(x => x !== l); renderDetail(); } }, '×'));
+          })) : h('p.empty.small', 'No terms of their own: the defaults below apply.'),
+          clash.length ? h('p.field-error', `Two ${kindOf(clash[0][0].termId).toLowerCase()} terms cover the same dates. Give one an end date and the other a start date, or remove one.`) : null,
           h('div.add-term', picker),
-          h('p.hint', 'To create a new term or change its values, use Commercial terms.')
+          defaultsNote(),
+          h('p.hint', 'Leave the dates blank for a term that always applies. For a new contract from a date, add the new term with a From date and give the old one a To date: orders before the change keep the old term. To create a term or change its values, use Commercial terms.')
         );
+      }
+
+      /** the kinds the contract leaves out, and the default that fills each in */
+      function defaultsNote() {
+        if (!data.DefaultTerms) return null;
+        const own = new Set(draft.terms.map(l => kindOf(l.termId)));
+        const r = T.termResolver({ CommercialTerms: data.CommercialTerms, TermParameters: data.TermParameters, TermTypes: data.TermTypes, DefaultTerms: data.DefaultTerms,
+          EntityContracts: { rows: [] }, Entities: { rows: [{ EntityID: '_', TypeID: draft.TypeID, Relationship: draft.Relationship }] } });
+        const parts = ['Payment', 'Returns', 'Fee'].filter(k => !own.has(k)).map(k => { const f = r.find('_', k, T.dateToSerial(new Date())); return f ? `${k}: ${f.term.Name} (${T.termSourceText(f.source)})` : null; }).filter(Boolean);
+        return parts.length ? h('p.small.muted', 'From the defaults: ' + parts.join(' · ')) : null;
       }
 
       /** a new default currency: its term replaces the old one (made on save if there isn't one yet) */
       function setCurrency(cur) {
         draft.currency = cur;
-        draft.terms = draft.terms.filter(x => !isCurrencyTerm(x));
-        const ct = T.currencyTermId(data, cur); if (ct) draft.terms.push(ct);
+        const keep = draft.terms.find(l => isCurrencyTerm(l.termId) && T.currencyOfTerm(data, l.termId) === cur);
+        draft.terms = draft.terms.filter(l => !isCurrencyTerm(l.termId));
+        if (keep) draft.terms.push(keep);
+        else { const ct = T.currencyTermId(data, cur); if (ct) draft.terms.push(link(ct)); }
         renderDetail();
       }
 
-      function addTerm(id) {
+      /** adds a term. A second term of a one-at-a-time kind either replaces the first, or follows on from a date. */
+      async function addTerm(id) {
         const t = data.termById.get(id);
-        let note = '';
-        if (T.SINGLE_TERM_TYPES.includes(t.TermType)) {
-          const clash = draft.terms.find(x => (data.termById.get(x) || {}).TermType === t.TermType);
-          if (clash) { draft.terms = draft.terms.filter(x => x !== clash); note = `Replaced ${data.termById.get(clash).Name} - only one ${t.TermType.toLowerCase()} term applies.`; }
+        const same = draft.terms.filter(l => kindOf(l.termId) === t.TermType);
+        const open = same.filter(l => !l.end);
+        if (T.SINGLE_TERM_TYPES.includes(t.TermType) && open.length === 1) {
+          const old = open[0];
+          const replace = await T.confirm(`${data.termById.get(old.termId).Name} already applies. Replace it for every order, or keep it for orders before a date?`,
+            { title: `New ${t.TermType.toLowerCase()} term`, ok: 'Replace it', cancel: 'Keep both' });
+          if (replace) draft.terms = draft.terms.filter(l => l !== old);
+          else {
+            // the new one starts on the 1st of next month; the old one ends the day before
+            const d = new Date(); const from = new Date(Date.UTC(d.getFullYear(), d.getMonth() + 1, 1));
+            const nl = link(id); nl.start = from.toISOString().slice(0, 10);
+            old.end = new Date(from.getTime() - 86400000).toISOString().slice(0, 10);
+            draft.terms.push(nl); renderDetail();
+            T.toast('Set the dates when the change happens: the new term starts on its From date', 'info');
+            return;
+          }
         }
-        draft.terms.push(id);
-        if (isCurrencyTerm(id)) draft.currency = T.currencyOfTerm(data, id);
+        draft.terms.push(link(id));
         renderDetail();
-        if (note) T.toast(note, 'info');
       }
 
       function usageText(u) {
@@ -208,6 +254,8 @@ T.screens = T.screens || {};
         if (!name) errors.Name = 'Enter a name';
         else if (data.Entities.rows.some(e => e.EntityID !== draft.EntityID && String(e.Name).trim().toLowerCase() === name.toLowerCase())) errors.Name = 'That name is already used';
         if (!draft.TypeID) errors.TypeID = 'Choose a type';
+        if (overlaps(draft.terms).length) errors.terms = 'Two terms of the same kind cover the same dates';
+        if (draft.terms.some(l => l.start && l.end && l.end < l.start)) errors.terms = 'A term ends before it starts';
         return Object.keys(errors).length === 0;
       }
       function refresh() {
@@ -224,7 +272,7 @@ T.screens = T.screens || {};
       }
 
       async function save() {
-        if (!validate()) { refresh(); return; }
+        if (!validate()) { refresh(); if (errors.terms) T.toast(errors.terms, 'bad'); return; }
         const btn = detail.querySelector('#e_save'); btn.disabled = true;
         const msg = detail.querySelector('#e_status_msg'); msg.textContent = 'Saving…';
         try {
@@ -240,21 +288,28 @@ T.screens = T.screens || {};
           }
           // the default currency is always held as the contract's Currency term (made if it's a new currency)
           const curTerm = await T.ensureCurrencyTerm(store, data, draft.currency);
-          draft.terms = draft.terms.filter(x => !isCurrencyTerm(x)).concat(curTerm);
-          // Contract: add new links, remove dropped ones
+          const curLink = draft.terms.find(l => l.termId === curTerm) || link(curTerm);
+          draft.terms = draft.terms.filter(l => !isCurrencyTerm(l.termId)).concat(curLink);
+          // Contract: remove dropped links, update changed dates, add new links
           const before = isNew ? [] : original.terms;
-          const added = draft.terms.filter(t => !before.includes(t));
-          const removed = before.filter(t => !draft.terms.includes(t));
-          if (removed.length) {
-            const ids = (data.linksByEntity.get(draft.EntityID) || []).filter(l => removed.includes(l.TermID)).map(l => l.ContractTermID);
-            await store.deleteRows('EntityContracts', 'ContractTermID', ids);
-          }
+          const keep = new Set(draft.terms.map(l => l.cid).filter(Boolean));
+          const removed = before.filter(l => l.cid && !keep.has(l.cid)).map(l => l.cid);
+          if (removed.length) await store.deleteRows('EntityContracts', 'ContractTermID', removed);
+          const serial = iso => (iso ? T.isoToSerial(iso) : null);
+          const updates = draft.terms.filter(l => l.cid).map(l => {
+            const o = before.find(x => x.cid === l.cid) || {};
+            return (o.start !== l.start || o.end !== l.end) ? { key: l.cid, values: { Start: serial(l.start), End: serial(l.end) } } : null;
+          }).filter(Boolean);
+          if (updates.length) await store.updateRows('EntityContracts', 'ContractTermID', updates);
+          const added = draft.terms.filter(l => !l.cid);
           if (added.length) {
             const existing = data.EntityContracts.rows.map(r => r.ContractTermID);
-            const recs = added.map(termId => {
+            const recs = added.map(l => {
               const id = T.nextId(existing, T.IDS.contractTerm.prefix, T.IDS.contractTerm.width);
               existing.push(id);
-              return { ContractTermID: id, EntityID: draft.EntityID, TermID: termId };
+              const rec = { ContractTermID: id, EntityID: draft.EntityID, TermID: l.termId };
+              if (l.start || l.end) Object.assign(rec, { Start: serial(l.start), End: serial(l.end) });
+              return rec;
             });
             await store.addRows('EntityContracts', recs);
           }

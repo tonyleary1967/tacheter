@@ -20,7 +20,10 @@ T.screens = T.screens || {};
 
       // ---------- data ----------
       async function load() {
+        await T.ensureTermTables(store);
         data = await store.loadTables(TABLES);
+        try { data.DefaultTerms = (await store.loadTables(['DefaultTerms'])).DefaultTerms; } catch (e) { data.DefaultTerms = null; }
+        try { data.EntityTypes = (await store.loadTables(['EntityTypes'])).EntityTypes; } catch (e) { data.EntityTypes = { rows: [] }; }
         data.typeById = T.byKey(data.TermTypes.rows, 'TermTypeID');
         data.paramsByTerm = new Map();
         for (const p of data.TermParameters.rows) {
@@ -39,6 +42,8 @@ T.screens = T.screens || {};
       }
       const typeName = typeId => (data.typeById.get(typeId) || {}).TermType || '';
       const users = termId => data.usersByTerm.get(termId) || [];
+      const kindOf = typeId => T.TERM_KINDS[typeName(typeId)] || null;
+      const kindParam = name => { const k = draft && kindOf(draft.TermTypeID); return k ? k.params.find(p => p.name.toLowerCase() === String(name).trim().toLowerCase()) : null; };
 
       // ---------- value display <-> storage ----------
       const toDisplay = (v, unit) => {
@@ -62,6 +67,7 @@ T.screens = T.screens || {};
       const layout = h('div.master-detail',
         h('div.master',
           h('div.toolbar', search, h('button.primary.small', { onclick: () => select(null) }, '+ New')),
+          h('button.small', { onclick: () => openDefaults(), title: 'Terms for every customer or supplier of a type, or for all of them, when their own contract has none' }, 'Default terms…'),
           typeSel, count, list),
         detail);
       root.replaceChildren(layout);
@@ -92,10 +98,11 @@ T.screens = T.screens || {};
       }
 
       // ---------- selection ----------
-      function blankParam(name = '', unit = '') { return { TermParamID: null, ParameterName: name, value: '', Unit: unit }; }
+      function blankParam(name = '', unit = '', value = '') { return { TermParamID: null, ParameterName: name, value, Unit: unit }; }
 
       async function select(id, seed) {
         if (isDirty() && !(await T.confirmDiscard('Discard your unsaved changes to this term?'))) return;
+        closeDefaults();
         errors = {};
         if (seed) {
           draft = seed;
@@ -119,12 +126,16 @@ T.screens = T.screens || {};
         if (draft.params.some(p => p.ParameterName || p.value)) return;
         const type = typeName(draft.TermTypeID);
         const required = T.REQUIRED_TERM_PARAMS[type] || [];
+        const kind = T.TERM_KINDS[type];
+        // a known kind: its own parameters (the first of a pair such as per unit / % of sales); otherwise copy another term of the type
+        const fromKind = kind ? kind.params.filter((p, i) => p.required || p.choices || (kind.oneOf && p.unit === kind.oneOf[0]) || (kind.oneOf && p.unit === 'text')).map(p => [p.name, p.unit, p.choices ? p.choices[0] : '']) : [];
         const sibling = data.CommercialTerms.rows.find(t => t.TermTypeID === draft.TermTypeID && (data.paramsByTerm.get(t.TermID) || []).length);
-        const fromSibling = sibling ? data.paramsByTerm.get(sibling.TermID).map(p => [p.ParameterName, p.Unit]) : [];
+        const fromSibling = sibling && !kind ? data.paramsByTerm.get(sibling.TermID).map(p => [p.ParameterName, p.Unit]) : [];
         const seen = new Set();
-        draft.params = [...required, ...fromSibling].filter(([n]) => !seen.has(n) && seen.add(n)).map(([n, u]) => blankParam(n, u));
+        draft.params = [...required, ...fromKind, ...fromSibling].filter(([n]) => !seen.has(n) && seen.add(n)).map(([n, u, v]) => blankParam(n, u, v || ''));
         if (!draft.params.length) draft.params.push(blankParam());
-        if (sibling) draft.AppliesTo = sibling.AppliesTo || draft.AppliesTo;
+        if (kind && kind.for !== 'All') draft.AppliesTo = kind.for;
+        else if (sibling) draft.AppliesTo = sibling.AppliesTo || draft.AppliesTo;
       }
 
       async function duplicate() {
@@ -160,7 +171,89 @@ T.screens = T.screens || {};
         return vals.length ? `${base} - ${vals.join(', ')}` : base;
       }
 
-      function isDirty() { return !!draft && JSON.stringify(draft) !== JSON.stringify(original); }
+      function isDirty() { return (!!draft && JSON.stringify(draft) !== JSON.stringify(original)) || (!!defaults && JSON.stringify(defaults) !== JSON.stringify(origDefaults)); }
+
+      // ---------- default terms (DefaultTerms): by customer or supplier type, or for all of them ----------
+      let defaults = null, origDefaults = null, defErrors = [];
+      async function openDefaults() {
+        if (isDirty() && !(await T.confirmDiscard())) return;
+        if (!data.DefaultTerms) { T.toast('Default terms need the DefaultTerms table: open Workbook set-up, or ask someone with Edit access to open this screen', 'bad'); return; }
+        draft = null; original = null;
+        defaults = data.DefaultTerms.rows.filter(r => r.DefaultTermID).map(r => ({ id: r.DefaultTermID, Relationship: r.Relationship || 'Customer', TypeID: r.TypeID || '', TermID: r.TermID || '',
+          start: T.serialToIso(r.Start) || '', end: T.serialToIso(r.End) || '' }));
+        origDefaults = JSON.parse(JSON.stringify(defaults));
+        layout.classList.add('show-detail');
+        renderList(); renderDefaults();
+      }
+      function closeDefaults() { defaults = null; origDefaults = null; }
+      function validateDefaults() {
+        defErrors = defaults.map(() => '');
+        const lo = r => r.start || '0000', hi = r => r.end || '9999';
+        const kindOfTerm = id => typeName((data.CommercialTerms.rows.find(t => t.TermID === id) || {}).TermTypeID);
+        defaults.forEach((r, i) => {
+          if (!r.TermID) { defErrors[i] = 'Choose a term'; return; }
+          if (r.start && r.end && r.end < r.start) { defErrors[i] = 'Ends before it starts'; return; }
+          const k = kindOfTerm(r.TermID);
+          const j = defaults.findIndex((o, x) => x !== i && o.TermID && o.Relationship === r.Relationship && o.TypeID === r.TypeID && kindOfTerm(o.TermID) === k && lo(o) <= hi(r) && lo(r) <= hi(o));
+          if (j >= 0 && T.SINGLE_TERM_TYPES.includes(k)) defErrors[i] = `Overlaps row ${j + 1}: give them dates that don't overlap`;
+        });
+        return defErrors.every(e => !e);
+      }
+      function renderDefaults() {
+        T.clear(detail);
+        validateDefaults();
+        const types = rel => data.EntityTypes.rows.filter(t => t.Relationship === rel);
+        const termsFor = rel => data.CommercialTerms.rows.filter(t => (t.AppliesTo === 'All' || t.AppliesTo === rel) && ['Payment', 'Returns', 'Fee'].includes(typeName(t.TermTypeID)))
+          .sort((a, b) => typeName(a.TermTypeID).localeCompare(typeName(b.TermTypeID)) || String(a.Name).localeCompare(String(b.Name)));
+        const rowsEl = defaults.map((r, i) => h('tr',
+          h('td', h('select', { 'aria-label': 'For', onchange: ev => { r.Relationship = ev.target.value; r.TypeID = ''; renderDefaults(); } },
+            ['Customer', 'Supplier'].map(v => h('option', { value: v, selected: r.Relationship === v }, v + 's')))),
+          h('td', h('select', { 'aria-label': 'Type', onchange: ev => { r.TypeID = ev.target.value; renderDefaults(); } },
+            h('option', { value: '' }, 'All types'), types(r.Relationship).map(t => h('option', { value: t.TypeID, selected: r.TypeID === t.TypeID }, t.Type)))),
+          h('td', h('select', { 'aria-label': 'Term', class: defErrors[i] === 'Choose a term' ? 'invalid' : null, onchange: ev => { r.TermID = ev.target.value; renderDefaults(); } },
+            h('option', { value: '' }, 'Choose…'), termsFor(r.Relationship).map(t => h('option', { value: t.TermID, selected: r.TermID === t.TermID }, `${typeName(t.TermTypeID)}: ${t.Name}`)))),
+          h('td', h('input', { type: 'date', value: r.start, 'aria-label': 'From', onchange: ev => { r.start = ev.target.value; renderDefaults(); } })),
+          h('td', h('input', { type: 'date', value: r.end, 'aria-label': 'To', onchange: ev => { r.end = ev.target.value; renderDefaults(); } })),
+          h('td', h('button.icon', { 'aria-label': 'Remove row ' + (i + 1), title: 'Remove', onclick: () => { defaults.splice(i, 1); renderDefaults(); } }, '×'))));
+        const errs = defErrors.map((e, i) => (e ? `Row ${i + 1}: ${e}` : null)).filter(Boolean);
+        detail.append(
+          h('div.detail-head',
+            h('button.link.only-narrow', { onclick: async () => { if (!isDirty() || await T.confirmDiscard()) { closeDefaults(); layout.classList.remove('show-detail'); renderDetail(); } } }, '‹ List'),
+            h('h2', 'Default terms')),
+          h('p.small', 'A customer’s or supplier’s own contract comes first. For each kind of term it doesn’t have, the default for its type applies, then the default for all customers or all suppliers. ',
+            'Budget and Forecast orders use the terms in force on their order date, so changing a term here or in a contract updates the plan. Leave the dates blank for a default that always applies.'),
+          h('section.card',
+            defaults.length ? h('table.defaults-table',
+              h('thead', h('tr', ['For', 'Type', 'Term', 'From', 'To', ''].map(x => h('th', x)))),
+              h('tbody', rowsEl)) : h('p.empty.small', 'No default terms yet: customers and suppliers use only their own contracts.'),
+            h('button.small', { onclick: () => { defaults.push({ id: null, Relationship: 'Customer', TypeID: '', TermID: '', start: '', end: '' }); renderDefaults(); } }, '+ Add a default'),
+            errs.length ? h('p.field-error', errs.join(' · ')) : null),
+          h('div.action-bar',
+            h('span.status#d_status_msg', isDirty() ? 'Unsaved changes' : ''),
+            h('span.spacer'),
+            h('button', { onclick: () => { defaults = JSON.parse(JSON.stringify(origDefaults)); renderDefaults(); }, disabled: !isDirty() }, 'Undo changes'),
+            h('button.primary#d_save', { onclick: saveDefaults, disabled: !isDirty() }, 'Save')));
+      }
+      async function saveDefaults() {
+        if (!validateDefaults()) { renderDefaults(); T.toast('Check the highlighted rows', 'bad'); return; }
+        const msg = detail.querySelector('#d_status_msg'); msg.textContent = 'Saving…';
+        try {
+          const serial = iso => (iso ? T.isoToSerial(iso) : null);
+          const rec = r => ({ Relationship: r.Relationship, TypeID: r.TypeID || null, TermID: r.TermID, Start: serial(r.start), End: serial(r.end) });
+          const keep = new Set(defaults.map(r => r.id).filter(Boolean));
+          const removed = origDefaults.filter(r => r.id && !keep.has(r.id)).map(r => r.id);
+          if (removed.length) await store.deleteRows('DefaultTerms', 'DefaultTermID', removed);
+          const updates = defaults.filter(r => r.id).filter(r => JSON.stringify(r) !== JSON.stringify(origDefaults.find(o => o.id === r.id))).map(r => ({ key: r.id, values: rec(r) }));
+          if (updates.length) await store.updateRows('DefaultTerms', 'DefaultTermID', updates);
+          const ids = data.DefaultTerms.rows.map(r => r.DefaultTermID);
+          const adds = defaults.filter(r => !r.id).map(r => { const id = T.nextId(ids, T.IDS.defaultTerm.prefix, T.IDS.defaultTerm.width); ids.push(id); return Object.assign({ DefaultTermID: id }, rec(r)); });
+          if (adds.length) await store.addRows('DefaultTerms', adds);
+          T.toast('Saved the default terms');
+          closeDefaults(); await load(); await openDefaults();
+        } catch (e) {
+          msg.textContent = 'Couldn’t save: ' + (e.message || e); msg.className = 'status bad';
+        }
+      }
 
       // ---------- detail ----------
       function renderDetail() {
@@ -198,7 +291,8 @@ T.screens = T.screens || {};
                 h('span.field-error', errors.TermTypeID || '')),
               h('div.field', h('label', { for: 't_applies' }, 'Applies to'), appliesIn, h('span.field-error', errors.AppliesTo || '')),
               h('div.field.span2', h('label', { for: 't_desc' }, 'Description'), descIn)
-            )
+            ),
+            kindOf(draft.TermTypeID) ? h('p.kind-note', h('strong', kindOf(draft.TermTypeID).used ? 'In the model: ' : 'Not in the model yet: '), kindOf(draft.TermTypeID).effect) : null
           ),
           renderParams(required),
           isNew ? null : renderUsers(used),
@@ -220,9 +314,13 @@ T.screens = T.screens || {};
           const nameIn = h('input', { value: p.ParameterName, 'aria-label': 'Parameter name', placeholder: 'Name', disabled: locked,
             title: locked ? 'The workbook reads this parameter by name' : null, class: err.name ? 'invalid' : null,
             oninput: ev => { p.ParameterName = ev.target.value; validate(); refresh(); } });
-          const valIn = h('input', { value: p.value, 'aria-label': (p.ParameterName || 'Parameter') + ' value', placeholder: 'Value',
-            inputmode: NUMERIC_UNITS.includes(p.Unit) ? 'decimal' : null, class: err.value ? 'invalid' : null,
-            oninput: ev => { p.value = ev.target.value; validate(); refresh(); } });
+          const kp = kindParam(p.ParameterName);
+          const valIn = kp && kp.choices
+            ? h('select', { 'aria-label': (p.ParameterName || 'Parameter') + ' value', class: err.value ? 'invalid' : null, onchange: ev => { p.value = ev.target.value; validate(); refresh(); } },
+              [...new Set([...kp.choices, p.value].filter(Boolean))].map(c => h('option', { value: c, selected: p.value === c }, c)))
+            : h('input', { value: p.value, 'aria-label': (p.ParameterName || 'Parameter') + ' value', placeholder: 'Value',
+              inputmode: NUMERIC_UNITS.includes(p.Unit) ? 'decimal' : null, class: err.value ? 'invalid' : null,
+              oninput: ev => { p.value = ev.target.value; validate(); refresh(); } });
           const affix = { '%': '%', days: 'days', '£': '£' }[p.Unit];
           const valWrap = affix === '£' ? h('div.input-wrap.prefix', h('span.affix', '£'), valIn)
             : affix ? h('div.input-wrap', valIn, h('span.affix', affix)) : valIn;
@@ -241,7 +339,12 @@ T.screens = T.screens || {};
           rows.length ? h('div.param-head', h('span', 'Name'), h('span', 'Value'), h('span', 'Unit')) : null,
           ...rows,
           rows.length ? null : h('p.empty.small', 'No parameters yet.'),
-          h('button.small', { onclick: () => { draft.params.push(blankParam()); renderDetail(); const ins = detail.querySelectorAll('.pe-name input'); if (ins.length) ins[ins.length - 1].focus(); } }, '+ Add parameter'),
+          h('div.toolbar',
+            h('button.small', { onclick: () => { draft.params.push(blankParam()); renderDetail(); const ins = detail.querySelectorAll('.pe-name input'); if (ins.length) ins[ins.length - 1].focus(); } }, '+ Add parameter'),
+            // the kind's other parameters, one click each (only one of a pair such as per unit / % of sales)
+            ...(kindOf(draft.TermTypeID) ? kindOf(draft.TermTypeID).params.filter(kp => !draft.params.some(p => p.ParameterName.trim().toLowerCase() === kp.name.toLowerCase()))
+              .filter(kp => !(kindOf(draft.TermTypeID).oneOf || []).includes(kp.unit) || !draft.params.some(p => (kindOf(draft.TermTypeID).oneOf || []).includes(p.Unit)))
+              .map(kp => h('button.small', { title: kp.help || null, onclick: () => { draft.params.push(blankParam(kp.name, kp.unit, kp.choices ? kp.choices[0] : '')); validate(); renderDetail(); } }, '+ ' + kp.name)) : [])),
           errors.params ? h('p.field-error', errors.params) : null,
           required.length ? h('p.hint', `${typeName(draft.TermTypeID)} terms need ${required.map(r => '“' + r + '”').join(' and ')}: the workbook reads ${required.length > 1 ? 'them' : 'it'} by name.`) : null
         );
@@ -286,6 +389,9 @@ T.screens = T.screens || {};
         const required = (T.REQUIRED_TERM_PARAMS[typeName(draft.TermTypeID)] || []).map(r => r[0]);
         const missing = required.filter(r => !draft.params.some(p => p.ParameterName.trim() === r));
         if (missing.length) errors.params = `Needs ${missing.map(m => '“' + m + '”').join(' and ')}`;
+        const kind = kindOf(draft.TermTypeID);
+        if (kind && kind.oneOf && kind.oneOf.every(u => draft.params.some(p => p.Unit === u))) errors.params = 'Use either an amount per unit or a share of sales, not both';
+        if (kind && kind.oneOf && !kind.oneOf.some(u => draft.params.some(p => p.Unit === u))) errors.params = 'Needs an amount per unit (£) or a share of sales (%)';
         return Object.keys(errors).length === 0;
       }
 
@@ -301,7 +407,7 @@ T.screens = T.screens || {};
         detail.querySelectorAll('.param-edit').forEach((row, i) => {
           const e = errors['p' + i] || {};
           row.querySelector('.pe-name input').classList.toggle('invalid', !!e.name);
-          row.querySelector('.pe-value input').classList.toggle('invalid', !!e.value);
+          row.querySelector('.pe-value input, .pe-value select').classList.toggle('invalid', !!e.value);
           row.querySelector('.pe-unit select').classList.toggle('invalid', !!e.unit);
           let fe = row.querySelector('.pe-error');
           const text = [e.name, e.value, e.unit].filter(Boolean).join(' · ');
@@ -362,6 +468,7 @@ T.screens = T.screens || {};
       }
 
       async function remove() {
+        if (data.DefaultTerms && data.DefaultTerms.rows.some(r => r.TermID === draft.TermID)) { T.toast('This term is a default term: remove it from Default terms first', 'bad'); return; }
         if (!(await T.confirm(`Delete the term “${draft.Name}” and its parameters? This can't be undone here (use Excel's Undo straight away if needed).`, { title: 'Delete', ok: 'Delete', danger: true }))) return;
         try {
           const ids = (data.paramsByTerm.get(draft.TermID) || []).map(p => p.TermParamID);

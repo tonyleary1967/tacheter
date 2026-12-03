@@ -106,6 +106,7 @@ window.T = window.T || {};
       if (!records.length) return;
       return Excel.run(async ctx => {
         const t = ctx.workbook.tables.getItem(tableName);
+        t.clearFilters();   // Excel won't add rows to a filtered table ("would move cells in a table")
         const header = t.getHeaderRowRange().load('values');
         const body = t.getDataBodyRange().load('formulas');
         await ctx.sync();
@@ -218,6 +219,7 @@ window.T = window.T || {};
     async replaceRows(tableName, records, formats) {
       return Excel.run(async ctx => {
         const t = ctx.workbook.tables.getItem(tableName);
+        t.clearFilters();   // a filter someone left on (e.g. the Ledger) would stop the rows being replaced
         const header = t.getHeaderRowRange().load('values');
         const body = t.getDataBodyRange().load('rowCount');
         await ctx.sync();
@@ -542,6 +544,7 @@ window.T = window.T || {};
       if (!keysToDelete.length) return;
       return Excel.run(async ctx => {
         const t = ctx.workbook.tables.getItem(tableName);
+        t.clearFilters();   // Excel won't delete rows from a filtered table
         const keys = t.columns.getItem(keyCol).getDataBodyRange().load('values');
         const body = t.getDataBodyRange().load('formulas');
         await ctx.sync();

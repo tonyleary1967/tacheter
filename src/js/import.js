@@ -300,24 +300,15 @@ window.T = window.T || {};
     return d;
   };
 
-  /** Currency, returns and unit fee for a new order from the customer's contract terms (as the Orders screen does) */
+  /** A new order's currency from the customer's contract terms. Returns and unit fee are left blank: the order then
+   *  uses the customer's terms live (Budget and Forecast), and an actual takes only what's on it. */
   function termDefaults(d, entityId) {
-    const out = { Currency: null, 'Returns Enabled': false, 'Returns Pct': null, 'Returns Days': null, 'Unit Fee': 0, 'Unit Fee Basis': '£/unit' };
+    const out = { Currency: null, 'Returns Enabled': null, 'Returns Pct': null, 'Returns Days': null, 'Unit Fee': null, 'Unit Fee Basis': null };
     if (!entityId) return out;
     const terms = d.EntityContracts.rows.filter(l => l.EntityID === entityId).map(l => d.termById.get(l.TermID)).filter(Boolean);
     const params = t => d.TermParameters.rows.filter(p => p.TermID === t.TermID);
-    const ofType = type => terms.find(t => (t.TermType || '') === type);
-    const cur = ofType('Currency');
+    const cur = terms.find(t => (t.TermType || '') === 'Currency');
     if (cur) { const p = params(cur).find(x => x.ParameterName === 'Currency'); if (p) out.Currency = p.ParameterValue; }
-    const ret = ofType('Returns');
-    if (ret) {
-      out['Returns Enabled'] = true;
-      const pp = params(ret);
-      const pc = pp.find(x => x.Unit === '%'), dy = pp.find(x => x.Unit === 'days');
-      out['Returns Pct'] = pc ? T.num(pc.ParameterValue) : null; out['Returns Days'] = dy ? T.num(dy.ParameterValue) : null;
-    }
-    const fee = ofType('Fee');
-    if (fee) { const f = params(fee).find(x => x.Unit === '£' || x.Unit === '%'); if (f) { out['Unit Fee Basis'] = f.Unit === '%' ? '%' : '£/unit'; out['Unit Fee'] = T.num(f.ParameterValue) || 0; } }
     return out;
   }
 

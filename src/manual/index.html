@@ -114,7 +114,7 @@
     <header class="cover">
       <h1>Tacheter</h1>
       <div class="tagline">Business modelling and forecasting in Excel: user manual</div>
-      <div class="meta">Edition 1.4 · December 2026 · Covers the panel version of 3 December 2026</div>
+      <div class="meta">Edition 1.5 · December 2026 · Covers the panel version of 3 December 2026</div>
     </header>
 
     <div id="print-contents"><h2 style="page-break-before:auto">Contents</h2><ol></ol></div>
@@ -269,19 +269,33 @@
       <ul>
         <li><b>Name</b> and <b>Type</b>: the type is one of Payment, Returns, Fee, Penalty, Interest, Period or Currency.</li>
         <li><b>Applies to</b>: customers, suppliers or all.</li>
-        <li><b>Parameters</b>: the values of the term, each with a unit (%, days, £, number or text). Some types need particular parameters, and the screen tells you which. For example, a Payment term needs <i>Days to pay</i>.</li>
+        <li><b>Parameters</b>: the values of the term, each with a unit (%, days, £, number or text). A new term starts with the parameters its type needs, and buttons add its other parameters. The screen also says what the type does in the model.</li>
         <li><b>Used by</b> shows which customers and suppliers have the term.</li>
       </ul>
       <p>Different values mean a different term. For example, <i>30 days</i> and <i>60 days</i> are two Payment terms.</p>
+      <table>
+        <tr><th>Type</th><th>Parameters</th><th>What it does in the model</th></tr>
+        <tr><td>Payment</td><td>Days to pay · Counted from (Invoice date or End of month)</td><td>When each invoice is paid. <i>60 days, End of month</i> pays an invoice of 15 March on 30 May (31 March + 60 days). Used for customers, suppliers and overheads.</td></tr>
+        <tr><td>Returns</td><td>Max returns (%) · Return window (days after shipment)</td><td>Budget and Forecast orders expect this share back, credited when the window closes and taken off what the customer pays.</td></tr>
+        <tr><td>Fee</td><td>Amount per unit (in the order's currency) <i>or</i> Share of sales (%) · Unit name</td><td>Budget and Forecast orders pay the fee, taken off what the customer pays.</td></tr>
+        <tr><td>Currency</td><td>Currency</td><td>The default currency of the customer's or supplier's entries.</td></tr>
+        <tr><td>Interest, Penalty, Period</td><td>Your own</td><td>Not used by the model yet.</td></tr>
+      </table>
+      <h4 id="default-terms">Default terms</h4>
+      <p><span class="ui">Default terms…</span> sets terms that apply to every customer (or supplier) of a type, or to all of them, when their own contract has no term of that kind. For example: all Key Account customers pay in 60 days, and every customer has 50% sale or return. Each default can have From and To dates.</p>
+      <div class="box note"><b class="lbl">Which term applies</b>For each kind of term, Tacheter takes the first of: the order's own value (returns and unit fee) → the customer's or supplier's own contract, in force on the order date → the default for their type → the default for all customers or all suppliers.</div>
+      <p>Terms are <b>live</b>: Budget and Forecast orders aren't given a copy of the terms. Each uses the terms in force on its order date, as they stand when the model is built, so changing a term, a contract or a default changes the plan at the next Build model. Actual orders take only what's on the order (their payment date still follows the payment term).</p>
 
       <h3 id="entities">Customers and suppliers</h3>
       <p>Customers and suppliers share one screen. Choose a relationship (Customer or Supplier) when you add one; it can't be changed afterwards because it sets the ID (C… or V…).</p>
       <ul>
         <li><b>Name</b>, <b>Type</b> (for example Retailer, Fairs or Manufacturer: the types are in the EntityTypes list) and <b>Status</b> (Target, Current, On Stop, Red, Amber, Green).</li>
         <li><b>Currency</b>: their default currency. It is kept as the <i>Currency</i> term in their contract (a <i>Trading currency</i> term is made for a currency that has none yet). Their orders, element sources and overheads start in it.</li>
-        <li><b>Contract terms</b>: pick terms from the library with <i>Add a term…</i> and remove them with ×. The customer's payment days come from these terms.</li>
+        <li><b>Contract terms</b>: pick terms from the library with <i>Add a term…</i> and remove them with ×. Each term has optional <b>From</b> and <b>To</b> dates; blank means always.</li>
+        <li>Under the terms, <i>From the defaults</i> lists the default terms that fill in any kind the contract leaves out.</li>
       </ul>
-      <p>Without a Payment term, a customer or supplier is treated as paying immediately, plus any debtor or creditor delay set in the parameters.</p>
+      <p><b>A new contract from a date.</b> Add the new term. If one of that kind already applies, Tacheter asks whether to <i>Replace it</i> (for every order) or <i>Keep both</i>. Keep both gives the new term a From date of the 1st of next month and the old one a To date of the day before; change the dates to when the new contract starts. Orders dated before the change keep the old term. Two terms of the same kind can't cover the same dates.</p>
+      <p>Without a Payment term of their own or from the defaults, a customer or supplier is treated as paying immediately, plus any debtor or creditor delay set in the parameters.</p>
 
       <h3 id="products">Products</h3>
       <p>The Products screen has two views: <span class="ui">Products</span> and <span class="ui">Elements</span>.</p>
@@ -318,11 +332,14 @@
         <tr><th>Card</th><th>What you enter</th></tr>
         <tr><td>Order</td><td>Type (Sale or Return) · Status (which sets the scenario) · Version · Order date · Frequency (Lump-Sum, Monthly or Quarterly) and Repeats · Description</td></tr>
         <tr><td>Customer and product</td><td>Start typing to search: a product can be found by its SKU or its name. Quantity and currency: the order starts in the customer's currency and is kept in the currency chosen. The customer's terms are shown under their name.</td></tr>
-        <tr><td>Pricing</td><td>Cost per unit and list price (from the product; when the order's currency differs from the product's, the list price is converted at today's rate, kept with the order and can be changed) · Discount % · or <i>Override sell price</i> · Unit fee and Licence fee (per unit or %) · Returns: tick <i>Customer can return unsold stock</i> and give the % expected back and the return window in days</td></tr>
+        <tr><td>Pricing</td><td>Cost per unit and list price (from the product; when the order's currency differs from the product's, the list price is converted at today's rate, kept with the order and can be changed) · Discount % · or <i>Override sell price</i> · Licence fee (per unit or %) · <b>Unit fee</b>: <i>From the customer's terms</i>, or <i>Set for this order</i> (per unit or %) · <b>Returns of unsold stock</b>: <i>From the customer's terms</i>, <i>Set for this order</i> (the % expected back and the return window in days) or <i>No returns</i>. Under each choice, the screen shows what the terms currently give.</td></tr>
         <tr><td>Dates</td><td>Delivery is the order date + the product lead time, unless you tick <i>Set the delivery date</i> · Ship after delivery (days). The strip below shows delivery, shipment, when the supplier is paid and when the customer pays.</td></tr>
       </table>
       <p>The <b>Order summary</b> shows revenue, returns, product cost, fees, gross profit and margin as you type.</p>
       <p><b>Repeats</b>: a Monthly order with 12 repeats is the same order placed every month for a year, starting on the order date.</p>
+      <p><b>Terms on orders.</b> A new order uses the customer's terms (see <a href="#default-terms">which term applies</a>), so a later change to their contract updates it. The terms in force on the order date apply, and each repeat uses the terms in force on its own date. Choose <i>Set for this order</i> only for an order agreed on different terms. Actual orders use only what's on the order.</p>
+      <p>Orders entered before 3 December 2026 have the returns and fee of that time typed on them. Above the order list, <span class="ui">Use contract terms for n orders…</span> clears them from the Budget and Forecast orders shown, so those orders follow the terms from then on.</p>
+      <div class="box note"><b class="lbl">Excel's own columns</b>The Orders sheet's Returns Value, Unit Fees, Gross Profit and Customer Settlement Date columns show only what's typed on the order. Build model works out the terms (with end-of-month, dated contracts and defaults), so the reports are the place to see their full effect.</div>
 
       <h3 id="import">Import data</h3>
       <p>Import data brings records in from QuickBooks Online, a CSV or text file, or cells selected in Excel. Nothing is written until you click <span class="ui">Import</span>, and every import can be undone.</p>
@@ -541,6 +558,7 @@
         <tr><td>1.2</td><td>02/12/2026</td><td>Installing Tacheter on a Mac, on the web and on Windows; adding a new user.</td></tr>
         <tr><td>1.3</td><td>02/12/2026</td><td>Removing parts left over from earlier versions; saving as .xlsx without macros.</td></tr>
         <tr><td>1.4</td><td>03/12/2026</td><td>Currencies: amounts kept in the currency entered; default currencies for customers, suppliers and products; converted list prices on orders; reports in any currency; suppliers paid on their own terms.</td></tr>
+        <tr><td>1.5</td><td>03/12/2026</td><td>Contract terms: what each type of term does; end-of-month payment; dated contracts; default terms by customer or supplier type; live returns, fees and payment on orders; <i>Use contract terms</i> for older orders.</td></tr>
       </table>
       <p class="muted">To make a PDF, click <b>Print or save as PDF</b> at the top of the page and choose <i>Save as PDF</i> (or <i>Microsoft Print to PDF</i>) as the printer.</p>
     </section>
