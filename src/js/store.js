@@ -366,6 +366,32 @@ window.T = window.T || {};
       });
     }
 
+    /** Removes unused parts of older workbooks (T.OLD_PARTS in setup.js): names, sheet-level names [sheet, name],
+     *  cells (cleared only while cell `when[0]` still matches `when[1]`), then sheets. Returns { removed } */
+    async removeOldParts(parts) {
+      return Excel.run(async ctx => {
+        let removed = 0;
+        const names = (parts.names || []).map(n => ctx.workbook.names.getItemOrNullObject(n));
+        const sheetOf = {};
+        const sheet = s => sheetOf[s] || (sheetOf[s] = ctx.workbook.worksheets.getItemOrNullObject(s));
+        for (const c of parts.cells || []) sheet(c.s);
+        for (const [s] of parts.sheetNames || []) sheet(s);
+        for (const s of parts.sheets || []) sheet(s);
+        await ctx.sync();
+        names.forEach(n => { if (!n.isNullObject) { n.delete(); removed++; } });
+        const scoped = (parts.sheetNames || []).filter(([s]) => !sheetOf[s].isNullObject).map(([s, n]) => sheetOf[s].names.getItemOrNullObject(n));
+        const checks = (parts.cells || []).filter(c => !sheetOf[c.s].isNullObject).map(c => ({ c, r: sheetOf[c.s].getRange(c.when[0]).load('formulas') }));
+        await ctx.sync();
+        scoped.forEach(n => { if (!n.isNullObject) { n.delete(); removed++; } });
+        for (const { c, r } of checks) if (c.when[1].test(String(r.formulas[0][0]))) { sheetOf[c.s].getRange(c.a).clear(Excel.ClearApplyTo.all); removed++; }
+        await ctx.sync();
+        for (const s of parts.sheets || []) if (!sheetOf[s].isNullObject) { sheetOf[s].delete(); removed++; }
+        await ctx.sync();
+        await recalcIfManual(ctx);
+        return { removed };
+      });
+    }
+
     /** Set-up, step 1: a template table (template.js) with its header, number formats and seed rows - no formulas yet,
      *  as they may use tables and names made later. Returns false if the table is there already. */
     async buildTable(spec, rows) {
@@ -573,6 +599,11 @@ window.T = window.T || {};
       return true;
     }
     async finishTable() {}
+    async removeOldParts(parts) {
+      let removed = 0;
+      for (const n of parts.names || []) if (this.names && n in this.names) { delete this.names[n]; removed++; }
+      return { removed };
+    }
     async inspectTables(specs) {
       return specs.filter(s => this.tables[s.name]).map(s => ({ name: s.name, gaps: [], darkHeader: false,
         missingCols: s.columns.filter(c => c.input && !this.tables[s.name].columns.includes(c.n)).map(c => c.n) })).filter(r => r.missingCols.length);

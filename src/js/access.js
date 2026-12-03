@@ -261,7 +261,7 @@ window.T = window.T || {};
   /** Refuses writes the signed-in user's role doesn't allow on the screen on show. Table set-up
    *  (ensureTable, ensureColumns) is always allowed: it only creates what's missing. */
   T.guardStore = function (store) {
-    const writes = ['addRows', 'updateRows', 'deleteRows', 'writeValues', 'replaceRows', 'writeSheet', 'setNames', 'ensureNames', 'buildTable', 'finishTable', 'writeCells', 'setWidths', 'repairTable'];
+    const writes = ['addRows', 'updateRows', 'deleteRows', 'writeValues', 'replaceRows', 'writeSheet', 'setNames', 'ensureNames', 'buildTable', 'finishTable', 'writeCells', 'setWidths', 'repairTable', 'removeOldParts'];
     for (const m of writes) {
       if (!store[m]) continue;
       const orig = store[m].bind(store);

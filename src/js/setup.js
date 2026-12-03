@@ -19,6 +19,31 @@ T.screens = T.screens || {};
   ];
   const tableSpec = name => T.TEMPLATE.tables.find(t => t.name === name);
 
+  /** Parts of V10/V11 workbooks that nothing uses any more (docs/cleanup-proposal.md, removed from V12 on 02/12/2026).
+   *  Cells are only cleared while they still hold what's expected (when), so a reused cell is never touched. */
+  T.OLD_PARTS = {
+    sheets: ['Commentary'],
+    names: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Budget', 'LAUNCH', 'OpeningEqStock',
+      '_PM_DAY', '_PM_MONTH', '_PM_ANNUAL', '_REPUNITS_BUDGET', '_Return', '_Sale', '_SPAOld', '_CPAOld', '_StartYear', '_RepMonth',
+      '_Customers', '_Suppliers', '_CustType', '_SuppTypes', '_CTerms', '_CTType', '_Products', '_Elements', '_MatchedElements'],
+    sheetNames: [['FX', '_CostTypes'], [DASH, 'Print_Area']],
+    cells: [
+      { s: DASH, a: 'B5:H5', when: ['B5', /^Start Year$/] },
+      { s: DASH, a: 'B8:H9', when: ['B8', /^Report Month$/] },
+      { s: 'FX', a: 'G4:G5', when: ['G5', /^=UNIQUE\(/] },
+      { s: 'FX', a: 'B5', when: ['B5', /^=UNIQUE\(#REF!\)$/] },
+      { s: 'FX', a: 'F5', when: ['F5', /^=UNIQUE\(Fx\[Currency\]\)$/] },
+      { s: 'FX', a: 'J5', when: ['J5', /^=UNIQUE\(#REF!\)$/] },
+      ...[['B', '_Customers'], ['C', '_Suppliers'], ['H', '_CustType'], ['I', '_SuppTypes'], ['L', '_CTerms'], ['N', '_CTType'],
+        ['R', '_Products'], ['T', '_Elements'], ['W', '_MatchedElements']].map(([c, n]) => ({ s: 'Lists', a: `${c}4:${c}5`, when: [`${c}4`, new RegExp('^' + n + '$')] }))
+    ]
+  };
+  /** The old parts this workbook still has: { sheets, names } (cells are checked when removing) */
+  function oldPartsIn(inv) {
+    const sheets = new Set(inv.sheets || []), names = new Set(inv.names || []);
+    return { sheets: T.OLD_PARTS.sheets.filter(s => sheets.has(s)), names: T.OLD_PARTS.names.filter(n => names.has(n)) };
+  }
+
   /** Which template tables and names the workbook lacks. blank: none of the main tables are there. */
   T.workbookStatus = async function (store) {
     if (!store.inventory || !T.TEMPLATE) return { missingTables: [], missingNames: [], blank: false, complete: true };
@@ -29,7 +54,9 @@ T.screens = T.screens || {};
     // tables that are there but have lost formulas or have unreadable headings
     let repairs = [];
     if (store.inspectTables) { try { repairs = await store.inspectTables(T.TEMPLATE.tables.filter(t => have.has(t.name))); } catch (e) { console.warn('Table check skipped', e); } }
+    const old = oldPartsIn(inv);
     return { missingTables, missingNames, repairs, sheets: inv.sheets, blank: T.CORE_TABLES.every(n => !have.has(n)),
+      oldParts: old.sheets.length || old.names.length ? old : null,
       complete: !missingTables.length && !missingNames.length && !repairs.length };
   };
   const noteText = note => String(note).replace(/Bold blue headers/g, 'Bold headers');
@@ -156,6 +183,38 @@ T.screens = T.screens || {};
     });
   }
 
+  /** Card offering to remove the old V10/V11 parts; also says when the file is still a macro workbook (.xlsm) */
+  function oldPartsCard(store, st, onDone) {
+    const url = String((window.Office && Office.context && Office.context.document && Office.context.document.url) || '');
+    const xlsm = /\.xlsm(\?|$)/i.test(url);
+    const old = st.oldParts;
+    if (!old && !xlsm) return null;
+    const status = h('p.status');
+    const list = old ? [old.sheets.length ? `the ${old.sheets.join(', ')} sheet` : null,
+      old.names.length ? `${old.names.length} unused name${old.names.length === 1 ? '' : 's'}` : null,
+      'unused rows on the Dashboard and unused lists on the Lists sheet'].filter(Boolean) : [];
+    const go = old ? h('button.danger', { onclick: run }, 'Remove old parts') : null;
+    async function run() {
+      const ok = await T.confirm(`Remove ${list.join(', ')}? They're left over from the first versions of the workbook and nothing in Tacheter uses them. Your entries are not changed. To keep a copy first, save the workbook under another name.`,
+        { title: 'Remove old parts', ok: 'Remove', cancel: 'Keep them' });
+      if (!ok) return;
+      go.disabled = true; status.className = 'status'; status.textContent = 'Removing…';
+      try {
+        const r = await store.removeOldParts(Object.assign({}, T.OLD_PARTS, { sheets: old.sheets, names: old.names }));
+        T.toast(`Removed ${r.removed} old part${r.removed === 1 ? '' : 's'}`);
+        onDone();
+      } catch (err) {
+        console.error(err); go.disabled = false; status.className = 'status bad';
+        status.textContent = 'Couldn’t remove them: ' + (err.message || err);
+      }
+    }
+    return h('section.card',
+      h('h3', 'Left over from earlier versions'),
+      old ? h('p', 'This workbook still has ' + list.join(', ') + '. Nothing uses them, so they can be removed.') : null,
+      xlsm ? h('p.small', 'This file is a macro workbook (.xlsm). Tacheter doesn’t use macros, so you can drop the old ones: in Excel choose File → Save As (or Save a Copy) → Excel Workbook (.xlsx). The file then opens without a macro warning, on Windows, Mac and the web alike.') : null,
+      old ? h('div.toolbar', { 'data-write': '' }, go) : null, status);
+  }
+
   // ======================================================================= Administration > Workbook set-up
   T.screens.setup = {
     async mount(root, store) {
@@ -185,7 +244,8 @@ T.screens = T.screens || {};
               r.gaps.length ? `calculations missing in ${r.gaps.map(g => g.n).join(', ')}` : null,
               r.darkHeader ? 'column headings hard to read' : null].filter(Boolean).join('; ')))) : null),
           st.complete ? h('p.hint', 'To start another business or entity, create a new blank workbook in Excel, open Tacheter in it and it will offer to set it up.')
-            : h('section.card', h('h3', repairs.length && !st.missingTables.length && !st.missingNames.length ? 'Repair' : 'Add what’s missing'), h('div', { 'data-write': '' }, setupForm(store, st, () => draw()))));
+            : h('section.card', h('h3', repairs.length && !st.missingTables.length && !st.missingNames.length ? 'Repair' : 'Add what’s missing'), h('div', { 'data-write': '' }, setupForm(store, st, () => draw()))),
+          oldPartsCard(store, st, () => draw()));
       }
       await draw();
       return { isDirty: () => false };
