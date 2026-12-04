@@ -9,7 +9,7 @@ T.screens = T.screens || {};
   'use strict';
   const { h } = T;
   const GRAINS = [['total', 'Total'], ['month', 'Month'], ['quarter', 'Quarter'], ['year', 'Year']];
-  const FILTER_DIMS = ['CustomerType', 'Customer', 'Product', 'Supplier', 'Status', 'Section', 'Line', 'Account', 'Source'];
+  const FILTER_DIMS = ['CustomerType', 'Customer', 'Product', 'Supplier', 'Status', 'Section', 'Line', 'Account', 'Source', 'Term'];
 
   const isoMonth = s => (s ? T.serialToIso(s).slice(0, 7) : '');
   const fromIsoMonth = v => (v ? T.isoToSerial(v + '-01') : null);

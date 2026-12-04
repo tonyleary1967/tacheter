@@ -157,7 +157,11 @@ window.T = window.T || {};
   };
 
   /** Term types where only one term applies at a time (several are fine if their dates don't overlap) */
-  T.SINGLE_TERM_TYPES = ['Payment', 'Currency', 'Returns', 'Fee'];
+  T.SINGLE_TERM_TYPES = ['Payment', 'Currency', 'Returns', 'Fee', 'Discount', 'Settlement discount', 'Rebate'];
+  /** Kinds that can be set as defaults for a type or for everyone (Commercial terms → Default terms) */
+  T.DEFAULTABLE_KINDS = ['Payment', 'Returns', 'Fee', 'Discount', 'Settlement discount', 'Rebate'];
+  /** Term types added to TermTypes when a workbook lacks them (step 3 kinds) */
+  T.NEW_TERM_TYPES = ['Discount', 'Settlement discount', 'Rebate'];
 
   // ---------- term kinds: what each type of term means to the model (docs/contract-terms-proposal.md) ----------
   /** kind (= TermType name) -> { for, used, effect, params: [{ name, unit, required, choices, help }] }.
@@ -170,6 +174,16 @@ window.T = window.T || {};
       params: [{ name: 'Max returns', unit: '%', required: true }, { name: 'Return window', unit: 'days', required: true, help: 'Days after shipment' }] },
     Fee: { for: 'Customer', used: true, effect: 'Budget and Forecast orders pay this fee (per unit, in the order’s currency, or a % of the order value), taken off what the customer pays.',
       params: [{ name: 'Amount per unit', unit: '£' }, { name: 'Share of sales', unit: '%' }, { name: 'Unit name', unit: 'text' }], oneOf: ['£', '%'] },
+    Discount: { for: 'Customer', used: true, effect: 'Budget and Forecast orders with no discount of their own get this much off the list price. Shown as Trade discounts under Revenue.',
+      params: [{ name: 'Discount', unit: '%', required: true, help: 'Off the list price' }] },
+    'Settlement discount': { for: 'All', used: true, effect: 'Budget and Forecast invoices that are paid early get this discount. The share that takes it is paid on the early date, less the discount: a finance cost on sales, finance income on purchases.',
+      params: [{ name: 'Discount', unit: '%', required: true }, { name: 'Paid within', unit: 'days', required: true, help: 'Days after the invoice' },
+        { name: 'Take-up', unit: '%', required: true, default: '100', help: 'The share of invoices paid early to take the discount (100% = all of them)' }] },
+    Rebate: { for: 'All', used: true, effect: 'A share of Budget and Forecast sales (or of product purchases from a supplier), accrued each month and paid at the end of each period. With a threshold, nothing is due for a period whose sales stay below it.',
+      params: [{ name: 'Rebate', unit: '%', required: true, help: 'Of net sales (sales less returns), or of purchases' },
+        { name: 'Paid', unit: 'text', choices: ['Yearly', 'Quarterly', 'Monthly'], help: 'Periods are counted from the plan start' },
+        { name: 'Threshold', unit: '£', help: 'Sales (or purchases) in a period, in the order’s currency, before any rebate is due. Once reached, the rebate applies to all of that period' },
+        { name: 'Days after period end', unit: 'days', help: 'When it’s paid (blank = 30)' }] },
     Currency: { for: 'All', used: true, effect: 'The default currency for orders, element sources and overheads. Each entry can still choose another.',
       params: [{ name: 'Currency', unit: 'text', required: true }] },
     Interest: { for: 'All', used: false, effect: 'Late payment: not used by the model yet (planned).',
@@ -188,6 +202,31 @@ window.T = window.T || {};
   T.ensureTermTables = async function (store) {
     try { await store.ensureColumns('EntityContracts', T.CONTRACT_DATE_COLUMNS); } catch (e) { /* no EntityContracts table (an empty workbook) */ }
     try { await store.ensureTable('Commercial Terms', 'DefaultTerms', T.TERM_TABLES.DefaultTerms, null, null, 'AH'); } catch (e) { /* not allowed or no sheet */ }
+    // the term types the model knows, added to older workbooks
+    try {
+      const tt = (await store.loadTables(['TermTypes'])).TermTypes.rows;
+      const have = new Set(tt.map(t => String(t.TermType || '').trim().toLowerCase()));
+      const ids = tt.map(t => t.TermTypeID);
+      const add = [];
+      for (const name of T.NEW_TERM_TYPES) {
+        if (have.has(name.toLowerCase())) continue;
+        const id = T.nextId(ids, 'TT', 2); ids.push(id);
+        add.push({ TermTypeID: id, TermType: name });
+      }
+      if (add.length) await store.addRows('TermTypes', add);
+    } catch (e) { /* no TermTypes table, or not allowed */ }
+  };
+
+  /** Case values that change a term: Parameter "Term|<TermID>|<parameter name>" */
+  T.TERM_CASE_PREFIX = 'Term|';
+  T.termCaseRef = (termId, paramName) => `${T.TERM_CASE_PREFIX}${termId}|${paramName}`;
+  T.parseTermCaseRef = ref => { const m = /^Term\|([^|]+)\|(.+)$/.exec(String(ref || '')); return m ? { termId: m[1], param: m[2] } : null; };
+  /** TermParameters rows with a case's term changes applied (values: the case's parameter values) */
+  T.termParamsForCase = function (rows, values) {
+    const over = new Map();
+    for (const [k, v] of Object.entries(values || {})) { const r = T.parseTermCaseRef(k); if (r) over.set(`${r.termId}|${r.param.toLowerCase()}`, v); }
+    if (!over.size) return rows;
+    return rows.map(p => { const k = `${p.TermID}|${String(p.ParameterName || '').trim().toLowerCase()}`; return over.has(k) ? Object.assign({}, p, { ParameterValue: over.get(k) }) : p; });
   };
 
   /** Payment date: from + days, or the end of from's month + days */
@@ -264,6 +303,29 @@ window.T = window.T || {};
         const f = find(entityId, 'Fee', date); if (!f) return null;
         const pu = byUnit(f.params, '£'), pc = byUnit(f.params, '%'), un = byName(f.params, 'Unit name');
         return { perUnit: pu ? num(pu.ParameterValue) : 0, pct: pu ? 0 : (pc ? num(pc.ParameterValue) : 0), unitName: un ? String(un.ParameterValue || '') : '', term: f.term, source: f.source };
+      },
+      /** trade discount { pct, term, source } or null */
+      discount(entityId, date) {
+        const f = find(entityId, 'Discount', date); if (!f) return null;
+        const p = byName(f.params, 'Discount') || byUnit(f.params, '%');
+        return { pct: p ? num(p.ParameterValue) || 0 : 0, term: f.term, source: f.source };
+      },
+      /** settlement discount { pct, days, takeUp, term, source } or null */
+      settlement(entityId, date) {
+        const f = find(entityId, 'Settlement discount', date); if (!f) return null;
+        const p = byName(f.params, 'Discount') || byUnit(f.params, '%'), d = byName(f.params, 'Paid within') || byUnit(f.params, 'days');
+        const t = byName(f.params, 'Take-up');
+        const take = t && num(t.ParameterValue) !== null ? num(t.ParameterValue) : 1;
+        return { pct: p ? num(p.ParameterValue) || 0 : 0, days: d ? num(d.ParameterValue) || 0 : 0, takeUp: Math.max(0, Math.min(1, take)), term: f.term, source: f.source };
+      },
+      /** rebate { pct, months (1, 3 or 12), threshold, days, term, source } or null */
+      rebate(entityId, date) {
+        const f = find(entityId, 'Rebate', date); if (!f) return null;
+        const p = byName(f.params, 'Rebate') || byUnit(f.params, '%'), pd = byName(f.params, 'Paid');
+        const th = byName(f.params, 'Threshold'), dd = byName(f.params, 'Days after period end');
+        const how = String(pd ? pd.ParameterValue || '' : '').toLowerCase();
+        return { pct: p ? num(p.ParameterValue) || 0 : 0, months: /month/.test(how) ? 1 : /quarter/.test(how) ? 3 : 12,
+          threshold: th ? num(th.ParameterValue) || 0 : 0, days: dd && num(dd.ParameterValue) !== null ? num(dd.ParameterValue) : 30, term: f.term, source: f.source };
       },
       currency(entityId, date) {
         const f = find(entityId, 'Currency', date); if (!f) return null;

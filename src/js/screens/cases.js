@@ -6,7 +6,7 @@ T.screens = T.screens || {};
 (function (T) {
   'use strict';
   const { h } = T;
-  const SUFFIX = { pct: '%', days: 'days', money: '£' };
+  const SUFFIX = { pct: '%', days: 'days', money: '£', number: '' };
 
   /** Creates the Cases sheet and tables if they aren't in the workbook yet */
   T.ensureCaseTables = async function (store) {
@@ -15,8 +15,30 @@ T.screens = T.screens || {};
     await store.ensureTable('Cases', 'CaseValues', T.CASE_TABLES.CaseValues, null, null, 'G');
   };
 
+  // the parameters a case can change: the Dashboard ones, plus the numbers in the contract terms the model uses
+  let caseParams = T.CASE_PARAMS;
   const paramByRef = new Map();
-  const param = ref => { if (!paramByRef.size) for (const p of T.CASE_PARAMS) paramByRef.set(p.ref, p); return paramByRef.get(ref); };
+  const param = ref => { if (!paramByRef.size) for (const p of caseParams) paramByRef.set(p.ref, p); return paramByRef.get(ref); };
+  const UNIT_KIND = { '%': 'pct', days: 'days', '£': 'money', number: 'number' };
+  /** [{ ref, label, kind, group }] and base values for the term parameters a case can change */
+  T.termCaseParams = function (tables) {
+    const out = [], base = {};
+    const typeName = new Map(((tables.TermTypes || {}).rows || []).map(t => [t.TermTypeID, t.TermType]));
+    const byTerm = new Map();
+    for (const p of ((tables.TermParameters || {}).rows || [])) { if (!byTerm.has(p.TermID)) byTerm.set(p.TermID, []); byTerm.get(p.TermID).push(p); }
+    const terms = ((tables.CommercialTerms || {}).rows || []).slice().sort((a, b) => String(a.Name).localeCompare(String(b.Name)));
+    for (const t of terms) {
+      const kind = T.TERM_KINDS[t.TermType || typeName.get(t.TermTypeID)];
+      if (!kind || !kind.used) continue;
+      for (const p of byTerm.get(t.TermID) || []) {
+        if (!UNIT_KIND[p.Unit] || !p.ParameterName) continue;
+        const ref = T.termCaseRef(t.TermID, String(p.ParameterName).trim());
+        out.push({ ref, label: `${t.Name}: ${p.ParameterName}`, kind: UNIT_KIND[p.Unit], group: 'Contract terms' });
+        base[ref] = p.ParameterValue;
+      }
+    }
+    return { params: out, base };
+  };
   const show = (p, v) => (v === null || v === undefined || v === '' ? '—' : p.kind === 'pct' ? T.formatPct(v, 2) : p.kind === 'money' ? T.formatMoney(v) : p.kind === 'days' ? `${v} days` : String(v));
   const toInput = (p, v) => (v === null || v === undefined || v === '' ? '' : p.kind === 'pct' ? String(+(Number(v) * 100).toFixed(6)) : String(v));
   const fromInput = (p, s) => { const x = T.num(s); return x === null ? null : p.kind === 'pct' ? +(x / 100).toFixed(8) : x; };
@@ -29,6 +51,12 @@ T.screens = T.screens || {};
         await T.ensureCaseTables(store);
         data = await store.loadTables(['Cases', 'CaseValues']);
         base = await store.readValues(T.CASE_PARAMS.map(p => p.ref));
+        let tt = {};
+        for (const n of ['CommercialTerms', 'TermParameters', 'TermTypes']) { try { Object.assign(tt, await store.loadTables([n])); } catch (e) { /* older workbook */ } }
+        const tp = T.termCaseParams(tt);
+        caseParams = T.CASE_PARAMS.concat(tp.params);
+        paramByRef.clear();
+        Object.assign(base, tp.base);
       }
       const valuesOf = id => data.CaseValues.rows.filter(r => r.CaseID === id);
 
@@ -77,7 +105,7 @@ T.screens = T.screens || {};
         const isNew = !draft.CaseID;
         const used = new Set(draft.values.map(v => v.ref));
         const groups = new Map();
-        for (const p of T.CASE_PARAMS) if (!used.has(p.ref)) { if (!groups.has(p.group)) groups.set(p.group, []); groups.get(p.group).push(p); }
+        for (const p of caseParams) if (!used.has(p.ref)) { if (!groups.has(p.group)) groups.set(p.group, []); groups.get(p.group).push(p); }
         const picker = h('select', { 'aria-label': 'Parameter to change', onchange: ev => { if (ev.target.value) { draft.values.push({ ref: ev.target.value, text: toInput(param(ev.target.value), base[ev.target.value]) }); validate(); renderDetail(); } } },
           h('option', { value: '' }, groups.size ? 'Change a parameter…' : 'All parameters are in this case'),
           [...groups].map(([g, ps]) => h('optgroup', { label: g }, ps.map(p => h('option', { value: p.ref }, p.label)))));
@@ -113,7 +141,7 @@ T.screens = T.screens || {};
                   h('span.field-error.cv-err', { 'data-e': 'v' + i }));
               })) : h('p.empty.small', 'No changes yet: this case would be the same as Base.'),
             picker,
-            h('p.hint', 'Changes apply to Budget and Forecast. Actuals are never adjusted, except by cash timing (delays, factoring) and payroll.')),
+            h('p.hint', 'Changes apply to Budget and Forecast. Actuals are never adjusted, except by cash timing (delays, factoring, payment terms) and payroll. Under Contract terms you can change a number in a term, such as a rebate %: every customer or supplier on that term gets the change in this case.')),
           h('div.action-bar',
             h('span.status#c_status_msg'), h('span.spacer'),
             isNew ? null : h('button.danger', { onclick: remove }, 'Delete'),

@@ -128,7 +128,7 @@ T.screens = T.screens || {};
         const required = T.REQUIRED_TERM_PARAMS[type] || [];
         const kind = T.TERM_KINDS[type];
         // a known kind: its own parameters (the first of a pair such as per unit / % of sales); otherwise copy another term of the type
-        const fromKind = kind ? kind.params.filter((p, i) => p.required || p.choices || (kind.oneOf && p.unit === kind.oneOf[0]) || (kind.oneOf && p.unit === 'text')).map(p => [p.name, p.unit, p.choices ? p.choices[0] : '']) : [];
+        const fromKind = kind ? kind.params.filter((p, i) => p.required || p.choices || (kind.oneOf && p.unit === kind.oneOf[0]) || (kind.oneOf && p.unit === 'text')).map(p => [p.name, p.unit, p.choices ? p.choices[0] : (p.default ?? '')]) : [];
         const sibling = data.CommercialTerms.rows.find(t => t.TermTypeID === draft.TermTypeID && (data.paramsByTerm.get(t.TermID) || []).length);
         const fromSibling = sibling && !kind ? data.paramsByTerm.get(sibling.TermID).map(p => [p.ParameterName, p.Unit]) : [];
         const seen = new Set();
@@ -203,7 +203,7 @@ T.screens = T.screens || {};
         T.clear(detail);
         validateDefaults();
         const types = rel => data.EntityTypes.rows.filter(t => t.Relationship === rel);
-        const termsFor = rel => data.CommercialTerms.rows.filter(t => (t.AppliesTo === 'All' || t.AppliesTo === rel) && ['Payment', 'Returns', 'Fee'].includes(typeName(t.TermTypeID)))
+        const termsFor = rel => data.CommercialTerms.rows.filter(t => (t.AppliesTo === 'All' || t.AppliesTo === rel) && T.DEFAULTABLE_KINDS.includes(typeName(t.TermTypeID)))
           .sort((a, b) => typeName(a.TermTypeID).localeCompare(typeName(b.TermTypeID)) || String(a.Name).localeCompare(String(b.Name)));
         const rowsEl = defaults.map((r, i) => h('tr',
           h('td', h('select', { 'aria-label': 'For', onchange: ev => { r.Relationship = ev.target.value; r.TypeID = ''; renderDefaults(); } },

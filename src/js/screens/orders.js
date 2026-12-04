@@ -53,13 +53,21 @@ T.screens = T.screens || {};
         data.terms = T.termResolver(Object.assign({}, data, extra));
       }
       const termTypeName = t => t.TermType || '';
+      /** a 0% discount on an order whose customer has a Discount term (0 was the old default, so the term should apply) */
+      const zeroDiscount = o => o.Discount !== null && o.Discount !== undefined && o.Discount !== '' && Number(o.Discount) === 0 && !bool(o['SP Override']) &&
+        !!data.terms.discount(o['Customer ID'], T.num(o['Order Date']) || T.dateToSerial(new Date()));
       const isPlan = d => ['Budget', 'Forecast'].includes(data.repType.get(d.Status));
       /** the terms that apply to the draft (null when there's no customer) */
       function liveTerms(d) {
         if (!d.CustomerID) return null;
         const od = T.isoToSerial(d.orderDate) || T.dateToSerial(new Date());
-        return { pay: data.terms.payment(d.CustomerID, od), returns: data.terms.returns(d.CustomerID, od), fee: data.terms.fee(d.CustomerID, od) };
+        const t = data.terms;
+        return { pay: t.payment(d.CustomerID, od), returns: t.returns(d.CustomerID, od), fee: t.fee(d.CustomerID, od),
+          discount: t.discount(d.CustomerID, od), settlement: t.settlement(d.CustomerID, od), rebate: t.rebate(d.CustomerID, od) };
       }
+      const discountText = r => (r ? `${T.formatPct(r.pct, 2)} off (${fromText(r)})` : 'none');
+      const settlementText = s => `${T.formatPct(s.pct, 2)} off if paid within ${s.days} days${s.takeUp < 1 ? `, taken on ${T.formatPct(s.takeUp, 0)} of invoices` : ''}`;
+      const rebateText = r => `${T.formatPct(r.pct, 2)} rebate, paid ${r.months === 1 ? 'monthly' : r.months === 3 ? 'quarterly' : 'yearly'}${r.threshold ? ` once sales pass ${T.formatMoney(r.threshold, 0)} in the period` : ''}`;
       const fromText = t => `${t.term.Name}${t.source !== 'contract' ? ', ' + T.termSourceText(t.source) : ''}`;
       const returnsText = r => (r ? `${T.formatPct(r.pct, 1)} within ${r.days} days (${fromText(r)})` : 'none');
       const feeText = (f, cur) => (f ? (f.pct ? `${T.formatPct(f.pct, 2)} of the order value` : `${T.formatMoney(f.perUnit, 2, cur)} per ${f.unitName ? f.unitName.toLowerCase() : 'unit'}`) + ` (${fromText(f)})` : 'none');
@@ -84,11 +92,11 @@ T.screens = T.screens || {};
         const own = T.num(d.listPrice);
         const rate = T.num(p.BaseCost) === null ? null : T.num(p.BaseCost) * f;
         const ssp = own ? own : (T.num(p.SSP) === null ? null : T.num(p.SSP) * f);
-        const disc = (T.num(d.discount) || 0) / 100;
+        // returns, unit fee and discount: the order's own, or the customer's terms (Budget and Forecast only)
+        const lt = liveTerms(d), plan = isPlan(d);
+        const disc = d.discountMode === 'own' ? (T.num(d.discount) || 0) / 100 : (plan && lt && lt.discount ? lt.discount.pct : 0);
         const spDisc = d.SPOverride ? T.num(d.ORSellPrice) : (ssp === null ? null : ssp * (1 - disc));
         const value = spDisc === null ? null : qty * spDisc * sign;
-        // returns and unit fee: the order's own, or the customer's terms (Budget and Forecast only)
-        const lt = liveTerms(d), plan = isPlan(d);
         const rt = d.returnsMode === 'own' ? { pct: (T.num(d.returnsPct) || 0) / 100, days: T.num(d.returnsDays) || 0 }
           : d.returnsMode === 'terms' && plan && lt && lt.returns ? lt.returns : null;
         const returns = value !== null && rt && d.Type === 'Sale' ? value * rt.pct : 0;
@@ -100,9 +108,12 @@ T.screens = T.screens || {};
         } else if (plan && lt && lt.fee) unitFees = lt.fee.pct ? (value === null ? null : value * lt.fee.pct) : qty * lt.fee.perUnit * sign;
         const lic = d.licenceBasis === '£/unit' ? T.num(d.licence) || 0 : (T.num(d.licence) || 0) / 100;
         const licence = d.licenceBasis === '£/unit' ? qty * lic * sign : (value === null ? null : (value - returns) * lic);
+        // rebate (if earned in the period) comes off net revenue; a settlement discount is a finance cost, below gross profit
+        const rebate = plan && lt && lt.rebate && value !== null ? (value - returns) * lt.rebate.pct : 0;
+        const settleDisc = plan && lt && lt.settlement && value !== null && value > 0 ? value * lt.settlement.takeUp * lt.settlement.pct : 0;
         const parts = [value, cost, unitFees, licence];
-        const gp = parts.some(x => x === null) ? null : value - returns - cost - unitFees - licence;
-        const net = value === null ? null : value - returns;
+        const net = value === null ? null : value - returns - rebate;
+        const gp = parts.some(x => x === null) ? null : net - cost - unitFees - licence;
 
         const orderDate = T.isoToSerial(d.orderDate);
         const delivery = d.DelOverride ? T.isoToSerial(d.orDelDate) : (orderDate === null ? null : orderDate + (T.num(p.LeadTime) || 0));
@@ -110,7 +121,7 @@ T.screens = T.screens || {};
         const returnsBy = rt && shipment !== null ? shipment + (rt.days || 0) : null;
         const custPays = shipment === null ? null : (lt && lt.pay ? T.payDate(shipment, lt.pay) : shipment + (T.num(c.PaymentDays) || 0)) + (T.num(settings._DebtorDelay) || 0);
         const suppPays = delivery === null ? null : delivery + (T.num(p.PayTerms) || 0) + (T.num(settings._CreditorDelay) || 0);
-        return { rate, ssp, spDisc, value, returns, net, cost, unitFees, licence, gp, margin: gp !== null && net ? gp / net : null,
+        return { rate, ssp, spDisc, value, returns, rebate, settleDisc, net, cost, unitFees, licence, gp, margin: gp !== null && net ? gp / net : null,
           delivery, shipment, returnsBy, custPays, suppPays, sign };
       }
 
@@ -146,7 +157,7 @@ T.screens = T.screens || {};
           .sort((a, b) => (T.num(b['Order Date']) || 0) - (T.num(a['Order Date']) || 0) || String(b.ID).localeCompare(String(a.ID)));
         count.textContent = rows.length > MAX_LIST ? `Showing ${MAX_LIST} of ${rows.length} - refine the search` : `${rows.length} order${rows.length === 1 ? '' : 's'}`;
         // Budget and Forecast orders with their own returns or fee values (copied from the terms before 03/12/2026)
-        const own = rows.filter(o => ['Budget', 'Forecast'].includes(data.repType.get(o.Status)) && OWN_COLS.some(c => !blankCell(o[c])));
+        const own = rows.filter(o => ['Budget', 'Forecast'].includes(data.repType.get(o.Status)) && (OWN_COLS.some(c => !blankCell(o[c])) || zeroDiscount(o)));
         T.clear(resetBox);
         if (own.length) resetBox.append(h('button.small', { onclick: () => resetToTerms(own), title: 'Clears the returns and unit fee typed on these orders, so the customers’ contract terms apply (and follow any change to them)' },
           `Use contract terms for ${own.length} order${own.length === 1 ? '' : 's'}…`));
@@ -179,6 +190,7 @@ T.screens = T.screens || {};
           CustomerID: str(o['Customer ID']), customerName: c ? c.Name : str(o['Customer ID']),
           ProductID: str(o['Product ID']), productName: p ? T.productLabel(p) : str(o['Product ID']),
           Quantity: str(o.Quantity), Currency: str(o.Currency), listPrice: str(o['List Price']), discount: pct(o.Discount),
+          discountMode: blankCell(o.Discount) ? 'terms' : 'own',
           SPOverride: bool(o['SP Override']), ORSellPrice: str(o['OR Sell Price']),
           DelOverride: bool(o['Del Override']), orDelDate: T.serialToIso(o['OR Del Date']), ShipmentOffset: str(o['Shipment Offset']),
           // blank on the order = the customer's terms, live
@@ -197,7 +209,7 @@ T.screens = T.screens || {};
           ID: null, orderDate: today.toISOString().slice(0, 10), Type: 'Sale',
           Status: scenario === 'Budget' ? 'Budget' : scenario === 'Actual' ? 'Firm' : 'Ordered', Version: version,
           OrderFreq: 'Lump-Sum', Repeats: '1', Description: '', CustomerID: '', customerName: '', ProductID: '', productName: '',
-          Quantity: '', Currency: data.base, listPrice: '', discount: '0', SPOverride: false, ORSellPrice: '', DelOverride: false, orDelDate: '', ShipmentOffset: '0',
+          Quantity: '', Currency: data.base, listPrice: '', discount: '', discountMode: 'terms', SPOverride: false, ORSellPrice: '', DelOverride: false, orDelDate: '', ShipmentOffset: '0',
           returnsMode: 'terms', returnsPct: '', returnsDays: '', feeMode: 'terms', unitFee: '', unitFeeBasis: '£/unit', licence: '0', licenceBasis: '%', EntryStatus: 'Active'
         };
       }
@@ -238,8 +250,10 @@ T.screens = T.screens || {};
         const parts = [];
         if (lt.pay) parts.push(`Pays ${lt.pay.days} days after ${lt.pay.eom ? 'the end of the invoice month' : 'invoice'} (${fromText(lt.pay)})`);
         else parts.push('No payment term');
+        if (lt.settlement) parts.push(`Settlement discount: ${settlementText(lt.settlement)}`);
+        if (lt.rebate) parts.push(rebateText(lt.rebate));
         for (const t of data.termsByEntity.get(d.CustomerID) || []) {
-          if (['Payment', 'Currency', 'Returns', 'Fee'].includes(termTypeName(t))) continue;
+          if (T.TERM_KINDS[termTypeName(t)] && T.TERM_KINDS[termTypeName(t)].used) continue;
           parts.push(t.Name);
         }
         return parts.join(' · ');
@@ -312,7 +326,7 @@ T.screens = T.screens || {};
               crossCurrency(draft)
                 ? field('List price', input('listPrice', null, { inputmode: 'decimal' }), { affix: orderCur(draft), hint: `The product is priced in ${prodCur(draft)}: converted at today’s rate and kept with the order. You can change it.` })
                 : ro('List price', 'o_ssp'),
-              field('Discount', input('discount', null, { inputmode: 'decimal', disabled: draft.SPOverride }), { affix: '%' }),
+              discountChoice(),
               h('div.field',
                 check('SPOverride', 'Override sell price', () => { if (draft.SPOverride && !draft.ORSellPrice) { const c = calc(Object.assign({}, draft, { SPOverride: false })); draft.ORSellPrice = c.spDisc === null ? '' : c.spDisc.toFixed(2); } }),
                 draft.SPOverride ? h('div.input-wrap.prefix', h('span.affix', T.curSymbol(orderCur(draft)).trim()), input('ORSellPrice', null, { inputmode: 'decimal', 'aria-label': 'Sell price', id: 'o_ORSellPrice' }))
@@ -343,6 +357,7 @@ T.screens = T.screens || {};
             h('dl.pl',
               h('dt', 'Revenue'), h('dd#o_s_value'),
               h('dt', 'Returns'), h('dd#o_s_returns'),
+              h('dt', 'Rebate'), h('dd#o_s_rebate'),
               h('dt.sub', 'Net revenue'), h('dd.sub#o_s_net'),
               h('dt', 'Product cost'), h('dd#o_s_cost'),
               h('dt', 'Unit fees'), h('dd#o_s_fees'),
@@ -390,6 +405,17 @@ T.screens = T.screens || {};
           [['terms', 'From the customer’s terms'], ['own', 'Set for this order'], ['none', 'No returns']].map(([v, l]) => h('option', { value: v, selected: draft.returnsMode === v }, l)));
         return h('div.field.span2', h('label', { for: 'o_returnsMode' }, 'Returns of unsold stock'), sel, h('span.hint#o_returns_hint'));
       }
+      /** Discount: the customer's terms (live) or this order's own */
+      function discountChoice() {
+        const sel = h('select', { id: 'o_discountMode', 'aria-label': 'Discount from', disabled: draft.SPOverride, onchange: ev => { draft.discountMode = ev.target.value;
+          if (draft.discountMode === 'own' && draft.discount === '') { const lt = liveTerms(draft); draft.discount = lt && lt.discount ? pct(lt.discount.pct) : '0'; }
+          validate(); renderDetail(); } },
+          [['terms', 'From the customer’s terms'], ['own', 'Set for this order']].map(([v, l]) => h('option', { value: v, selected: draft.discountMode === v }, l)));
+        if (draft.discountMode !== 'own') return h('div.field', h('label', { for: 'o_discountMode' }, 'Discount'), sel, h('span.hint#o_discount_hint'));
+        const val = input('discount', null, { inputmode: 'decimal', disabled: draft.SPOverride, 'aria-label': 'Discount %' });
+        val.id = 'o_discount';
+        return h('div.field', h('label', { for: 'o_discountMode' }, 'Discount'), sel, h('div.input-wrap', val, h('span.affix', '%')), h('span.field-error', { 'data-e': 'discount' }));
+      }
       /** Unit fee: the customer's terms (live) or this order's own */
       function feeChoice() {
         const sel = h('select', { id: 'o_feeMode', 'aria-label': 'Unit fee from', onchange: ev => { draft.feeMode = ev.target.value;
@@ -411,6 +437,7 @@ T.screens = T.screens || {};
         set('o_returns_hint', draft.returnsMode !== 'terms' ? (draft.returnsMode === 'none' ? 'No returns on this order, whatever the terms say' : 'This order’s own returns, whatever the terms say')
           : live('returns') || `Currently ${returnsText(lt.returns)}. Changes to the terms update this order.`);
         set('o_fee_hint', live('fee') || `Currently ${feeText(lt.fee, orderCur(draft))}. Changes to the terms update this order.`);
+        set('o_discount_hint', draft.SPOverride ? 'The sell price is overridden, so no discount applies' : live('discount') || `Currently ${discountText(lt.discount)}. Changes to the terms update this order.`);
         const cur = orderCur(draft);
         const money = v => (v === null || v === undefined ? '—' : T.formatMoney(v, 2, cur));
         set('o_rate', c.rate === null ? '—' : T.formatMoney(c.rate, 4, cur));
@@ -418,6 +445,7 @@ T.screens = T.screens || {};
         set('o_spdisc', c.spDisc === null ? '—' : T.formatMoney(c.spDisc, 2, cur) + ' after discount');
         set('o_s_value', money(c.value));
         set('o_s_returns', c.returns ? money(-c.returns) : '—');
+        set('o_s_rebate', c.rebate ? money(-c.rebate) : '—');
         set('o_s_net', money(c.net));
         set('o_s_cost', money(c.cost === null ? null : -c.cost));
         set('o_s_fees', c.unitFees ? money(-c.unitFees) : '—');
@@ -430,7 +458,9 @@ T.screens = T.screens || {};
         const reps = Math.max(1, T.num(draft.Repeats) || 1);
         set('o_s_note', !draft.ProductID ? 'Choose a product to see the figures.'
           : (reps > 1 ? `Per order. ${draft.OrderFreq === 'Lump-Sum' ? 'Placed' : 'Repeated ' + draft.OrderFreq.toLowerCase()} ${reps} times: revenue ${money(c.value === null ? null : c.value * reps)} in all. ` : '') +
-            'Before the scenario price and cost adjustments.');
+            'Before the scenario price and cost adjustments.' +
+            (c.rebate && lt.rebate.threshold ? ' The rebate is due only if the period’s sales reach the threshold.' : '') +
+            (c.settleDisc ? ` Settlement discounts expected: ${money(c.settleDisc)} (a finance cost, below gross profit).` : ''));
         set('o_d_delivery', T.formatDate(c.delivery) || '—');
         set('o_d_ship', T.formatDate(c.shipment) || '—');
         set('o_d_supp', T.formatDate(c.suppPays) || '—');
@@ -457,7 +487,7 @@ T.screens = T.screens || {};
         numIn('Quantity', { required: true, label: 'the quantity' });
         if (!errors.Quantity && T.num(draft.Quantity) <= 0) errors.Quantity = 'More than 0';
         numIn('Repeats', { min: 1, int: true, required: true, label: 'how many times' });
-        numIn('discount', { max: 100 });
+        if (draft.discountMode === 'own' && !draft.SPOverride) numIn('discount', { max: 100 });
         if (draft.SPOverride) numIn('ORSellPrice', { required: true, label: 'the sell price' });
         if (crossCurrency(draft)) numIn('listPrice', { required: true, label: 'the list price' });
         if (draft.feeMode === 'own') numIn('unitFee', draft.unitFeeBasis === '%' ? { max: 100 } : {});
@@ -488,7 +518,8 @@ T.screens = T.screens || {};
           'Order Date': T.isoToSerial(d.orderDate), Type: d.Type, Status: d.Status, Version: d.Version.trim() || null,
           'Order Freq': d.OrderFreq || null, Repeats: numOrNull(d.Repeats), Description: d.Description.trim() || null,
           'Customer ID': d.CustomerID, 'Product ID': d.ProductID, Quantity: numOrNull(d.Quantity), Currency: d.Currency || null, 'List Price': crossCurrency(d) ? numOrNull(d.listPrice) : null,
-          Discount: frac(d.discount) ?? 0,
+          // blank = the customer's Discount term, live
+          Discount: d.discountMode === 'own' ? frac(d.discount) ?? 0 : null,
           'SP Override': !!d.SPOverride, 'OR Sell Price': d.SPOverride ? numOrNull(d.ORSellPrice) : null,
           'Del Override': !!d.DelOverride, 'OR Del Date': d.DelOverride ? T.isoToSerial(d.orDelDate) : null,
           'Shipment Offset': numOrNull(d.ShipmentOffset) ?? 0,
@@ -532,11 +563,11 @@ T.screens = T.screens || {};
       /** clears the orders' own returns and fee values, so the live contract terms apply */
       async function resetToTerms(orders) {
         if (isDirty() && !(await T.confirmDiscard())) return;
-        if (!(await T.confirm(`Clear the returns and unit fee on ${orders.length} Budget and Forecast order${orders.length === 1 ? '' : 's'} (those shown in the list), so each uses its customer’s contract terms instead? Orders with “No returns” set also change.`,
+        if (!(await T.confirm(`Clear the returns and unit fee on ${orders.length} Budget and Forecast order${orders.length === 1 ? '' : 's'} (those shown in the list), so each uses its customer’s contract terms instead? Orders with “No returns” set also change. A 0% discount is cleared too where the customer has a discount term; other discounts typed on an order are kept.`,
           { title: 'Use contract terms', ok: 'Use contract terms' }))) return;
         try {
           const empty = Object.fromEntries(OWN_COLS.map(c => [c, null]));
-          await store.updateRows('Orders', 'ID', orders.map(o => ({ key: o.ID, values: empty })));
+          await store.updateRows('Orders', 'ID', orders.map(o => ({ key: o.ID, values: zeroDiscount(o) ? Object.assign({ Discount: null }, empty) : empty })));
           T.toast(`${orders.length} order${orders.length === 1 ? '' : 's'} now use the contract terms`);
           await load(); draft = null; original = null; renderList(); renderDetail();
         } catch (e) { T.toast('Couldn’t change the orders: ' + (e.message || e), 'bad'); }

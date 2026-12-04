@@ -16,7 +16,7 @@ window.T = window.T || {};
 
   // The detail columns come last: Ledger tables built before 28/11/2026 have only the first 13, and get the rest added.
   T.LEDGER_COLUMNS = ['Scenario', 'Version', 'Source', 'SourceID', 'Section', 'Line', 'Account', 'Period', 'Amount', 'VAT', 'CashPeriod', 'Cash', 'Balance',
-    'Case', 'Customer', 'CustomerType', 'Product', 'Quantity', 'Supplier', 'Status', 'SKU', 'Currency'];
+    'Case', 'Customer', 'CustomerType', 'Product', 'Quantity', 'Supplier', 'Status', 'SKU', 'Currency', 'Term'];
   T.BASE_CASE = 'Base';
   T.SECTIONS_PL = ['Revenue', 'Cost of sales', 'Payroll', 'Overheads', 'Finance', 'Other income'];
 
@@ -46,7 +46,12 @@ window.T = window.T || {};
     const caseName = opts.caseName || T.BASE_CASE;
     const baseV = opts.baseValues || inputs.values;   // the workbook's own values, which its calculated order dates use
     const debtorShift = n(inputs.values._DebtorDelay) - n(baseV._DebtorDelay), creditorShift = n(inputs.values._CreditorDelay) - n(baseV._CreditorDelay);
-    const tb = inputs.tables, v = inputs.values;
+    const v = inputs.values;
+    let tb = inputs.tables;
+    // a case can change a term's parameters (CaseValues "Term|<TermID>|<parameter>")
+    if (tb.TermParameters && Object.keys(v).some(k => T.parseTermCaseRef(k))) {
+      tb = Object.assign({}, tb, { TermParameters: { rows: T.termParamsForCase(tb.TermParameters.rows, v) } });
+    }
     const rows = [], warnings = [], counts = {};
     const planStart = n(v._PlanStart), planEnd = n(v.Plan_End);
     const vatRate = n(v.VatRate);
@@ -97,13 +102,26 @@ window.T = window.T || {};
         CashPeriod: r.CashPeriod === null || r.CashPeriod === undefined ? null : T.monthStart(r.CashPeriod), Cash: round2(r.Cash || 0), Balance: r.Balance,
         Case: caseName, Customer: r.Customer || null, CustomerType: r.CustomerType || null, Product: r.Product || null,
         Quantity: r.Quantity ? Math.round(r.Quantity * 1000) / 1000 : null, Supplier: r.Supplier || null, Status: r.Status || null, SKU: r.SKU || null,
-        Currency: curOf(r.Currency)
+        Currency: curOf(r.Currency), Term: r.Term || null
       };
       if (row.Period === null) row.Period = row.CashPeriod;
       if (row.CashPeriod === null) row.CashPeriod = row.Period;
       if (row.Amount === 0 && row.VAT === 0 && row.Cash === 0 && !row.Quantity) return;
       rows.push(row);
       counts[r.Source] = (counts[r.Source] || 0) + 1;
+    }
+
+    // Rebates: sales (or purchases) are collected per customer or supplier, term, scenario, version and currency,
+    // then each period's total gives the rebate (nothing for a period below the threshold)
+    const rebates = new Map();
+    function rebateBase(rb, rel, b, month, amount, partyId) {
+      if (!amount) return;
+      const key = [rel, b.Scenario, b.Version || '', partyId, b.Currency, rb.term.TermID].join('|');
+      if (!rebates.has(key)) rebates.set(key, { rb, rel, months: new Map(),
+        base: { Scenario: b.Scenario, Version: b.Version, Source: 'Rebate', SourceID: partyId, Customer: rel === 'Customer' ? b.Customer : null, CustomerType: rel === 'Customer' ? b.CustomerType : null,
+          Supplier: rel === 'Supplier' ? b.Supplier : null, Currency: b.Currency, Term: rb.term.Name } });
+      const g = rebates.get(key), m = T.monthStart(month);
+      g.months.set(m, (g.months.get(m) || 0) + amount);
     }
 
     // ================================================================== orders
@@ -122,7 +140,9 @@ window.T = window.T || {};
       // Actuals take only what's on the order.
       const blank = x => x === null || x === undefined || x === '';
       const ownReturns = !blank(o['Returns Enabled']), ownFee = !blank(o['Unit Fee']) || !blank(o['Unit Fee Basis']);
+      const ownDiscount = !blank(o.Discount) || !!o['SP Override'];
       const liveTerms = terms && adj;
+      const cust = o['Customer ID'];
       const step = stepOf(o['Order Freq']);
       const times = step ? Math.max(1, Math.round(n(o.Repeats)) || 1) : 1;
       for (let k = 0; k < times; k++) {
@@ -130,43 +150,61 @@ window.T = window.T || {};
         const od = n(o['Order Date']) ? T.addMonths(o['Order Date'], k * step) : sh;   // terms valid on the order date apply
         // Customer pays: their payment term (days, or days after the end of the month) plus the debtor delay.
         // Without any payment term: the workbook's date, moved by a case's change in the debtor delay.
-        const pay = terms ? terms.payment(o['Customer ID'], od) : null;
+        const pay = terms ? terms.payment(cust, od) : null;
         const settle = pay ? T.payDate(sh, pay) + n(v._DebtorDelay)
           : ((o['Customer Settlement Date'] ? T.addMonths(o['Customer Settlement Date'], k * step) + debtorShift : null) ?? sh);
         const paySupp = (o['Purchase Settlement Date'] ? T.addMonths(o['Purchase Settlement Date'], k * step) + creditorShift : null) ?? sh;
-        let R = 0, retBy = sh, F = 0;
+        // Trade discount: the order's own (in its Order Value), or the customer's Discount term (plans only)
+        const dt = !ownDiscount && liveTerms ? terms.discount(cust, od) : null;
+        const D = dt ? V * n(dt.pct) : 0;
+        const Vn = V - D;   // the invoiced value, after any trade discount
+        let R = 0, retBy = sh, F = 0, rt = null, ft = null;
         if (ownReturns) {
           R = n(o['Returns Value']) * sp;
           retBy = o['Latest Returns Date'] ? T.addMonths(o['Latest Returns Date'], k * step) : sh;
         } else if (liveTerms && o.Type !== 'Return') {
-          const rt = terms.returns(o['Customer ID'], od);
-          if (rt) { R = V * n(rt.pct); retBy = sh + n(rt.days); }
+          rt = terms.returns(cust, od);
+          if (rt) { R = Vn * n(rt.pct); retBy = sh + n(rt.days); }
         }
         if (ownFee) F = n(o['Unit Fees']) * (o['Unit Fee Basis'] === '%' ? sp : 1);
         else if (liveTerms) {
-          const ft = terms.fee(o['Customer ID'], od);
-          if (ft) F = ft.pct ? V * ft.pct : qty * n(ft.perUnit) * sign;
+          ft = terms.fee(cust, od);
+          if (ft) F = ft.pct ? Vn * ft.pct : qty * n(ft.perUnit) * sign;
         }
         // licence: per unit as the workbook works it out; a % is of the order value less returns
-        const L = o['Licence Basis'] === '£/unit' ? n(o['Licence Amount']) : (V - R) * n(o['Licence Fee']);
+        const L = o['Licence Basis'] === '£/unit' ? n(o['Licence Amount']) : (Vn - R) * n(o['Licence Fee']);
         const base = { Scenario: sc, Version: o.Version, Source: 'Order', SourceID: times > 1 ? `${o.ID}/${k + 1}` : o.ID,
           Customer: o.Customer, CustomerType: o['Cust Type'], Product: o['Product Ordered'], SKU: skuOf.get(o['Product ID']) || null, Status: o.Status,
           Currency: curOf(o.Currency) };
-        // Sales, invoiced on shipment
-        const gross = V * (1 + vatRate);
+        // Sales, invoiced on shipment (at the list value; a trade discount from the terms is its own line)
+        const gross = Vn * (1 + vatRate);
         add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: sh, Amount: V, VAT: V * vatRate, Balance: 'Debtors', Cash: 0, Quantity: n(o.Quantity) * (o.Type === 'Return' ? -1 : 1) }));
+        if (D) add(Object.assign({}, base, { Section: 'Revenue', Line: 'Trade discounts', Period: sh, Amount: -D, VAT: -D * vatRate, Balance: 'Debtors', Cash: 0, Term: dt.term.Name }));
+        // Settlement discount (plans, not factored): the share that takes it pays early, less the discount
+        const sd = liveTerms && !factoring && Vn > 0 ? terms.settlement(cust, od) : null;
+        const early = sd && sd.pct && sd.takeUp ? Math.min(settle, sh + n(sd.days)) : null;
         if (factoring) {
           add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: sh, CashPeriod: sh, Cash: gross * fd, Balance: 'Debtors' }));
           add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: settle, CashPeriod: settle, Cash: gross * fs, Balance: 'Debtors' }));
           const fee = gross * (1 - fd - fs);
           if (fee) add(Object.assign({}, base, { Section: 'Finance', Line: 'Factoring fees', Period: settle, Amount: -fee, Balance: 'Debtors' }));
+        } else if (early !== null) {
+          const share = sd.takeUp, X = Vn * share * n(sd.pct);
+          add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: early, CashPeriod: early, Cash: gross * share, Balance: 'Debtors' }));
+          if (share < 1) add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: settle, CashPeriod: settle, Cash: gross * (1 - share), Balance: 'Debtors' }));
+          add(Object.assign({}, base, { Section: 'Finance', Line: 'Settlement discounts', Period: early, Amount: -X, VAT: -X * vatRate, CashPeriod: early, Cash: -X * (1 + vatRate), Balance: 'Debtors', Term: sd.term.Name }));
         } else {
           add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: settle, CashPeriod: settle, Cash: gross, Balance: 'Debtors' }));
         }
         // Returns: credited when the return window closes, deducted from what the customer pays
-        if (R) add(Object.assign({}, base, { Section: 'Revenue', Line: 'Returns', Period: retBy, Amount: -R, VAT: -R * vatRate, CashPeriod: Math.max(settle, retBy), Cash: -R * (1 + vatRate), Balance: 'Debtors' }));
+        if (R) add(Object.assign({}, base, { Section: 'Revenue', Line: 'Returns', Period: retBy, Amount: -R, VAT: -R * vatRate, CashPeriod: Math.max(settle, retBy), Cash: -R * (1 + vatRate), Balance: 'Debtors', Term: rt ? rt.term.Name : null }));
         // Customer unit fees: deducted from what the customer pays
-        if (F) add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Customer fees', Period: sh, Amount: -F, CashPeriod: settle, Cash: -F, Balance: 'Debtors' }));
+        if (F) add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Customer fees', Period: sh, Amount: -F, CashPeriod: settle, Cash: -F, Balance: 'Debtors', Term: ft ? ft.term.Name : null }));
+        // Customer rebate: collected here, worked out per period below (net sales = invoiced less returns)
+        if (liveTerms) {
+          const rb = terms.rebate(cust, od);
+          if (rb && rb.pct) rebateBase(rb, 'Customer', base, sh, Vn - R, cust);
+        }
         // Product cost: taken when the order ships (no stock held). Each element source is booked in its own currency,
         // against its supplier, and paid on that supplier's payment term (plus the creditor delay) from the purchase invoice.
         const parts = costParts(o['Product ID']);
@@ -178,11 +216,52 @@ window.T = window.T || {};
             if (!amt) continue;
             const sp_ = terms && p.supplierId ? terms.payment(p.supplierId, od) : null;
             const paid = (sp_ ? T.payDate(inv, sp_) : inv + p.days) + n(v._CreditorDelay);
-            add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Product cost', Period: sh, Amount: -amt, VAT: -amt * vatRate, CashPeriod: paid, Cash: -amt * (1 + vatRate), Balance: 'Creditors', Supplier: p.supplier, Currency: p.cur }));
+            const sup = { Supplier: p.supplier, Currency: p.cur };
+            // supplier settlement discount (plans): the share paid early, less the discount (finance income)
+            const ss = liveTerms && p.supplierId && amt > 0 ? terms.settlement(p.supplierId, od) : null;
+            const early = ss && ss.pct && ss.takeUp ? Math.min(paid, inv + n(ss.days)) : null;
+            add(Object.assign({}, base, sup, { Section: 'Cost of sales', Line: 'Product cost', Period: sh, Amount: -amt, VAT: -amt * vatRate, CashPeriod: early === null ? paid : early,
+              Cash: -amt * (1 + vatRate) * (early === null ? 1 : ss.takeUp), Balance: 'Creditors' }));
+            if (early !== null) {
+              const X = amt * ss.takeUp * n(ss.pct);
+              if (ss.takeUp < 1) add(Object.assign({}, base, sup, { Section: 'Cost of sales', Line: 'Product cost', Period: sh, CashPeriod: paid, Cash: -amt * (1 + vatRate) * (1 - ss.takeUp), Balance: 'Creditors' }));
+              add(Object.assign({}, base, sup, { Section: 'Finance', Line: 'Settlement discounts received', Period: early, Amount: X, VAT: X * vatRate, CashPeriod: early, Cash: X * (1 + vatRate), Balance: 'Creditors', Term: ss.term.Name }));
+            }
+            // supplier rebate on purchases
+            if (liveTerms && p.supplierId) {
+              const rb = terms.rebate(p.supplierId, od);
+              if (rb && rb.pct) rebateBase(rb, 'Supplier', Object.assign({}, base, sup, { Customer: null, CustomerType: null, Product: null, SKU: null, Status: null, SourceID: p.supplierId }), sh, amt, p.supplierId);
+            }
           }
         } else if (C) add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Product cost', Period: sh, Amount: -C, VAT: -C * vatRate, CashPeriod: paySupp, Cash: -C * (1 + vatRate), Balance: 'Creditors' }));
         // Licence fees: paid to the licensor after the creditor delay
         if (L) add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Licence fees', Period: sh, Amount: -L, CashPeriod: sh + n(v._CreditorDelay), Cash: -L, Balance: 'Creditors' }));
+      }
+    }
+
+    // Rebates by period, counted from the plan start: accrued in each month, paid the given days after the period ends
+    if (rebates.size) {
+      let first = Infinity;
+      for (const g of rebates.values()) for (const m of g.months.keys()) if (m < first) first = m;
+      const anchor = T.monthStart(planStart || first);
+      const ym = s => { const p = ymd(s); return p[0] * 12 + p[1]; };
+      for (const g of rebates.values()) {
+        const per = new Map();   // period index -> [[month, amount]]
+        for (const [m, amt] of g.months) {
+          const i = Math.floor((ym(m) - ym(anchor)) / g.rb.months);
+          if (!per.has(i)) per.set(i, []);
+          per.get(i).push([m, amt]);
+        }
+        for (const [i, list] of per) {
+          const total = list.reduce((s, x) => s + x[1], 0);
+          if (total <= 0 || (g.rb.threshold && total < g.rb.threshold)) continue;
+          const payOn = T.addMonths(anchor, (i + 1) * g.rb.months) - 1 + n(g.rb.days);   // last day of the period + days
+          for (const [m, amt] of list) {
+            const r = amt * n(g.rb.pct);
+            if (g.rel === 'Customer') add(Object.assign({}, g.base, { Section: 'Revenue', Line: 'Rebates', Period: m, Amount: -r, VAT: -r * vatRate, CashPeriod: payOn, Cash: -r * (1 + vatRate), Balance: 'Debtors' }));
+            else add(Object.assign({}, g.base, { Section: 'Cost of sales', Line: 'Supplier rebates', Period: m, Amount: r, VAT: r * vatRate, CashPeriod: payOn, Cash: r * (1 + vatRate), Balance: 'Creditors' }));
+          }
+        }
       }
     }
 

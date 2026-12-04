@@ -423,7 +423,7 @@ window.T = window.T || {};
         const pc = prod.Currency || d.base, oc = terms.Currency || pc;
         const listPrice = oc !== pc && T.num(prod.SSP) !== null ? +(T.num(prod.SSP) * T.fxFactor(d.fx, pc, oc, d.base)).toFixed(2) : null;
         adds.push(Object.assign({
-          ID: id, 'Order Freq': 'Lump-Sum', Repeats: 1, Description: null, Version: null, Currency: oc, 'List Price': listPrice, Discount: 0,
+          ID: id, 'Order Freq': 'Lump-Sum', Repeats: 1, Description: null, Version: null, Currency: oc, 'List Price': listPrice, Discount: null,
           'Del Override': false, 'OR Del Date': null, 'Shipment Offset': 0, 'Returns Enabled': terms['Returns Enabled'], 'Returns Pct': terms['Returns Pct'],
           'Returns Days': terms['Returns Days'], 'Unit Fee': terms['Unit Fee'], 'Unit Fee Basis': terms['Unit Fee Basis'], 'Licence Fee': 0, 'Licence Basis': '%', 'Entry Status': 'Active'
         }, v));

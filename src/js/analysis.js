@@ -24,6 +24,7 @@ window.T = window.T || {};
     revenue:     { label: 'Revenue', kind: 'money', type: 'flow', calc: rs => sumIf(rs, 'Amount', r => r.Section === 'Revenue') },
     sales:       { label: 'Sales (before returns)', kind: 'money', type: 'flow', calc: rs => sumIf(rs, 'Amount', r => r.Section === 'Revenue' && r.Line === 'Sales') },
     returns:     { label: 'Returns', kind: 'money', type: 'flow', calc: rs => sumIf(rs, 'Amount', r => r.Section === 'Revenue' && r.Line === 'Returns') },
+    discounts:   { label: 'Discounts and rebates', kind: 'money', type: 'flow', calc: rs => sumIf(rs, 'Amount', r => r.Section === 'Revenue' && (r.Line === 'Trade discounts' || r.Line === 'Rebates')) },
     costOfSales: { label: 'Cost of sales', kind: 'money', type: 'flow', calc: rs => sumIf(rs, 'Amount', r => r.Section === 'Cost of sales') },
     grossProfit: { label: 'Gross profit', kind: 'money', type: 'flow', calc: rs => sumIf(rs, 'Amount', r => r.Section === 'Revenue' || r.Section === 'Cost of sales') },
     grossMargin: { label: 'Gross margin', kind: 'pct', type: 'ratio', of: ['grossProfit', 'revenue'] },
@@ -44,7 +45,7 @@ window.T = window.T || {};
     fundingNeed: { label: 'Funding needed', kind: 'money', type: 'balance' }
   };
   T.MEASURE_GROUPS = [
-    ['Profit', ['revenue', 'sales', 'returns', 'costOfSales', 'grossProfit', 'grossMargin', 'payroll', 'overheads', 'finance', 'otherIncome', 'netProfit', 'netMargin']],
+    ['Profit', ['revenue', 'sales', 'returns', 'discounts', 'costOfSales', 'grossProfit', 'grossMargin', 'payroll', 'overheads', 'finance', 'otherIncome', 'netProfit', 'netMargin']],
     ['Volume', ['units', 'avgPrice', 'orders']],
     ['Cash', ['cashIn', 'cashOut', 'netCash', 'closingBank', 'lowestBank', 'fundingNeed']]
   ];
@@ -52,7 +53,8 @@ window.T = window.T || {};
   /** Fields a report can filter and break down by (Ledger columns) */
   T.DIMENSIONS = {
     CustomerType: 'Customer type', Customer: 'Customer', Product: 'Product', SKU: 'Product SKU', Supplier: 'Supplier', Status: 'Order status',
-    Section: 'P&L section', Line: 'Line / account group', Account: 'Account', Source: 'Source', Scenario: 'Scenario', Version: 'Version', Case: 'Case'
+    Section: 'P&L section', Line: 'Line / account group', Account: 'Account', Source: 'Source', Scenario: 'Scenario', Version: 'Version', Case: 'Case',
+    Term: 'Contract term'
   };
 
   // ---------- periods ----------

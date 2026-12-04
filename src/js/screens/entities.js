@@ -202,7 +202,7 @@ T.screens = T.screens || {};
         const own = new Set(draft.terms.map(l => kindOf(l.termId)));
         const r = T.termResolver({ CommercialTerms: data.CommercialTerms, TermParameters: data.TermParameters, TermTypes: data.TermTypes, DefaultTerms: data.DefaultTerms,
           EntityContracts: { rows: [] }, Entities: { rows: [{ EntityID: '_', TypeID: draft.TypeID, Relationship: draft.Relationship }] } });
-        const parts = ['Payment', 'Returns', 'Fee'].filter(k => !own.has(k)).map(k => { const f = r.find('_', k, T.dateToSerial(new Date())); return f ? `${k}: ${f.term.Name} (${T.termSourceText(f.source)})` : null; }).filter(Boolean);
+        const parts = T.DEFAULTABLE_KINDS.filter(k => !own.has(k)).map(k => { const f = r.find('_', k, T.dateToSerial(new Date())); return f ? `${k}: ${f.term.Name} (${T.termSourceText(f.source)})` : null; }).filter(Boolean);
         return parts.length ? h('p.small.muted', 'From the defaults: ' + parts.join(' · ')) : null;
       }
 
