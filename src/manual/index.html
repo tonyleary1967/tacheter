@@ -67,6 +67,45 @@
   .muted { color: var(--muted); }
   #nohits { display: none; color: var(--muted); font-size: 13px; padding: 4px 6px; }
 
+  /* ---------- workflow charts (chapter 3): every box is a link to the section that explains it ----------
+     .wf is a row of steps that wraps; each item after the first gets an arrow in front of it, so a wrapped
+     line starts with an arrow. a.wf-step = a step, .wf-opt = optional, a.wf-q = a question (decision),
+     .wf-branch holds one .wf-lane per answer, each starting with a .wf-lbl (Yes / No). */
+  .wf-block { margin: 10px 0 26px; }
+  .wf-cap { font-size: 13px; color: var(--muted); font-weight: 600; margin: 12px 0 2px; }
+  .wf, .wf-lane { display: flex; flex-wrap: wrap; align-items: center; column-gap: 26px; row-gap: 12px; }
+  .wf { padding: 4px 0 4px 24px; margin: 6px 0 4px; }
+  .wf > *, .wf-lane > * { position: relative; }
+  .wf > * + *::before, .wf-lane > * + *::before { content: "→"; position: absolute; left: -21px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 18px; line-height: 1; font-weight: 400; }
+  a.wf-step { flex: 1 1 140px; max-width: 230px; align-self: stretch; display: block; background: var(--wash); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 14px; line-height: 1.35; color: var(--ink); text-decoration: none; }
+  a.wf-step b { display: block; color: var(--brand); font-weight: 600; }
+  a.wf-step .ui { display: inline-block; margin-top: 4px; font-size: 12px; white-space: normal; }
+  a.wf-step.wf-opt { border-style: dashed; background: var(--paper); }
+  a.wf-step.wf-opt b::after { content: " (optional)"; color: var(--muted); font-weight: 400; font-size: 12px; }
+  a.wf-step:hover, a.wf-step:focus-visible { border-color: var(--brand-2); background: #dfe8f3; }
+  a.wf-q { flex: 0 1 190px; display: flex; text-decoration: none; color: var(--ink); }
+  a.wf-q > span { display: block; width: 100%; background: #fbe7a1; clip-path: polygon(16px 0, calc(100% - 16px) 0, 100% 50%, calc(100% - 16px) 100%, 16px 100%, 0 50%); padding: 10px 22px; font-size: 14px; font-weight: 600; line-height: 1.3; text-align: center; }
+  a.wf-q:hover > span, a.wf-q:focus-visible > span { background: #f5d76e; }
+  .wf-branch { flex: 1 1 100%; display: flex; flex-direction: column; gap: 10px; border-left: 3px solid var(--note-line); padding: 4px 0 4px 10px; }
+  .wf-lane { position: relative; padding-left: 64px; min-height: 26px; }
+  .wf-lbl { position: absolute !important; left: 0; top: 50%; transform: translateY(-50%); font-size: 12px; font-weight: 700; color: #7a5d00; background: var(--note); border: 1px solid var(--note-line); border-radius: 10px; padding: 0 8px; }
+  .wf-lane a.wf-step { flex-basis: 120px; }
+  /* beside a branch, steps keep their own height rather than stretching to the branch's */
+  .wf:has(> .wf-branch) > a.wf-step { align-self: center; }
+  .wf-on { font-size: 13px; color: var(--muted); font-style: italic; }
+  :target { scroll-margin-top: 12px; }
+  h3:target, h4:target, p:target, li:target, ul:target, table:target, .box:target { animation: wf-flash 2.4s ease-out; }
+  @keyframes wf-flash { from { background-color: #fff3c4; } to { background-color: transparent; } }
+  @media (max-width: 560px) {
+    .wf, .wf-lane { flex-direction: column; align-items: stretch; flex-wrap: nowrap; row-gap: 24px; padding-left: 0; }
+    .wf > * + *::before, .wf-lane > * + *::before { content: "↓"; left: 50%; top: -21px; transform: translateX(-50%); }
+    a.wf-step, a.wf-q, .wf-lane a.wf-step { max-width: none; flex: 0 0 auto; }
+    .wf:has(> .wf-branch) > a.wf-step { align-self: stretch; }
+    .wf-lane { padding-left: 0; }
+    .wf-lbl { position: static !important; transform: none; align-self: flex-start; }
+    .wf-branch { flex: 0 0 auto; }
+  }
+
   @media (max-width: 860px) {
     .layout { display: block; }
     nav.toc { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
@@ -92,6 +131,15 @@
     th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .box, .flow .stage, .steps > li::before { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     a { color: inherit; text-decoration: none; }
+    .wf-block { page-break-inside: avoid; break-inside: avoid; margin: 6px 0 14px; }
+    .wf { column-gap: 22px; row-gap: 8px; padding-left: 20px; }
+    .wf > * + *::before, .wf-lane > * + *::before { left: -18px; font-size: 13pt; }
+    a.wf-step { font-size: 8.5pt; padding: 5px 7px; flex-basis: 110px; }
+    a.wf-step .ui { font-size: 7.5pt; }
+    a.wf-q > span { font-size: 8.5pt; padding: 7px 18px; }
+    .wf-lbl { font-size: 7.5pt; }
+    a.wf-step, a.wf-q > span, .wf-lbl { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    :target { animation: none !important; }
   }
   #print-contents { display: none; }
   #print-contents ol { columns: 1; padding-left: 18px; }
@@ -114,7 +162,7 @@
     <header class="cover">
       <h1>Antic</h1>
       <div class="tagline">Business modelling and forecasting in Excel: user manual</div>
-      <div class="meta">Edition 2.0 · December 2026 · Covers the panel version of 4 December 2026</div>
+      <div class="meta">Edition 2.1 · December 2026 · Covers the panel version of 4 December 2026</div>
     </header>
 
     <div id="print-contents"><h2 style="page-break-before:auto">Contents</h2><ol></ol></div>
@@ -219,7 +267,219 @@
 
     <!-- ================================================================== 3 -->
     <section>
-      <h2 id="key-ideas">3. Key ideas</h2>
+      <h2 id="workflows">3. Workflows</h2>
+      <p>Each chart shows the steps of a common task, in order. <b>Click any box</b> to go to the section that explains that step. Grey boxes are steps; dashed boxes are optional; yellow pointed boxes are questions, with a branch for each answer. Each chart names the screen to use, in the same style as the panel's buttons.</p>
+
+      <div class="wf-block">
+        <h3 id="wf-new-workbook">Setting up a new business workbook</h3>
+        <div class="wf" role="group" aria-label="Setting up a new business workbook">
+          <a class="wf-step" href="#install"><b>Add Antic to Excel on this computer</b><span class="ui">Installing Antic</span></a>
+          <a class="wf-step" href="#new-workbook"><b>Create and save a blank workbook</b><span class="ui">OneDrive or SharePoint</span></a>
+          <a class="wf-step" href="#new-workbook"><b>Open the panel; choose plan dates and starting lists</b><span class="ui">Set up this workbook</span></a>
+          <a class="wf-step" href="#sign-in"><b>Set up the first administrator</b><span class="ui">Sign-in</span></a>
+          <a class="wf-step" href="#parameters"><b>Check the settings</b><span class="ui">Business parameters</span></a>
+          <a class="wf-step wf-opt" href="#new-user"><b>Add the other users</b><span class="ui">Users &amp; roles</span></a>
+          <a class="wf-step" href="#trading"><b>Enter the trading data</b><span class="ui">Trading data</span></a>
+        </div>
+      </div>
+
+      <div class="wf-block">
+        <h3 id="wf-trading">Entering trading data for the first time</h3>
+        <div class="wf" role="group" aria-label="Entering trading data for the first time">
+          <a class="wf-step" href="#terms"><b>Set up the commercial terms</b><span class="ui">Commercial terms</span></a>
+          <a class="wf-step wf-opt" href="#default-terms"><b>Set default terms by type</b><span class="ui">Default terms…</span></a>
+          <a class="wf-q" href="#import"><span>Lists already in QuickBooks or a file?</span></a>
+          <div class="wf-branch">
+            <div class="wf-lane">
+              <span class="wf-lbl">Yes</span>
+              <a class="wf-step" href="#import-targets"><b>Import customers and suppliers, then products</b><span class="ui">Import data</span></a>
+            </div>
+            <div class="wf-lane">
+              <span class="wf-lbl">No</span>
+              <a class="wf-step" href="#entities"><b>Add customers and suppliers</b><span class="ui">Customers and suppliers</span></a>
+              <a class="wf-step" href="#elements"><b>Add elements and their sources</b><span class="ui">Products → Elements</span></a>
+              <a class="wf-step" href="#sku"><b>Add products with SKUs</b><span class="ui">Products</span></a>
+            </div>
+          </div>
+          <a class="wf-step" href="#orders"><b>Enter or import the orders</b><span class="ui">Orders</span></a>
+          <a class="wf-step" href="#build"><b>Build the model</b><span class="ui">Build model</span></a>
+        </div>
+      </div>
+
+      <div class="wf-block">
+        <h3 id="wf-order">Entering an order</h3>
+        <div class="wf" role="group" aria-label="Entering an order">
+          <a class="wf-q" href="#entities"><span>Is the customer new?</span></a>
+          <div class="wf-branch">
+            <div class="wf-lane"><span class="wf-lbl">Yes</span><a class="wf-step" href="#entities"><b>Add them, with their contract terms</b><span class="ui">Customers and suppliers</span></a></div>
+            <div class="wf-lane"><span class="wf-lbl">No</span><span class="wf-on">carry on</span></div>
+          </div>
+          <a class="wf-q" href="#products"><span>Is the product new?</span></a>
+          <div class="wf-branch">
+            <div class="wf-lane"><span class="wf-lbl">Yes</span><a class="wf-step" href="#products"><b>Add the product and its elements</b><span class="ui">Products</span></a></div>
+            <div class="wf-lane"><span class="wf-lbl">No</span><span class="wf-on">carry on</span></div>
+          </div>
+          <a class="wf-step" href="#scenarios"><b>Choose the status (scenario) and version</b><span class="ui">Orders → Order</span></a>
+          <a class="wf-step" href="#orders"><b>Pick the customer, product and quantity</b><span class="ui">Customer and product</span></a>
+          <a class="wf-step" href="#order-terms"><b>Keep the customer's terms, or set this order's own</b><span class="ui">Pricing</span></a>
+          <a class="wf-step" href="#order-summary"><b>Check the dates and summary, then add it</b><span class="ui">Add</span></a>
+          <a class="wf-step" href="#build"><b>Rebuild the model</b><span class="ui">Build model</span></a>
+        </div>
+      </div>
+
+      <div class="wf-block">
+        <h3 id="wf-variants">Adding a product with variants</h3>
+        <div class="wf" role="group" aria-label="Adding a product with variants">
+          <a class="wf-q" href="#variants-update"><span>Products screen says the costing is from before variants?</span></a>
+          <div class="wf-branch">
+            <div class="wf-lane"><span class="wf-lbl">Yes</span><a class="wf-step" href="#variants-update"><b>Update the costing once</b><span class="ui">Update it now</span></a></div>
+            <div class="wf-lane"><span class="wf-lbl">No</span><span class="wf-on">carry on</span></div>
+          </div>
+          <a class="wf-step" href="#elements"><b>Make sure the elements and sources exist</b><span class="ui">Products → Elements</span></a>
+          <a class="wf-step" href="#sku"><b>Add or open the parent product, with its SKU</b><span class="ui">Products</span></a>
+          <a class="wf-step" href="#variants"><b>Name up to three options, such as Size</b><span class="ui">Variants</span></a>
+          <a class="wf-step" href="#variants"><b>Add a variant: option values and pack size</b><span class="ui">+ Add variant</span></a>
+          <a class="wf-step" href="#variants"><b>Change inherited elements or add its own</b><span class="ui">Change</span></a>
+          <a class="wf-step" href="#variant-cost"><b>Check its cost and price, then save</b><span class="ui">Save</span></a>
+          <a class="wf-step wf-opt" href="#analysis"><b>Report by product family or option</b><span class="ui">Analysis</span></a>
+        </div>
+      </div>
+
+      <div class="wf-block">
+        <h3 id="wf-import">Importing from QuickBooks</h3>
+        <p class="wf-cap">The order of imports</p>
+        <div class="wf" role="group" aria-label="The order of imports">
+          <a class="wf-step" href="#import"><b>Export the reports from QuickBooks Online as files</b><span class="ui">CSV or Excel</span></a>
+          <a class="wf-step" href="#import-targets"><b>Import customers and suppliers</b><span class="ui">Import data</span></a>
+          <a class="wf-step" href="#import-targets"><b>Import products</b><span class="ui">Import data</span></a>
+          <a class="wf-step" href="#import-targets"><b>Import orders</b><span class="ui">Import data</span></a>
+          <a class="wf-step" href="#build"><b>Build the model</b><span class="ui">Build model</span></a>
+        </div>
+        <p class="wf-cap">Each import</p>
+        <div class="wf" role="group" aria-label="Each import">
+          <a class="wf-step" href="#import-what"><b>Choose what to import and the source</b><span class="ui">What to import</span></a>
+          <a class="wf-step" href="#import-layout"><b>Check the layout and how dates are read</b><span class="ui">Layout</span></a>
+          <a class="wf-step" href="#import-columns"><b>Match the columns</b><span class="ui">Match the columns</span></a>
+          <a class="wf-q" href="#import-names"><span>Names not found?</span></a>
+          <div class="wf-branch">
+            <div class="wf-lane"><span class="wf-lbl">Yes</span><a class="wf-step" href="#import-names"><b>Match each to a record, or create it</b><span class="ui">Names not found</span></a></div>
+            <div class="wf-lane"><span class="wf-lbl">No</span><span class="wf-on">carry on</span></div>
+          </div>
+          <a class="wf-step" href="#import-preview"><b>Check the preview, then import</b><span class="ui">Import</span></a>
+          <a class="wf-q" href="#import-undo"><span>Something wrong?</span></a>
+          <div class="wf-branch">
+            <div class="wf-lane"><span class="wf-lbl">Yes</span><a class="wf-step" href="#import-undo"><b>Undo the import and try again</b><span class="ui">Previous imports → Undo</span></a></div>
+            <div class="wf-lane"><span class="wf-lbl">No</span><span class="wf-on">done</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="wf-block">
+        <h3 id="wf-plan">Planning a budget or forecast version</h3>
+        <div class="wf" role="group" aria-label="Planning a budget or forecast version">
+          <a class="wf-step" href="#scenarios"><b>Choose the scenario and a version name, such as FC Q1-27</b><span class="ui">Scenarios and versions</span></a>
+          <a class="wf-step" href="#parameters"><b>Check the plan start and end</b><span class="ui">Business parameters</span></a>
+          <a class="wf-step" href="#orders"><b>Enter or import orders with that status and version</b><span class="ui">Orders</span></a>
+          <a class="wf-step" href="#overheads"><b>Add overheads for the scenario and version</b><span class="ui">Overheads</span></a>
+          <a class="wf-step" href="#payroll"><b>Add staff and planned hires</b><span class="ui">Payroll</span></a>
+          <a class="wf-step" href="#funding"><b>Add loans, equity or grants</b><span class="ui">Funding</span></a>
+          <a class="wf-step" href="#live-terms"><b>Check the contract terms (they're live)</b><span class="ui">Commercial terms</span></a>
+          <a class="wf-step" href="#build"><b>Build the model</b><span class="ui">Build model</span></a>
+          <a class="wf-step" href="#report-sheets"><b>Compare with the budget or the last forecast</b><span class="ui">Report sheets C4:C7</span></a>
+        </div>
+      </div>
+
+      <div class="wf-block">
+        <h3 id="wf-case">Testing a what-if with a parameter case</h3>
+        <div class="wf" role="group" aria-label="Testing a what-if with a parameter case">
+          <a class="wf-step" href="#build"><b>Build the Base model</b><span class="ui">Build model</span></a>
+          <a class="wf-step" href="#parameter-cases"><b>Add a case and name it</b><span class="ui">Parameter cases → + New case</span></a>
+          <a class="wf-step" href="#parameter-cases"><b>Change the parameters to test</b><span class="ui">Change a parameter…</span></a>
+          <a class="wf-step wf-opt" href="#case-terms"><b>Change a contract term in the case</b><span class="ui">Contract terms</span></a>
+          <a class="wf-step" href="#parameter-cases"><b>Set Modelled to Yes and save</b><span class="ui">Save</span></a>
+          <a class="wf-step" href="#build"><b>Rebuild the model</b><span class="ui">Rebuild model</span></a>
+          <a class="wf-step" href="#report-sheets"><b>Compare the case with Base</b><span class="ui">Report sheets C8</span></a>
+          <a class="wf-step wf-opt" href="#analysis"><b>Compare in detail</b><span class="ui">Analysis → Compare with</span></a>
+          <a class="wf-q" href="#cases"><span>Adopt the change?</span></a>
+          <div class="wf-branch">
+            <div class="wf-lane"><span class="wf-lbl">Yes</span><a class="wf-step" href="#parameters"><b>Put the case's values into the Base parameters</b><span class="ui">Business parameters</span></a></div>
+            <div class="wf-lane"><span class="wf-lbl">No</span><a class="wf-step" href="#parameter-cases"><b>Set Modelled to No to keep it for later</b><span class="ui">Parameter cases</span></a></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="wf-block">
+        <h3 id="wf-reports">Building the model and reading the reports</h3>
+        <div class="wf" role="group" aria-label="Building the model and reading the reports">
+          <a class="wf-step" href="#build"><b>Open the reports screen</b><span class="ui">Build model &amp; financial reports</span></a>
+          <a class="wf-q" href="#build"><span>Never built, or Out of date?</span></a>
+          <div class="wf-branch">
+            <div class="wf-lane"><span class="wf-lbl">Yes</span><a class="wf-step" href="#build"><b>Build the model</b><span class="ui">Build model</span></a></div>
+            <div class="wf-lane"><span class="wf-lbl">No</span><span class="wf-on">carry on</span></div>
+          </div>
+          <a class="wf-step" href="#report-sheets"><b>Pick scenario, version, case and currency</b><span class="ui">P&amp;L, Cash flow, Balance sheet</span></a>
+          <a class="wf-step" href="#analysis"><b>Ask a question: measures, breakdown, period</b><span class="ui">Analysis</span></a>
+          <a class="wf-step" href="#analysis-save"><b>Save it, or send it to a sheet</b><span class="ui">Save as report… · Send to sheet</span></a>
+          <a class="wf-step wf-opt" href="#dashboards"><b>Put saved reports on a dashboard</b><span class="ui">Dashboards</span></a>
+          <a class="wf-step wf-opt" href="#troubleshooting"><b>Figures look wrong?</b><span class="ui">Troubleshooting</span></a>
+        </div>
+      </div>
+
+      <div class="wf-block">
+        <h3 id="wf-user">Adding a user</h3>
+        <div class="wf" role="group" aria-label="Adding a user">
+          <a class="wf-step" href="#new-user"><b>Share the workbook with them</b><span class="ui">OneDrive or SharePoint</span></a>
+          <a class="wf-step" href="#install"><b>Install the panel on their computer</b><span class="ui">Installing Antic</span></a>
+          <a class="wf-q" href="#roles"><span>Does a ready-made role fit?</span></a>
+          <div class="wf-branch">
+            <div class="wf-lane"><span class="wf-lbl">Yes</span><span class="wf-on">carry on</span></div>
+            <div class="wf-lane"><span class="wf-lbl">No</span><a class="wf-step" href="#roles"><b>Set up a role and its levels</b><span class="ui">Users &amp; roles → Roles</span></a></div>
+          </div>
+          <a class="wf-step" href="#new-user"><b>Add them and choose their role</b><span class="ui">Users &amp; roles → Users → + New</span></a>
+          <a class="wf-step" href="#sign-in"><b>They sign in and choose a PIN</b><span class="ui">Sign-in</span></a>
+          <a class="wf-step wf-opt" href="#users"><b>Forgotten PIN: reset it</b><span class="ui">Reset PIN</span></a>
+        </div>
+      </div>
+
+      <div class="wf-block">
+        <h3 id="wf-contract">Changing a customer's or supplier's terms from a date</h3>
+        <div class="wf" role="group" aria-label="Changing a customer's or supplier's terms from a date">
+          <a class="wf-q" href="#terms"><span>Is the new term in the library?</span></a>
+          <div class="wf-branch">
+            <div class="wf-lane"><span class="wf-lbl">Yes</span><span class="wf-on">carry on</span></div>
+            <div class="wf-lane"><span class="wf-lbl">No</span><a class="wf-step" href="#terms"><b>Add the term and its values</b><span class="ui">Commercial terms</span></a></div>
+          </div>
+          <a class="wf-step" href="#entities"><b>Open the customer or supplier</b><span class="ui">Customers and suppliers</span></a>
+          <a class="wf-step" href="#new-contract"><b>Add the term to their contract</b><span class="ui">Add a term…</span></a>
+          <a class="wf-q" href="#new-contract"><span>A term of that kind applies already?</span></a>
+          <div class="wf-branch">
+            <div class="wf-lane"><span class="wf-lbl">Yes</span><a class="wf-step" href="#new-contract"><b>Keep both and set the From date (or Replace it)</b><span class="ui">Keep both · Replace it</span></a></div>
+            <div class="wf-lane"><span class="wf-lbl">No</span><span class="wf-on">carry on</span></div>
+          </div>
+          <a class="wf-step" href="#live-terms"><b>Rebuild: plans use the new terms</b><span class="ui">Build model</span></a>
+        </div>
+      </div>
+
+      <div class="wf-block">
+        <h3 id="wf-older">Bringing an older workbook up to date</h3>
+        <div class="wf" role="group" aria-label="Bringing an older workbook up to date">
+          <a class="wf-step" href="#setup"><b>Open Workbook set-up</b><span class="ui">Administration → Workbook set-up</span></a>
+          <a class="wf-step" href="#setup"><b>Add what's missing and repair</b><span class="ui">Add what's missing · Repair</span></a>
+          <a class="wf-step wf-opt" href="#old-parts"><b>Remove parts left from earlier versions</b><span class="ui">Remove old parts</span></a>
+          <a class="wf-q" href="#xlsx"><span>File name ends in .xlsm?</span></a>
+          <div class="wf-branch">
+            <div class="wf-lane"><span class="wf-lbl">Yes</span><a class="wf-step" href="#xlsx"><b>Save it as .xlsx</b><span class="ui">File → Save As</span></a></div>
+            <div class="wf-lane"><span class="wf-lbl">No</span><span class="wf-on">carry on</span></div>
+          </div>
+          <a class="wf-step" href="#older-orders"><b>Let older plan orders follow the terms</b><span class="ui">Use contract terms for n orders…</span></a>
+          <a class="wf-step" href="#build"><b>Rebuild the model</b><span class="ui">Build model</span></a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================== 4 -->
+    <section>
+      <h2 id="key-ideas">4. Key ideas</h2>
 
       <h3 id="scenarios">Scenarios and versions</h3>
       <p>Every order, overhead and funding item belongs to a <b>scenario</b>:</p>
@@ -260,10 +520,10 @@
       </ul>
     </section>
 
-    <!-- ================================================================== 4 -->
+    <!-- ================================================================== 5 -->
     <section>
-      <h2 id="trading">4. Trading data</h2>
-      <p>Enter trading data in this order the first time, because each step uses the ones before it: <b>commercial terms → customers and suppliers → products → orders</b>.</p>
+      <h2 id="trading">5. Trading data</h2>
+      <p>Enter trading data in this order the first time, because each step uses the ones before it: <b>commercial terms → customers and suppliers → products → orders</b>. The <a href="#wf-trading">workflow chart</a> shows the steps.</p>
 
       <h3 id="terms">Commercial terms</h3>
       <p>Commercial terms are a shared library of the conditions you trade on: how long customers take to pay, returns, fees, currency and so on. Each customer or supplier is then given the terms that apply to them.</p>
@@ -293,7 +553,7 @@
       <h4 id="default-terms">Default terms</h4>
       <p><span class="ui">Default terms…</span> sets terms that apply to every customer (or supplier) of a type, or to all of them, when their own contract has no term of that kind. For example: all Key Account customers pay in 60 days, and every customer has 50% sale or return. Each default can have From and To dates.</p>
       <div class="box note"><b class="lbl">Which term applies</b>For each kind of term, Antic takes the first of: the order's own value (discount, returns and unit fee) → the customer's or supplier's own contract, in force on the order date → the default for their type → the default for all customers or all suppliers.</div>
-      <p>Terms are <b>live</b>: Budget and Forecast orders aren't given a copy of the terms. Each uses the terms in force on its order date, as they stand when the model is built, so changing a term, a contract or a default changes the plan at the next Build model. Actual orders take only what's on the order (their payment date still follows the payment term).</p>
+      <p id="live-terms">Terms are <b>live</b>: Budget and Forecast orders aren't given a copy of the terms. Each uses the terms in force on its order date, as they stand when the model is built, so changing a term, a contract or a default changes the plan at the next Build model. Actual orders take only what's on the order (their payment date still follows the payment term).</p>
 
       <h3 id="entities">Customers and suppliers</h3>
       <p>Customers and suppliers share one screen. Choose a relationship (Customer or Supplier) when you add one; it can't be changed afterwards because it sets the ID (C… or V…).</p>
@@ -303,12 +563,12 @@
         <li><b>Contract terms</b>: pick terms from the library with <i>Add a term…</i> and remove them with ×. Each term has optional <b>From</b> and <b>To</b> dates; blank means always.</li>
         <li>Under the terms, <i>From the defaults</i> lists the default terms that fill in any kind the contract leaves out.</li>
       </ul>
-      <p><b>A new contract from a date.</b> Add the new term. If one of that kind already applies, Antic asks whether to <i>Replace it</i> (for every order) or <i>Keep both</i>. Keep both gives the new term a From date of the 1st of next month and the old one a To date of the day before; change the dates to when the new contract starts. Orders dated before the change keep the old term. Two terms of the same kind can't cover the same dates.</p>
+      <p id="new-contract"><b>A new contract from a date.</b> Add the new term. If one of that kind already applies, Antic asks whether to <i>Replace it</i> (for every order) or <i>Keep both</i>. Keep both gives the new term a From date of the 1st of next month and the old one a To date of the day before; change the dates to when the new contract starts. Orders dated before the change keep the old term. Two terms of the same kind can't cover the same dates.</p>
       <p>Without a Payment term of their own or from the defaults, a customer or supplier is treated as paying immediately, plus any debtor or creditor delay set in the parameters.</p>
 
       <h3 id="products">Products</h3>
       <p>The Products screen has two views: <span class="ui">Products</span> and <span class="ui">Elements</span>.</p>
-      <h4>Elements and sources</h4>
+      <h4 id="elements">Elements and sources</h4>
       <p>An <b>element</b> is something a product is made from or costs: a material, a card, a finish, a fee. Each element has one or more <b>supplier sources</b>, each with a supplier, lead time, currency, status and up to three cost breaks (a quantity and the unit cost at that quantity). Choosing the supplier fills in its currency, which you can change; the costs are kept in that currency.</p>
       <h4>Products</h4>
       <ul>
@@ -333,9 +593,9 @@
         <li>The name (<i>Flat card (Large, Gold foil)</i>) and SKU (<code>FLT-0012-LAR-GOL</code>) are made from the parent's and follow the options until you type your own. The margin starts as the parent's; the currency is always the parent's.</li>
         <li>Under <b>Elements</b>, the variant shows what it takes <i>from the parent</i>. Click <span class="ui">Change</span> on one to give the variant its own quantity (0 leaves it out), or add elements of its own, such as a bigger card or a gift box. Save.</li>
       </ol>
-      <div class="box note"><b class="lbl">How a variant is costed</b>Its own elements, plus each of the parent's elements it hasn't changed, times the pack size. A pack of 6 with its own box costs 6 × the parent's elements + the box. Because the parent's elements are used live, a cost change on the parent flows to every variant.</div>
+      <div class="box note" id="variant-cost"><b class="lbl">How a variant is costed</b>Its own elements, plus each of the parent's elements it hasn't changed, times the pack size. A pack of 6 with its own box costs 6 × the parent's elements + the box. Because the parent's elements are used live, a cost change on the parent flows to every variant.</div>
       <p>Variants appear under their parent in the product list, and the parent lists its variants. Orders, imports and prices treat a variant like any other product. A parent that has variants can't be deleted until they are. Reports can show figures by <b>product family</b> and by each option, for example revenue by <i>Size</i> across every product.</p>
-      <p>In a workbook from before December 2026, the Products screen may say the cost calculation is from before variants. Click <span class="ui">Update it now</span> (or run Workbook set-up) once, so Excel costs variants the same way.</p>
+      <p id="variants-update">In a workbook from before December 2026, the Products screen may say the cost calculation is from before variants. Click <span class="ui">Update it now</span> (or run Workbook set-up) once, so Excel costs variants the same way.</p>
       <div class="box note"><b class="lbl">How cost and price are worked out</b>
         <ul>
           <li>Each element is costed at its <b>most expensive active source</b>, using the break 1 unit cost converted into the product's currency at the current rates.</li>
@@ -355,34 +615,34 @@
         <tr><td>Pricing</td><td>Cost per unit and list price (from the product; when the order's currency differs from the product's, the list price is converted at today's rate, kept with the order and can be changed) · <b>Discount</b>: <i>From the customer's terms</i>, or <i>Set for this order</i> (a %) · or <i>Override sell price</i>, which ignores any discount · Licence fee (per unit or %) · <b>Unit fee</b>: <i>From the customer's terms</i>, or <i>Set for this order</i> (per unit or %) · <b>Returns of unsold stock</b>: <i>From the customer's terms</i>, <i>Set for this order</i> (the % expected back and the return window in days) or <i>No returns</i>. Under each choice, the screen shows what the terms currently give.</td></tr>
         <tr><td>Dates</td><td>Delivery is the order date + the product lead time, unless you tick <i>Set the delivery date</i> · Ship after delivery (days). The strip below shows delivery, shipment, when the supplier is paid and when the customer pays.</td></tr>
       </table>
-      <p>The <b>Order summary</b> shows revenue, returns, the customer's rebate, product cost, fees, gross profit and margin as you type. A rebate with a threshold is shown as if it is earned. Expected settlement discounts are noted under the summary: they're a finance cost, so they don't change gross profit. Under the customer's name you'll see their payment term, settlement discount and rebate.</p>
+      <p id="order-summary">The <b>Order summary</b> shows revenue, returns, the customer's rebate, product cost, fees, gross profit and margin as you type. A rebate with a threshold is shown as if it is earned. Expected settlement discounts are noted under the summary: they're a finance cost, so they don't change gross profit. Under the customer's name you'll see their payment term, settlement discount and rebate.</p>
       <p><b>Repeats</b>: a Monthly order with 12 repeats is the same order placed every month for a year, starting on the order date.</p>
-      <p><b>Terms on orders.</b> A new order uses the customer's terms (see <a href="#default-terms">which term applies</a>), so a later change to their contract updates it. The terms in force on the order date apply, and each repeat uses the terms in force on its own date. Choose <i>Set for this order</i> only for an order agreed on different terms. Actual orders use only what's on the order.</p>
-      <p>Orders entered before 3 December 2026 have the returns and fee of that time typed on them. Above the order list, <span class="ui">Use contract terms for n orders…</span> clears them from the Budget and Forecast orders shown, so those orders follow the terms from then on. It also clears a 0% discount where the customer has a Discount term (0% used to be filled in on every order). A discount other than 0% is kept.</p>
+      <p id="order-terms"><b>Terms on orders.</b> A new order uses the customer's terms (see <a href="#default-terms">which term applies</a>), so a later change to their contract updates it. The terms in force on the order date apply, and each repeat uses the terms in force on its own date. Choose <i>Set for this order</i> only for an order agreed on different terms. Actual orders use only what's on the order.</p>
+      <p id="older-orders">Orders entered before 3 December 2026 have the returns and fee of that time typed on them. Above the order list, <span class="ui">Use contract terms for n orders…</span> clears them from the Budget and Forecast orders shown, so those orders follow the terms from then on. It also clears a 0% discount where the customer has a Discount term (0% used to be filled in on every order). A discount other than 0% is kept.</p>
       <div class="box note"><b class="lbl">Excel's own columns</b>The Orders sheet's Order Value, Returns Value, Unit Fees, Gross Profit and Customer Settlement Date columns show only what's typed on the order (so a discount from the terms isn't in Order Value). Build model works out the terms (with end-of-month, dated contracts and defaults), so the reports are the place to see their full effect.</div>
 
       <h3 id="import">Import data</h3>
       <p>Import data brings records in from QuickBooks Online, a CSV or text file, or cells selected in Excel. Nothing is written until you click <span class="ui">Import</span>, and every import can be undone.</p>
       <table>
-        <tr><th>You can import</th><th>Matched on</th><th>Notes</th></tr>
+        <tr id="import-targets"><th>You can import</th><th>Matched on</th><th>Notes</th></tr>
         <tr><td>Orders</td><td>Source reference (your chosen columns, such as invoice number, plus product)</td><td>Importing the same file again updates those orders instead of adding them twice. Products are found by SKU (from an SKU column, if there is one) or by name.</td></tr>
         <tr><td>Customers and suppliers</td><td>Relationship and name</td><td>Payment terms such as "Net 45" or "Due on receipt", and currency, become contract terms. Missing terms can be created.</td></tr>
         <tr><td>Products</td><td>SKU, if given; otherwise name</td><td>A product matched by SKU can be renamed by the import, and one matched by name can be given an SKU. Margin from a margin column, or from price and cost, or a default. A cost creates one element with one supplier source.</td></tr>
       </table>
       <ol class="steps">
-        <li><b>What to import</b>: choose the target and the source (file, pasted cells or the Excel selection). Saved mappings can be picked here.</li>
-        <li><b>Layout</b>: Antic finds the heading row and skips report titles and "Total" lines. In QuickBooks reports, a line with just a name (such as the customer) becomes a <i>(Group heading)</i> column. Check how dates are read; UK order is preferred.</li>
-        <li><b>Match the columns</b>: Antic guesses which column is which; correct any it got wrong and set the values to use for every record (for example status and version for orders).</li>
-        <li><b>Names not found</b>: match each unknown customer, supplier or product to an existing record, or let Antic create it. Matches are remembered when you save the mapping.</li>
-        <li>Check the preview (new, updated, unchanged, problems) and click <span class="ui">Import</span>.</li>
+        <li id="import-what"><b>What to import</b>: choose the target and the source (file, pasted cells or the Excel selection). Saved mappings can be picked here.</li>
+        <li id="import-layout"><b>Layout</b>: Antic finds the heading row and skips report titles and "Total" lines. In QuickBooks reports, a line with just a name (such as the customer) becomes a <i>(Group heading)</i> column. Check how dates are read; UK order is preferred.</li>
+        <li id="import-columns"><b>Match the columns</b>: Antic guesses which column is which; correct any it got wrong and set the values to use for every record (for example status and version for orders).</li>
+        <li id="import-names"><b>Names not found</b>: match each unknown customer, supplier or product to an existing record, or let Antic create it. Matches are remembered when you save the mapping.</li>
+        <li id="import-preview">Check the preview (new, updated, unchanged, problems) and click <span class="ui">Import</span>.</li>
       </ol>
-      <p><b>Previous imports</b> lists every import with its counts. <span class="ui">Undo</span> removes what it added, puts back what it changed, and keeps any customer or term that something else now uses.</p>
+      <p id="import-undo"><b>Previous imports</b> lists every import with its counts. <span class="ui">Undo</span> removes what it added, puts back what it changed, and keeps any customer or term that something else now uses.</p>
       <p>Importing needs Edit permission on Import and on the screen being imported into.</p>
     </section>
 
-    <!-- ================================================================== 5 -->
+    <!-- ================================================================== 6 -->
     <section>
-      <h2 id="costs">5. Costs &amp; funding</h2>
+      <h2 id="costs">6. Costs &amp; funding</h2>
 
       <h3 id="overheads">Overheads</h3>
       <p>Operating costs other than payroll and the cost of products: rent, software, professional fees, travel and so on.</p>
@@ -404,9 +664,9 @@
       <p>Money put into the business: <b>Equity</b> (share capital), <b>Loans</b> (repaid with interest) and <b>Grants</b> (not repaid). For each, give the investor or lender, the amount and its currency, scenario, how often it is received and when. For a loan, also give the yearly interest rate and the number of months it is repaid over. Repayments are equal and monthly, starting the month after the money arrives.</p>
     </section>
 
-    <!-- ================================================================== 6 -->
+    <!-- ================================================================== 7 -->
     <section>
-      <h2 id="modelling">6. Modelling</h2>
+      <h2 id="modelling">7. Modelling</h2>
 
       <h3 id="parameters">Business parameters</h3>
       <p>These settings drive the whole model. They are saved in the <i>Model Parameters Dashboard</i> sheet. Change a value and click <span class="ui">Save changes</span>; <span class="ui">Undo changes</span> puts back the saved values.</p>
@@ -428,14 +688,14 @@
         <li>Set <b>Modelled</b> to <i>Yes</i> to include it in Build model, or <i>No</i> to keep it without running it.</li>
         <li>Save, then rebuild the model.</li>
       </ol>
-      <p><b>Changing a term in a case.</b> The list of parameters also has a <i>Contract terms</i> group: every number in a term the model uses, such as <i>Volume rebate: Rebate</i> or <i>Payment Terms - 30 days: Days to pay</i>. A case can change it, and every customer or supplier on that term gets the change in that case only.</p>
+      <p id="case-terms"><b>Changing a term in a case.</b> The list of parameters also has a <i>Contract terms</i> group: every number in a term the model uses, such as <i>Volume rebate: Rebate</i> or <i>Payment Terms - 30 days: Days to pay</i>. A case can change it, and every customer or supplier on that term gets the change in that case only.</p>
       <p>Changes apply to Budget and Forecast. Actuals are never changed, except by cash timing (payment delays, payment terms and factoring) and payroll. <span class="ui">Duplicate</span> copies a case as a starting point for another.</p>
       <div class="box tip"><b class="lbl">Example</b>A case called <i>Price +5%, slow payers</i> with Sell price adjust = 5% and Debtor delay = 30 days shows whether a price rise still leaves enough cash if customers pay a month later.</div>
     </section>
 
-    <!-- ================================================================== 7 -->
+    <!-- ================================================================== 8 -->
     <section>
-      <h2 id="reports">7. Reports &amp; dashboards</h2>
+      <h2 id="reports">8. Reports &amp; dashboards</h2>
 
       <h3 id="build">Build model</h3>
       <p>Open <b>Build model &amp; financial reports</b> and click <span class="ui">Build model</span> (or <span class="ui">Rebuild model</span>). Antic turns the orders, overheads, payroll and funding into monthly amounts in the <b>Ledger</b> sheet, for Base and every active case. It then rewrites the report sheets and refreshes any saved reports that were sent to a sheet.</p>
@@ -461,7 +721,7 @@
         <tr><td>Period and comparison</td><td>The whole plan, a year or your own months · figures as a total, or by month, quarter or year · <i>Compare with</i> another case, scenario or version</td></tr>
         <tr><td>Present as</td><td>Key figures (tiles), a written summary, charts (with a choice of type) and a table</td></tr>
       </table>
-      <ul>
+      <ul id="analysis-save">
         <li><span class="ui">Save as report…</span> keeps the report so you can open it again or put it on a dashboard. Saved reports can be renamed, copied (<span class="ui">Save as…</span>) and deleted.</li>
         <li><span class="ui">Send to sheet</span> writes the report, with Excel charts, to its own worksheet, to print or share. Sheets made this way are refreshed by each Build model.</li>
       </ul>
@@ -471,13 +731,13 @@
       <p>A dashboard shows several saved reports together on one page. Create a dashboard, give it a name and description, and choose the reports on it and their order. Each report shows as it was saved in Analysis.</p>
     </section>
 
-    <!-- ================================================================== 8 -->
+    <!-- ================================================================== 9 -->
     <section>
-      <h2 id="admin">8. Administration</h2>
+      <h2 id="admin">9. Administration</h2>
 
       <h3 id="users">Users &amp; roles</h3>
       <p>The <b>Users</b> tab lists everyone who can sign in. For each user: name (as shown on the sign-in list), optional email, role, and whether they can sign in. <span class="ui">Reset PIN</span> makes them choose a new PIN at their next sign-in. Setting <i>Can sign in</i> to No keeps the record but stops them signing in.</p>
-      <p>The <b>Roles</b> tab sets what each role can do on each screen:</p>
+      <p id="roles">The <b>Roles</b> tab sets what each role can do on each screen:</p>
       <table>
         <tr><th>Level</th><th>Allows</th></tr>
         <tr><td>None</td><td>The screen isn't shown</td></tr>
@@ -514,12 +774,12 @@
       </ul>
       <h4 id="old-parts">Parts left over from earlier versions</h4>
       <p>Workbooks made before December 2026 may still have parts that nothing uses: the Commentary sheet, some unused names and lists, and three Dashboard rows (Start Year, Report Month and the Budget YES/NO flag). Workbook set-up then shows <i>Left over from earlier versions</i>. <span class="ui">Remove old parts</span> removes them after asking you, and your entries are not changed. To keep a copy first, save the workbook under another name.</p>
-      <p>Antic doesn't use macros. If your file name ends in <b>.xlsm</b>, choose File → Save As (or Save a Copy) → <i>Excel Workbook (.xlsx)</i>. This drops the old macros, so the file opens without a macro warning, on Windows, Mac and the web alike.</p>
+      <p id="xlsx">Antic doesn't use macros. If your file name ends in <b>.xlsm</b>, choose File → Save As (or Save a Copy) → <i>Excel Workbook (.xlsx)</i>. This drops the old macros, so the file opens without a macro warning, on Windows, Mac and the web alike.</p>
     </section>
 
-    <!-- ================================================================== 9 -->
+    <!-- ================================================================== 10 -->
     <section>
-      <h2 id="excel">9. Working in the workbook directly</h2>
+      <h2 id="excel">10. Working in the workbook directly</h2>
       <p>You can look at, sort, filter and copy anything in the workbook, and build your own sheets that read from the tables. To keep the model sound:</p>
       <ul>
         <li>Enter and change data through the panel. It checks what you type and keeps the links between records.</li>
@@ -530,9 +790,9 @@
       </ul>
     </section>
 
-    <!-- ================================================================== 10 -->
+    <!-- ================================================================== 11 -->
     <section>
-      <h2 id="troubleshooting">10. Troubleshooting</h2>
+      <h2 id="troubleshooting">11. Troubleshooting</h2>
       <table>
         <tr><th>What you see</th><th>What to do</th></tr>
         <tr><td>An order's value or a product's price is £0</td><td>Check the product has elements, each with an active supplier source and a break 1 cost. If it does, run Administration → Workbook set-up and click Repair if offered.</td></tr>
@@ -548,9 +808,9 @@
       <p>When reporting a problem, say which screen you were on, what you did, what happened, and the panel version from the bottom of the home screen.</p>
     </section>
 
-    <!-- ================================================================== 11 -->
+    <!-- ================================================================== 12 -->
     <section>
-      <h2 id="glossary">11. Glossary</h2>
+      <h2 id="glossary">12. Glossary</h2>
       <dl class="glossary">
         <dt>Base</dt><dd>The model using the Business parameters as they stand, with no case applied.</dd>
         <dt>Case (parameter case)</dt><dd>A named set of parameter changes, modelled alongside Base.</dd>
