@@ -42,8 +42,8 @@ window.T = window.T || {};
       title: 'Cash flow', items: [
         { ref: '_DebtorDelay', label: 'Debtor delay', kind: 'days', help: "Added to each customer's contract payment days" },
         { ref: '_CreditorDelay', label: 'Creditor delay', kind: 'days', help: "Added to each supplier's contract payment days" },
-        { ref: 'Factor_OnDelivery', label: 'Factored on delivery', kind: 'pct', help: 'Share of revenue received when the customer is invoiced' },
-        { ref: 'Factor_OnSettlement', label: 'Factored on settlement', kind: 'pct', help: 'Further share received when the customer pays' }
+        { ref: 'Factor_OnDelivery', label: 'Factored on delivery', kind: 'pct', help: 'Share of revenue received when the customer is invoiced. For customers with no Factoring term of their own (or from the default terms)' },
+        { ref: 'Factor_OnSettlement', label: 'Factored on settlement', kind: 'pct', help: 'Further share received when the customer pays; the rest is the factor’s fee. For customers with no Factoring term' }
       ]
     },
     {
@@ -157,11 +157,11 @@ window.T = window.T || {};
   };
 
   /** Term types where only one term applies at a time (several are fine if their dates don't overlap) */
-  T.SINGLE_TERM_TYPES = ['Payment', 'Currency', 'Returns', 'Fee', 'Discount', 'Settlement discount', 'Rebate'];
+  T.SINGLE_TERM_TYPES = ['Payment', 'Currency', 'Returns', 'Fee', 'Discount', 'Settlement discount', 'Rebate', 'Deposit', 'Factoring'];
   /** Kinds that can be set as defaults for a type or for everyone (Commercial terms → Default terms) */
-  T.DEFAULTABLE_KINDS = ['Payment', 'Returns', 'Fee', 'Discount', 'Settlement discount', 'Rebate'];
-  /** Term types added to TermTypes when a workbook lacks them (step 3 kinds) */
-  T.NEW_TERM_TYPES = ['Discount', 'Settlement discount', 'Rebate'];
+  T.DEFAULTABLE_KINDS = ['Payment', 'Returns', 'Fee', 'Discount', 'Settlement discount', 'Rebate', 'Deposit', 'Factoring'];
+  /** Term types added to TermTypes when a workbook lacks them (steps 3 and 4) */
+  T.NEW_TERM_TYPES = ['Discount', 'Settlement discount', 'Rebate', 'Deposit', 'Factoring'];
 
   // ---------- term kinds: what each type of term means to the model (docs/contract-terms-proposal.md) ----------
   /** kind (= TermType name) -> { for, used, effect, params: [{ name, unit, required, choices, help }] }.
@@ -184,6 +184,12 @@ window.T = window.T || {};
         { name: 'Paid', unit: 'text', choices: ['Yearly', 'Quarterly', 'Monthly'], help: 'Periods are counted from the plan start' },
         { name: 'Threshold', unit: '£', help: 'Sales (or purchases) in a period, in the order’s currency, before any rebate is due. Once reached, the rebate applies to all of that period' },
         { name: 'Days after period end', unit: 'days', help: 'When it’s paid (blank = 30)' }] },
+    Deposit: { for: 'All', used: true, effect: 'Part of each order (with its VAT) is paid around the order date; the rest is paid on the payment term. Applies to every scenario, like the payment term. A customer’s deposit shows as negative debtors until the order is invoiced; a deposit to a supplier is on product purchases.',
+      params: [{ name: 'Deposit', unit: '%', required: true, help: 'Share of the order paid up front' },
+        { name: 'Days from order', unit: 'days', required: true, default: '0', signed: true, help: 'When it’s paid, in days after the order date (negative = before it)' }] },
+    Factoring: { for: 'Customer', used: true, effect: 'The customer’s invoices are factored: the factor pays the advance when you invoice, and the balance less its fee when the customer pays. Replaces the Dashboard factoring for this customer; an advance and fee of 0 means not factored. Applies to every scenario.',
+      params: [{ name: 'Advance', unit: '%', required: true, help: 'Share of each invoice (with VAT) paid by the factor when you invoice' },
+        { name: 'Fee', unit: '%', required: true, help: 'Share of each invoice the factor keeps' }] },
     Currency: { for: 'All', used: true, effect: 'The default currency for orders, element sources and overheads. Each entry can still choose another.',
       params: [{ name: 'Currency', unit: 'text', required: true }] },
     Interest: { for: 'All', used: false, effect: 'Late payment: not used by the model yet (planned).',
@@ -326,6 +332,18 @@ window.T = window.T || {};
         const how = String(pd ? pd.ParameterValue || '' : '').toLowerCase();
         return { pct: p ? num(p.ParameterValue) || 0 : 0, months: /month/.test(how) ? 1 : /quarter/.test(how) ? 3 : 12,
           threshold: th ? num(th.ParameterValue) || 0 : 0, days: dd && num(dd.ParameterValue) !== null ? num(dd.ParameterValue) : 30, term: f.term, source: f.source };
+      },
+      /** deposit { pct, days, term, source } or null */
+      deposit(entityId, date) {
+        const f = find(entityId, 'Deposit', date); if (!f) return null;
+        const p = byName(f.params, 'Deposit') || byUnit(f.params, '%'), d = byName(f.params, 'Days from order') || byUnit(f.params, 'days');
+        return { pct: p ? num(p.ParameterValue) || 0 : 0, days: d ? num(d.ParameterValue) || 0 : 0, term: f.term, source: f.source };
+      },
+      /** factoring { advance, fee, term, source } or null (no term: the Dashboard values apply) */
+      factoring(entityId, date) {
+        const f = find(entityId, 'Factoring', date); if (!f) return null;
+        const a = byName(f.params, 'Advance'), fe = byName(f.params, 'Fee');
+        return { advance: a ? num(a.ParameterValue) || 0 : 0, fee: fe ? num(fe.ParameterValue) || 0 : 0, term: f.term, source: f.source };
       },
       currency(entityId, date) {
         const f = find(entityId, 'Currency', date); if (!f) return null;

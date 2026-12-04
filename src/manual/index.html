@@ -114,7 +114,7 @@
     <header class="cover">
       <h1>Antic</h1>
       <div class="tagline">Business modelling and forecasting in Excel: user manual</div>
-      <div class="meta">Edition 1.7 · December 2026 · Covers the panel version of 4 December 2026</div>
+      <div class="meta">Edition 1.8 · December 2026 · Covers the panel version of 4 December 2026</div>
     </header>
 
     <div id="print-contents"><h2 style="page-break-before:auto">Contents</h2><ol></ol></div>
@@ -268,7 +268,7 @@
       <h3 id="terms">Commercial terms</h3>
       <p>Commercial terms are a shared library of the conditions you trade on: how long customers take to pay, returns, fees, currency and so on. Each customer or supplier is then given the terms that apply to them.</p>
       <ul>
-        <li><b>Name</b> and <b>Type</b>: the type is one of Payment, Returns, Fee, Discount, Settlement discount, Rebate, Currency, Penalty, Interest or Period.</li>
+        <li><b>Name</b> and <b>Type</b>: the type is one of Payment, Returns, Fee, Discount, Settlement discount, Rebate, Deposit, Factoring, Currency, Penalty, Interest or Period.</li>
         <li><b>Applies to</b>: customers, suppliers or all.</li>
         <li><b>Parameters</b>: the values of the term, each with a unit (%, days, £, number or text). A new term starts with the parameters its type needs, and buttons add its other parameters. The screen also says what the type does in the model.</li>
         <li><b>Used by</b> shows which customers and suppliers have the term.</li>
@@ -281,6 +281,8 @@
         <tr><td>Fee</td><td>Amount per unit (in the order's currency) <i>or</i> Share of sales (%) · Unit name</td><td>Budget and Forecast orders pay the fee, taken off what the customer pays.</td></tr>
         <tr><td>Discount</td><td>Discount (%)</td><td>A trade discount: Budget and Forecast orders with no discount of their own get this much off the list price. Reports show it as <i>Trade discounts</i> under Revenue.</td></tr>
         <tr><td>Settlement discount</td><td>Discount (%) · Paid within (days after the invoice) · Take-up (% of invoices paid early)</td><td>For Budget and Forecast. The take-up share of each invoice is paid early, less the discount. For a customer, the discount is a finance cost; for a supplier (product purchases), it's finance income. <i>2%, 10 days, 50% take-up</i> on a £1,000 invoice: £490 arrives after 10 days, £500 on the payment term, and £10 is a finance cost.</td></tr>
+        <tr><td>Deposit</td><td>Deposit (%) · Days from order (negative = before the order date)</td><td>That share of each order, with its VAT, is paid on the order date plus the days; the rest on the payment term. Applies to every scenario. <i>30%, −14 days</i> on an order of 10 March: 30% on 24 February. Until the order is invoiced, a customer's deposit shows on the balance sheet as negative debtors (money received in advance). A supplier's Deposit term works the same way for product purchases.</td></tr>
+        <tr><td>Factoring</td><td>Advance (%) · Fee (%)</td><td>The customer's invoices are factored: the factor pays the advance when you invoice and the rest, less its fee, when the customer pays. The fee is a finance cost. Advance 0 and Fee 0 means <i>not factored</i>. Customers without a Factoring term use the Dashboard's factoring values. Applies to every scenario.</td></tr>
         <tr><td>Rebate</td><td>Rebate (%) · Paid (Yearly, Quarterly or Monthly) · Threshold (optional) · Days after period end (default 30)</td><td>A share of a customer's net sales (or of product purchases from a supplier), for Budget and Forecast. It's built up month by month and paid after each period ends. Periods are counted from the plan start. With a threshold, a period whose sales stay below it earns nothing; once reached, the rebate is on all of that period's sales.</td></tr>
         <tr><td>Currency</td><td>Currency</td><td>The default currency of the customer's or supplier's entries.</td></tr>
         <tr><td>Interest, Penalty, Period</td><td>Your own</td><td>Not used by the model yet.</td></tr>
@@ -400,7 +402,7 @@
         <tr><td>Trading</td><td>Sell price adjust and Cost price adjust: a % change to all product prices or costs</td></tr>
         <tr><td>Overheads</td><td>Overheads adjust · Marketing adjust · Marketing spend (% of revenue)</td></tr>
         <tr><td>Payroll</td><td>Pay review · National Insurance thresholds (weekly) and rates</td></tr>
-        <tr><td>Cash flow</td><td>Debtor delay and Creditor delay: days added to customers' and suppliers' payment terms · Factored on delivery and on settlement: the share of revenue received early through invoice factoring</td></tr>
+        <tr><td>Cash flow</td><td>Debtor delay and Creditor delay: days added to customers' and suppliers' payment terms · Factored on delivery and on settlement: the share of revenue received early through invoice factoring, for customers with no Factoring term</td></tr>
         <tr><td>General</td><td>Reporting currency (the default for new records and for reports; see <a href="#currencies">Currencies</a>) · VAT rate</td></tr>
       </table>
 
@@ -566,6 +568,7 @@
         <tr><td>1.5</td><td>03/12/2026</td><td>Contract terms: what each type of term does; end-of-month payment; dated contracts; default terms by customer or supplier type; live returns, fees and payment on orders; <i>Use contract terms</i> for older orders.</td></tr>
         <tr><td>1.6</td><td>04/12/2026</td><td>Discounts and rebates: trade discount, settlement discount and rebate terms; the Discount choice on orders; cases that change a term; Analysis by contract term and the Discounts and rebates measure.</td></tr>
         <tr><td>1.7</td><td>04/12/2026</td><td>Tacheter is renamed <b>Antic</b> (Angie n Tony Intelligent Comparison), with a new icon. Nothing else changes: workbooks, sign-ins and saved settings carry on as before.</td></tr>
+        <tr><td>1.8</td><td>04/12/2026</td><td>Deposit and Factoring terms: deposits for customers and suppliers, and factoring per customer, with the Dashboard values as the default.</td></tr>
       </table>
       <p class="muted">To make a PDF, click <b>Print or save as PDF</b> at the top of the page and choose <i>Save as PDF</i> (or <i>Microsoft Print to PDF</i>) as the printer.</p>
     </section>

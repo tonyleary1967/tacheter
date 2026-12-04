@@ -382,7 +382,12 @@ T.screens = T.screens || {};
           else if (NUMERIC_UNITS.includes(p.Unit)) {
             const num = T.num(v);
             if (num === null) e.value = 'Enter a number';
-            else if (p.Unit === 'days' && (num < 0 || !Number.isInteger(num))) e.value = 'Whole days, 0 or more';
+            else if (p.Unit === 'days' && !Number.isInteger(num)) e.value = 'Whole days';
+            else if (p.Unit === 'days' && num < 0 && !(kindParam(n) || {}).signed) e.value = 'Whole days, 0 or more';
+          }
+          if (!e.value && kindOf(draft.TermTypeID) === T.TERM_KINDS.Factoring && p.Unit === '%') {
+            const adv = draft.params.find(q => /advance/i.test(q.ParameterName)), fee = draft.params.find(q => /fee/i.test(q.ParameterName));
+            if (adv && fee && (T.num(adv.value) || 0) + (T.num(fee.value) || 0) > 100) e.value = 'Advance and fee can’t be more than 100% together';
           }
           if (Object.keys(e).length) errors['p' + i] = e;
         });

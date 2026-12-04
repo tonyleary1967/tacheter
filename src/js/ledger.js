@@ -180,21 +180,31 @@ window.T = window.T || {};
         const gross = Vn * (1 + vatRate);
         add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: sh, Amount: V, VAT: V * vatRate, Balance: 'Debtors', Cash: 0, Quantity: n(o.Quantity) * (o.Type === 'Return' ? -1 : 1) }));
         if (D) add(Object.assign({}, base, { Section: 'Revenue', Line: 'Trade discounts', Period: sh, Amount: -D, VAT: -D * vatRate, Balance: 'Debtors', Cash: 0, Term: dt.term.Name }));
+        // Deposit (every scenario, like the payment term): part of the order, with its VAT, paid around the order date
+        const dp = terms && Vn > 0 ? terms.deposit(cust, od) : null;
+        const depShare = dp && n(dp.pct) > 0 ? Math.min(1, n(dp.pct)) : 0;
+        if (depShare) add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: sh, CashPeriod: od + n(dp.days), Cash: gross * depShare, Balance: 'Debtors', Term: dp.term.Name }));
+        const restShare = 1 - depShare, rest = gross * restShare;   // invoiced and paid on the payment term
+        // Factoring: the customer's Factoring term (advance 0 and fee 0 = not factored), otherwise the Dashboard values
+        const fct = terms ? terms.factoring(cust, od) : null;
+        const fA = fct ? n(fct.advance) : fd, fB = fct ? Math.max(0, 1 - n(fct.advance) - n(fct.fee)) : fs;
+        const factored = fct ? n(fct.advance) + n(fct.fee) > 0 : factoring;
         // Settlement discount (plans, not factored): the share that takes it pays early, less the discount
-        const sd = liveTerms && !factoring && Vn > 0 ? terms.settlement(cust, od) : null;
+        const sd = liveTerms && !factored && Vn > 0 && restShare > 0 ? terms.settlement(cust, od) : null;
         const early = sd && sd.pct && sd.takeUp ? Math.min(settle, sh + n(sd.days)) : null;
-        if (factoring) {
-          add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: sh, CashPeriod: sh, Cash: gross * fd, Balance: 'Debtors' }));
-          add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: settle, CashPeriod: settle, Cash: gross * fs, Balance: 'Debtors' }));
-          const fee = gross * (1 - fd - fs);
-          if (fee) add(Object.assign({}, base, { Section: 'Finance', Line: 'Factoring fees', Period: settle, Amount: -fee, Balance: 'Debtors' }));
+        if (!rest) { /* all paid as a deposit */ }
+        else if (factored) {
+          if (fA) add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: sh, CashPeriod: sh, Cash: rest * fA, Balance: 'Debtors' }));
+          if (fB) add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: settle, CashPeriod: settle, Cash: rest * fB, Balance: 'Debtors' }));
+          const fee = rest * (1 - fA - fB);
+          if (fee) add(Object.assign({}, base, { Section: 'Finance', Line: 'Factoring fees', Period: settle, Amount: -fee, Balance: 'Debtors', Term: fct ? fct.term.Name : null }));
         } else if (early !== null) {
-          const share = sd.takeUp, X = Vn * share * n(sd.pct);
-          add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: early, CashPeriod: early, Cash: gross * share, Balance: 'Debtors' }));
-          if (share < 1) add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: settle, CashPeriod: settle, Cash: gross * (1 - share), Balance: 'Debtors' }));
+          const share = sd.takeUp, X = Vn * restShare * share * n(sd.pct);
+          add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: early, CashPeriod: early, Cash: rest * share, Balance: 'Debtors' }));
+          if (share < 1) add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: settle, CashPeriod: settle, Cash: rest * (1 - share), Balance: 'Debtors' }));
           add(Object.assign({}, base, { Section: 'Finance', Line: 'Settlement discounts', Period: early, Amount: -X, VAT: -X * vatRate, CashPeriod: early, Cash: -X * (1 + vatRate), Balance: 'Debtors', Term: sd.term.Name }));
         } else {
-          add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: settle, CashPeriod: settle, Cash: gross, Balance: 'Debtors' }));
+          add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: settle, CashPeriod: settle, Cash: rest, Balance: 'Debtors' }));
         }
         // Returns: credited when the return window closes, deducted from what the customer pays
         if (R) add(Object.assign({}, base, { Section: 'Revenue', Line: 'Returns', Period: retBy, Amount: -R, VAT: -R * vatRate, CashPeriod: Math.max(settle, retBy), Cash: -R * (1 + vatRate), Balance: 'Debtors', Term: rt ? rt.term.Name : null }));
@@ -217,14 +227,18 @@ window.T = window.T || {};
             const sp_ = terms && p.supplierId ? terms.payment(p.supplierId, od) : null;
             const paid = (sp_ ? T.payDate(inv, sp_) : inv + p.days) + n(v._CreditorDelay);
             const sup = { Supplier: p.supplier, Currency: p.cur };
+            // supplier deposit (every scenario): part paid around the order date, the rest on their terms
+            const dps = terms && p.supplierId && amt > 0 ? terms.deposit(p.supplierId, od) : null;
+            const dS = dps && n(dps.pct) > 0 ? Math.min(1, n(dps.pct)) : 0, rS = 1 - dS;
+            if (dS) add(Object.assign({}, base, sup, { Section: 'Cost of sales', Line: 'Product cost', Period: sh, CashPeriod: od + n(dps.days), Cash: -amt * (1 + vatRate) * dS, Balance: 'Creditors', Term: dps.term.Name }));
             // supplier settlement discount (plans): the share paid early, less the discount (finance income)
-            const ss = liveTerms && p.supplierId && amt > 0 ? terms.settlement(p.supplierId, od) : null;
+            const ss = liveTerms && p.supplierId && amt > 0 && rS > 0 ? terms.settlement(p.supplierId, od) : null;
             const early = ss && ss.pct && ss.takeUp ? Math.min(paid, inv + n(ss.days)) : null;
             add(Object.assign({}, base, sup, { Section: 'Cost of sales', Line: 'Product cost', Period: sh, Amount: -amt, VAT: -amt * vatRate, CashPeriod: early === null ? paid : early,
-              Cash: -amt * (1 + vatRate) * (early === null ? 1 : ss.takeUp), Balance: 'Creditors' }));
+              Cash: -amt * (1 + vatRate) * rS * (early === null ? 1 : ss.takeUp), Balance: 'Creditors' }));
             if (early !== null) {
-              const X = amt * ss.takeUp * n(ss.pct);
-              if (ss.takeUp < 1) add(Object.assign({}, base, sup, { Section: 'Cost of sales', Line: 'Product cost', Period: sh, CashPeriod: paid, Cash: -amt * (1 + vatRate) * (1 - ss.takeUp), Balance: 'Creditors' }));
+              const X = amt * rS * ss.takeUp * n(ss.pct);
+              if (ss.takeUp < 1) add(Object.assign({}, base, sup, { Section: 'Cost of sales', Line: 'Product cost', Period: sh, CashPeriod: paid, Cash: -amt * (1 + vatRate) * rS * (1 - ss.takeUp), Balance: 'Creditors' }));
               add(Object.assign({}, base, sup, { Section: 'Finance', Line: 'Settlement discounts received', Period: early, Amount: X, VAT: X * vatRate, CashPeriod: early, Cash: X * (1 + vatRate), Balance: 'Creditors', Term: ss.term.Name }));
             }
             // supplier rebate on purchases

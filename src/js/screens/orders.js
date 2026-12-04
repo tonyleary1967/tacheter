@@ -63,7 +63,8 @@ T.screens = T.screens || {};
         const od = T.isoToSerial(d.orderDate) || T.dateToSerial(new Date());
         const t = data.terms;
         return { pay: t.payment(d.CustomerID, od), returns: t.returns(d.CustomerID, od), fee: t.fee(d.CustomerID, od),
-          discount: t.discount(d.CustomerID, od), settlement: t.settlement(d.CustomerID, od), rebate: t.rebate(d.CustomerID, od) };
+          discount: t.discount(d.CustomerID, od), settlement: t.settlement(d.CustomerID, od), rebate: t.rebate(d.CustomerID, od),
+          deposit: t.deposit(d.CustomerID, od), factoring: t.factoring(d.CustomerID, od) };
       }
       const discountText = r => (r ? `${T.formatPct(r.pct, 2)} off (${fromText(r)})` : 'none');
       const settlementText = s => `${T.formatPct(s.pct, 2)} off if paid within ${s.days} days${s.takeUp < 1 ? `, taken on ${T.formatPct(s.takeUp, 0)} of invoices` : ''}`;
@@ -250,6 +251,11 @@ T.screens = T.screens || {};
         const parts = [];
         if (lt.pay) parts.push(`Pays ${lt.pay.days} days after ${lt.pay.eom ? 'the end of the invoice month' : 'invoice'} (${fromText(lt.pay)})`);
         else parts.push('No payment term');
+        if (lt.deposit && lt.deposit.pct) {
+          const dd = lt.deposit.days;
+          parts.push(`Deposit ${T.formatPct(lt.deposit.pct, 0)} ${dd === 0 ? 'on the order date' : dd > 0 ? `${dd} days after the order` : `${-dd} days before the order`}`);
+        }
+        if (lt.factoring) parts.push(lt.factoring.advance || lt.factoring.fee ? `Factored: ${T.formatPct(lt.factoring.advance, 0)} advanced, ${T.formatPct(lt.factoring.fee, 1)} fee` : 'Not factored');
         if (lt.settlement) parts.push(`Settlement discount: ${settlementText(lt.settlement)}`);
         if (lt.rebate) parts.push(rebateText(lt.rebate));
         for (const t of data.termsByEntity.get(d.CustomerID) || []) {
