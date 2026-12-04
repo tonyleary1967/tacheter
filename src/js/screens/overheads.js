@@ -1,4 +1,4 @@
-/* Tacheter add-in: Overheads screen - operating costs (Overheads table) - and the Accounts & groups
+/* Antic add-in: Overheads screen - operating costs (Overheads table) - and the Accounts & groups
  * screen (Administration): the chart of accounts (Accounts) and account groups (AccountGroups). */
 window.T = window.T || {};
 T.screens = T.screens || {};

@@ -1,4 +1,4 @@
-/* Tacheter add-in: Analysis - the universal report builder. Choose measures, data (case, scenario,
+/* Antic add-in: Analysis - the universal report builder. Choose measures, data (case, scenario,
  * version, filters), a breakdown, a date window, a comparison and how to present it (key figures,
  * summary, charts, table). Figures come from the Ledger table through T.runReport (analysis.js) and are
  * drawn by T.renderReport (report-view.js). */

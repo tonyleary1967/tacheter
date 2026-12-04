@@ -1,4 +1,4 @@
-/* Tacheter add-in: Orders screen (follows docs/order-entry-redesign.md).
+/* Antic add-in: Orders screen (follows docs/order-entry-redesign.md).
  * Writes the input columns of the Orders table; the workbook calculates the rest. The summary and
  * dates shown while editing mirror those formulas, so what you see is what the model will use.
  * Scenario comes from Status (RevStatus[RepType]): e.g. Ordered = Forecast, Firm = Actual. */

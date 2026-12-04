@@ -1,4 +1,4 @@
-/* Tacheter add-in: Users & roles screen (Administration). Users get a role; a role is a level
+/* Antic add-in: Users & roles screen (Administration). Users get a role; a role is a level
  * (None, View, Edit, Manage) for each screen. Tables and rules are in access.js. */
 window.T = window.T || {};
 T.screens = T.screens || {};
@@ -45,7 +45,7 @@ T.screens = T.screens || {};
       const before = data.Users.rows.find(u => u.UserID === d.UserID);
       const wasAdmin = before && T.isYes(before.Active) && data.adminRoles.has(before.RoleID);
       const staysAdmin = d.Active === 'Yes' && data.adminRoles.has(d.RoleID);
-      if (wasAdmin && !staysAdmin && !activeAdmins(data, d.UserID).length) errors.RoleID = 'Tacheter needs at least one active System admin';
+      if (wasAdmin && !staysAdmin && !activeAdmins(data, d.UserID).length) errors.RoleID = 'Antic needs at least one active System admin';
     },
     blockDelete: (r, data) => {
       if (T.session && r.UserID === T.session.user.UserID) return 'You can’t delete yourself';
@@ -134,7 +134,7 @@ T.screens = T.screens || {};
             h('button.link.only-narrow', { onclick: async () => { if (!isDirty() || await T.confirmDiscard()) { draft = null; layout.classList.remove('show-detail'); renderList(); renderDetail(); } } }, '‹ List'),
             h('h2', isNew ? 'New role' : draft.Name), isNew ? null : h('span.muted', draft.RoleID)),
           h('section.card', h('div.grid2', field('Name', 'Role name *', { maxlength: 40 }), field('Description', 'Description', { maxlength: 120 }))),
-          locked ? h('div.notice', 'System admin can always do everything, so Tacheter can never be locked out. It can’t be changed or deleted.') : null,
+          locked ? h('div.notice', 'System admin can always do everything, so Antic can never be locked out. It can’t be changed or deleted.') : null,
           h('section.card.scroll-x', h('h3', 'What this role can do'), grid(null, true, [{ title: 'Level', levels: draft.levels, locked }])),
           isNew ? null : h('p.muted.small', n ? `Users with this role: ${usersOf(draft.RoleID).map(u => u.Name).join(', ')}. Changes apply when they next open Tacheter.` : 'No users have this role yet.'),
           locked ? null : h('div.action-bar',

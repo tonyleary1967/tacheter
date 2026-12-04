@@ -1,4 +1,4 @@
-/* Tacheter add-in: the Ledger - every amount the business model produces, month by month.
+/* Antic add-in: the Ledger - every amount the business model produces, month by month.
  * T.buildLedger(inputs) turns orders, overheads, payroll and funding into ledger rows. The report
  * sheets (P&L, cash flow, balance sheet) are SUMIFS over the Ledger table. Rules: docs/ledger-rules.md.
  *

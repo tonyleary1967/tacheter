@@ -1,4 +1,4 @@
-/* Tacheter add-in: Products screen.
+/* Antic add-in: Products screen.
  * Two views:
  *   Products - Products and their bill of materials (ProductElements)
  *   Elements - the element library and each element's supplier sources (ElementSources)

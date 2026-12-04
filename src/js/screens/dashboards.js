@@ -1,4 +1,4 @@
-/* Tacheter add-in: Dashboards - pages of saved reports (Analysis), each drawn as its own key figures,
+/* Antic add-in: Dashboards - pages of saved reports (Analysis), each drawn as its own key figures,
  * summary, charts and table. Stored in the Dashboards table (saved-reports.js). */
 window.T = window.T || {};
 T.screens = T.screens || {};

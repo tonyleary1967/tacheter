@@ -1,4 +1,4 @@
-/* Tacheter add-in: data layer.
+/* Antic add-in: data layer.
  * ExcelStore talks to the workbook through Office.js; MockStore uses dev/mock-data.js so the
  * screens can be tried in a browser. Both expose the same async API:
  *
@@ -660,7 +660,7 @@ window.T = window.T || {};
     if (/[?&]blank\b/.test(location.search)) return new MockStore({ tables: {}, names: {} });
     // the demonstration business (tools/demo): taskpane.html?demo
     if (/[?&]demo\b/.test(location.search) && window.TACHETER_DEMO) return new MockStore(window.TACHETER_DEMO);
-    if (!window.TACHETER_MOCK) throw new Error('Tacheter works inside Excel: open the Tacheter workbook and click Tacheter on the Home tab.');
+    if (!window.TACHETER_MOCK) throw new Error('Antic works inside Excel: open the Antic workbook and click Antic on the Home tab.');
     return new MockStore(window.TACHETER_MOCK);
   };
 })(window.T);

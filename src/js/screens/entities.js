@@ -1,4 +1,4 @@
-/* Tacheter add-in: Customers and suppliers screen.
+/* Antic add-in: Customers and suppliers screen.
  * Edits the Entities table and the entity's contract (EntityContracts links to CommercialTerms). */
 window.T = window.T || {};
 T.screens = T.screens || {};

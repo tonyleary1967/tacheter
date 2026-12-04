@@ -1,4 +1,4 @@
-/* Tacheter add-in: start-up, sign-in, navigation and the home screen (menu groups in access.js). */
+/* Antic add-in: start-up, sign-in, navigation and the home screen (menu groups in access.js). */
 window.T = window.T || {};
 
 (function (T) {
@@ -32,7 +32,7 @@ window.T = window.T || {};
     document.getElementById('back').hidden = id === 'home';
     const item = T.MENU.find(m => m.id === id);
     const title = document.getElementById('title');
-    title.textContent = item ? item.title : 'Tacheter';
+    title.textContent = item ? item.title : 'Antic';
     T.currentArea = item ? id : null;
     if (id === 'home' || !item) { current = null; renderHome(main); return; }
     const level = T.level(id);
@@ -76,12 +76,12 @@ window.T = window.T || {};
     }).filter(Boolean);
     const st = T.workbookState;
     main.append(...[
-      h('p.lead', `Hello ${T.session ? T.session.user.Name : ''}. Choose what to enter, change or report on. Everything you save goes straight into the Tacheter workbook.`),
-      st && !st.complete && T.can('setup', 'Edit') ? h('div.notice', st.missingTables.length ? `This workbook is missing ${st.missingTables.length} Tacheter table${st.missingTables.length === 1 ? '' : 's'}. `
-          : st.missingNames.length ? 'This workbook is missing some Tacheter names. '
+      h('p.lead', `Hello ${T.session ? T.session.user.Name : ''}. Choose what to enter, change or report on. Everything you save goes straight into the Antic workbook.`),
+      st && !st.complete && T.can('setup', 'Edit') ? h('div.notice', st.missingTables.length ? `This workbook is missing ${st.missingTables.length} Antic table${st.missingTables.length === 1 ? '' : 's'}. `
+          : st.missingNames.length ? 'This workbook is missing some Antic names. '
           : `${st.repairs.length} table${st.repairs.length === 1 ? ' needs' : 's need'} updating (new columns, missing calculations or hard-to-read headings). `,
         h('button.link', { onclick: () => T.go('setup') }, 'Open Workbook set-up')) : null,
-      ...(groups.length ? groups : [h('p.empty', 'Your role doesn’t include any screens yet - ask your Tacheter administrator.')]),
+      ...(groups.length ? groups : [h('p.empty', 'Your role doesn’t include any screens yet - ask your Antic administrator.')]),
       h('p.hint.version', h('a', { href: 'manual/index.html', target: '_blank', rel: 'noopener' }, 'User manual'),
         document.body.dataset.version ? ' · Version ' + document.body.dataset.version : null)
     ].filter(Boolean));
@@ -113,8 +113,8 @@ window.T = window.T || {};
     const main = T.clear(document.getElementById('main'));
     main.classList.remove('ro', 'no-del');
     document.getElementById('back').hidden = true;
-    document.getElementById('title').textContent = 'Tacheter';
-    // a workbook without the Tacheter tables: offer to set it up first
+    document.getElementById('title').textContent = 'Antic';
+    // a workbook without the Antic tables: offer to set it up first
     try {
       T.workbookState = await T.workbookStatus(T.store);
       if (T.workbookState.blank) {

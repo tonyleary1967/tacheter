@@ -1,4 +1,4 @@
-/* Tacheter add-in: Payroll screen - the Employees table. The monthly cost shown mirrors the
+/* Antic add-in: Payroll screen - the Employees table. The monthly cost shown mirrors the
  * Employees calculated columns: salary after Pay_Adjust, employer NI above the weekly threshold,
  * employer pension, and bonus and benefits spread over the year. */
 window.T = window.T || {};

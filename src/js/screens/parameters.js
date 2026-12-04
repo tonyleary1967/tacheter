@@ -1,4 +1,4 @@
-/* Tacheter add-in: Business parameters screen. Reads and writes the named cells on the Model Parameters Dashboard. */
+/* Antic add-in: Business parameters screen. Reads and writes the named cells on the Model Parameters Dashboard. */
 window.T = window.T || {};
 T.screens = T.screens || {};
 

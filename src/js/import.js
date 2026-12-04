@@ -1,5 +1,5 @@
-/* Tacheter add-in: bulk import engine - reading delimited text or Excel cells, finding the header row and
- * report group headings (QuickBooks "Sales by Customer Detail" style), mapping columns to Tacheter
+/* Antic add-in: bulk import engine - reading delimited text or Excel cells, finding the header row and
+ * report group headings (QuickBooks "Sales by Customer Detail" style), mapping columns to Antic
  * fields, checking every row, writing it in one go, and undoing a whole import later.
  * Targets (T.IMPORT_TARGETS): Orders, Entities (customers and suppliers), Products.
  *
@@ -27,7 +27,7 @@ window.T = window.T || {};
 
   T.ensureImportTables = async function (store) {
     await store.ensureTable('Imports', 'ImportMaps', T.IMPORT_TABLES.ImportMaps, 'Imports',
-      'Kept by Tacheter (Import data): saved mappings, and a log of each import so it can be undone. Change them in the panel.');
+      'Kept by Antic (Import data): saved mappings, and a log of each import so it can be undone. Change them in the panel.');
     await store.ensureTable('Imports', 'Imports', T.IMPORT_TABLES.Imports, null, null, 'G');
     await store.ensureTable('Imports', 'ImportChanges', T.IMPORT_TABLES.ImportChanges, null, null, 'Q');
   };
@@ -460,7 +460,7 @@ window.T = window.T || {};
   T.ENTITY_IMPORT_FIELDS = [
     { k: 'name', label: 'Name', required: true, guess: ['customer', 'vendor', 'supplier', 'name', 'display name', 'display name as', 'customer full name', 'vendor name', 'customer name', 'supplier name', 'company name', 'company', 'full name'] },
     { k: 'relationship', label: 'Customer or supplier', guess: ['relationship', 'customer or supplier', 'customer/supplier'], hint: 'Only when the file has both; otherwise choose below' },
-    { k: 'type', label: 'Type', guess: ['customer type', 'vendor type', 'supplier type', 'type', 'category'], hint: 'Matched to Tacheter’s customer and supplier types' },
+    { k: 'type', label: 'Type', guess: ['customer type', 'vendor type', 'supplier type', 'type', 'category'], hint: 'Matched to Antic’s customer and supplier types' },
     { k: 'status', label: 'Status', guess: ['status'] },
     { k: 'terms', label: 'Payment terms', guess: ['terms', 'payment terms', 'payment term'], hint: 'e.g. Net 30, Due on receipt' },
     { k: 'currency', label: 'Currency', guess: ['currency', 'currency code'] }
@@ -534,7 +534,7 @@ window.T = window.T || {};
       // status
       let status = null;
       const st = text(get(rec, 'status'));
-      if (st) { const hit = d.EntityStatus.rows.find(s => norm(s.Status) === norm(st)); if (hit) status = hit.Status; else notes.push(`Status “${st}” isn’t a Tacheter status - left out`); }
+      if (st) { const hit = d.EntityStatus.rows.find(s => norm(s.Status) === norm(st)); if (hit) status = hit.Status; else notes.push(`Status “${st}” isn’t an Antic status - left out`); }
       if (!status && !existing && fixed.Status) status = fixed.Status;
       // terms: payment days and currency, each matched to a term (or one to create)
       const terms = {};
@@ -544,7 +544,7 @@ window.T = window.T || {};
         if (days === null) notes.push(`Terms “${text(termsRaw)}” not understood - left as they are`);
         else if (d.paymentTermByDays.has(days)) terms.Payment = d.paymentTermByDays.get(days).TermID;
         else if (def.createTerms) { terms.Payment = `new:pay:${days}`; newTerms.set(terms.Payment, { type: 'Payment', days }); }
-        else notes.push(`No ${days}-day payment term in Tacheter - left as they are`);
+        else notes.push(`No ${days}-day payment term in Antic - left as they are`);
       }
       const curRaw = get(rec, 'currency');
       if (filled(curRaw)) {

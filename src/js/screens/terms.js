@@ -1,4 +1,4 @@
-/* Tacheter add-in: Commercial terms screen.
+/* Antic add-in: Commercial terms screen.
  * Edits the CommercialTerms library and each term's parameters (TermParameters).
  * Parameter values belong to the term, so a customer who needs different values gets a new
  * term variant (Duplicate), not an edited copy of a shared one. */

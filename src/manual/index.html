@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tacheter User Manual</title>
+<title>Antic User Manual</title>
 <!--
-  Tacheter user manual. One self-contained page: it is uploaded with the add-in (src/manual/index.html)
+  Antic user manual. One self-contained page: it is uploaded with the add-in (src/manual/index.html)
   and opened from the panel's home screen. To make a PDF, open it in a browser and use "Print or save as PDF".
   Editing: each chapter is a <section> with an <h2>; the contents list is built from the h2/h3 headings,
   so new sections appear in it by themselves. Record each change under "About this manual" at the end.
@@ -76,7 +76,7 @@
 
   /* ---------- print / PDF ---------- */
   @page { size: A4; margin: 18mm 16mm 20mm; }
-  @page { @bottom-right { content: "Page " counter(page); font-size: 9pt; color: #777; } @bottom-left { content: "Tacheter User Manual"; font-size: 9pt; color: #777; } }
+  @page { @bottom-right { content: "Page " counter(page); font-size: 9pt; color: #777; } @bottom-left { content: "Antic User Manual"; font-size: 9pt; color: #777; } }
   @media print {
     body { font-size: 10.5pt; line-height: 1.45; }
     .layout { display: block; }
@@ -101,7 +101,7 @@
 <body>
 <div class="layout">
   <nav class="toc" aria-label="Contents">
-    <div class="brand">Tacheter</div>
+    <div class="brand">Antic</div>
     <div class="sub">User manual</div>
     <input type="search" id="find" placeholder="Search the contents…" aria-label="Search the contents">
     <ol id="toc"></ol>
@@ -112,23 +112,24 @@
     <div class="toolbar"><button class="print" onclick="window.print()">Print or save as PDF</button></div>
 
     <header class="cover">
-      <h1>Tacheter</h1>
+      <h1>Antic</h1>
       <div class="tagline">Business modelling and forecasting in Excel: user manual</div>
-      <div class="meta">Edition 1.6 · December 2026 · Covers the panel version of 4 December 2026</div>
+      <div class="meta">Edition 1.7 · December 2026 · Covers the panel version of 4 December 2026</div>
     </header>
 
     <div id="print-contents"><h2 style="page-break-before:auto">Contents</h2><ol></ol></div>
 
     <!-- ================================================================== 1 -->
     <section>
-      <h2 id="about">1. About Tacheter</h2>
-      <p>Tacheter helps you understand how a business is performing and test what would happen if things changed. You enter what the business sells, buys and spends. Tacheter turns that into a monthly model and produces a profit and loss account, cash flow and balance sheet. You can then change key parameters, such as prices, costs or how quickly customers pay, and compare the results side by side before you decide what to do.</p>
+      <h2 id="about">1. About Antic</h2>
+      <p class="muted"><b>Antic</b> stands for <i>Angie n Tony Intelligent Comparison</i>. Until December 2026 it was called Tacheter, so you may still see that name in older workbooks, in sheet notes written before the rename and in the add-in's web address.</p>
+      <p>Antic helps you understand how a business is performing and test what would happen if things changed. You enter what the business sells, buys and spends. Antic turns that into a monthly model and produces a profit and loss account, cash flow and balance sheet. You can then change key parameters, such as prices, costs or how quickly customers pay, and compare the results side by side before you decide what to do.</p>
 
       <h3 id="how-it-works">How it works</h3>
-      <p>Tacheter has two parts that work together:</p>
+      <p>Antic has two parts that work together:</p>
       <ul>
-        <li><b>The Tacheter workbook</b>: an ordinary Excel file that holds all the data in tables, plus the report sheets. Each business (or entity) has its own workbook.</li>
-        <li><b>The Tacheter panel</b>: a set of screens that opens beside the workbook in Excel. You use it to enter and change data, import data, build the model and look at the results. It writes straight into the workbook's tables.</li>
+        <li><b>The Antic workbook</b>: an ordinary Excel file that holds all the data in tables, plus the report sheets. Each business (or entity) has its own workbook.</li>
+        <li><b>The Antic panel</b>: a set of screens that opens beside the workbook in Excel. You use it to enter and change data, import data, build the model and look at the results. It writes straight into the workbook's tables.</li>
       </ul>
       <div class="flow" role="img" aria-label="Data flows from entry, to the model, to reports">
         <div class="stage"><b>1. Enter or import</b>Customers, suppliers, terms, products, orders, overheads, payroll and funding</div>
@@ -148,34 +149,34 @@
 
       <h3 id="opening">Opening the panel</h3>
       <ol class="steps">
-        <li>Open the Tacheter workbook in Excel.</li>
-        <li>On the <span class="ui">Home</span> tab, click <span class="ui">Add-ins</span> and choose <b>Tacheter</b>. (The first time on a computer, it has to be added once: see <a href="#install">Installing Tacheter on a computer</a>.)</li>
+        <li>Open the Antic workbook in Excel.</li>
+        <li>On the <span class="ui">Home</span> tab, click <span class="ui">Add-ins</span> and choose <b>Antic</b>. (The first time on a computer, it has to be added once: see <a href="#install">Installing Antic on a computer</a>.)</li>
         <li>The panel opens on the right. You can drag its edge to make it wider; the screens rearrange themselves to fit.</li>
       </ol>
       <p>The home screen shows the version of the panel at the bottom (for example <i>Version 2026-12-01 10:16</i>). If you report a problem, include this. The panel updates itself when a new version is published; you just reopen it.</p>
 
-      <h3 id="install">Installing Tacheter on a computer</h3>
-      <p>Tacheter has to be added to Excel once on each computer. Excel needs a small file called the <b>manifest</b> (<code>manifest.xml</code>), which tells it where the panel lives. It holds no business data. Whoever looks after Tacheter has it: it is <code>publish\manifest.xml</code> in the Tacheter project folder. Updates to Tacheter arrive by themselves; the manifest only needs installing again if Tacheter's web address changes.</p>
+      <h3 id="install">Installing Antic on a computer</h3>
+      <p>Antic has to be added to Excel once on each computer. Excel needs a small file called the <b>manifest</b> (<code>manifest.xml</code>), which tells it where the panel lives. It holds no business data. Whoever looks after Antic has it: it is <code>publish\manifest.xml</code> in the Antic project folder. Updates to Antic arrive by themselves; the manifest only needs installing again if Antic's web address changes.</p>
       <h4 id="install-mac">Excel for Mac</h4>
       <ol class="steps">
         <li>Copy <code>manifest.xml</code> to the Mac (by email, OneDrive or a USB stick), then quit Excel (Cmd+Q).</li>
         <li>In Finder, choose <span class="ui">Go → Go to Folder…</span> (Shift+Cmd+G) and enter <code>~/Library/Containers/com.microsoft.Excel/Data/Documents/</code></li>
         <li>If there is no folder called <b>wef</b> there, create it.</li>
         <li>Copy <code>manifest.xml</code> into the <code>wef</code> folder.</li>
-        <li>Open Excel and the Tacheter workbook, then choose <span class="ui">Insert → My Add-ins</span> (or <span class="ui">Home → Add-ins</span>) and click <b>Tacheter</b>.</li>
+        <li>Open Excel and the Antic workbook, then choose <span class="ui">Insert → My Add-ins</span> (or <span class="ui">Home → Add-ins</span>) and click <b>Antic</b>.</li>
       </ol>
       <h4 id="install-web">Excel on the web</h4>
       <p>Open the workbook, choose <span class="ui">Insert → Add-ins → Upload My Add-in</span> and choose <code>manifest.xml</code>.</p>
       <h4 id="install-windows">Excel for Windows</h4>
-      <p>Tacheter is added from a shared folder (a "trusted add-in catalog") that holds the manifest. Set it up once under <span class="ui">File → Options → Trust Center → Trust Center Settings → Trusted Add-in Catalogs</span>, then restart Excel and choose <span class="ui">Home → Add-ins → More Add-ins → Shared Folder → Tacheter</span>. For many users, a Microsoft 365 administrator can instead deploy the manifest to everyone from the Microsoft 365 admin centre (Integrated apps).</p>
-      <div class="box note"><b class="lbl">If Tacheter doesn't appear</b>Check the file is named <code>manifest.xml</code> and sits directly in the <code>wef</code> folder (Mac), then quit Excel completely and reopen it.</div>
+      <p>Antic is added from a shared folder (a "trusted add-in catalog") that holds the manifest. Set it up once under <span class="ui">File → Options → Trust Center → Trust Center Settings → Trusted Add-in Catalogs</span>, then restart Excel and choose <span class="ui">Home → Add-ins → More Add-ins → Shared Folder → Antic</span>. For many users, a Microsoft 365 administrator can instead deploy the manifest to everyone from the Microsoft 365 admin centre (Integrated apps).</p>
+      <div class="box note"><b class="lbl">If Antic doesn't appear</b>Check the file is named <code>manifest.xml</code> and sits directly in the <code>wef</code> folder (Mac), then quit Excel completely and reopen it.</div>
 
       <h3 id="new-workbook">Setting up a new workbook</h3>
-      <p>To start a new business or entity, create a new blank workbook in Excel, save it, and open the Tacheter panel in it. Because the workbook has none of the Tacheter tables, the panel offers to set it up:</p>
+      <p>To start a new business or entity, create a new blank workbook in Excel, save it, and open the Antic panel in it. Because the workbook has none of the Antic tables, the panel offers to set it up:</p>
       <ol class="steps">
         <li>Choose the <b>plan start</b> and <b>plan end</b>: the first and last months the model covers. Both can be changed later under Business parameters.</li>
         <li>Choose which starting lists you want: a standard chart of accounts, standard commercial terms, and customer and supplier types. Untick any you'd rather create yourself.</li>
-        <li>Click <span class="ui">Set up this workbook</span>. Tacheter adds the sheets, tables, drop-down lists and calculations. This takes a minute or so.</li>
+        <li>Click <span class="ui">Set up this workbook</span>. Antic adds the sheets, tables, drop-down lists and calculations. This takes a minute or so.</li>
         <li>You are then asked to set up the first administrator (see below).</li>
       </ol>
       <div class="box tip"><b class="lbl">Tip</b>Save the new workbook (for example on OneDrive) before setting it up, so it has its own name and place from the start.</div>
@@ -213,7 +214,7 @@
         <li><span class="ui">‹ Menu</span> at the top returns to the home screen.</li>
       </ul>
       <p>Dates are shown and typed as <b>dd/mm/yyyy</b>. Amounts are in pounds unless a currency is chosen.</p>
-      <p>Records that are in use elsewhere can't be deleted. For example, a customer with orders, or a supplier who supplies an element. Tacheter tells you why the Delete button is unavailable.</p>
+      <p>Records that are in use elsewhere can't be deleted. For example, a customer with orders, or a supplier who supplies an element. Antic tells you why the Delete button is unavailable.</p>
     </section>
 
     <!-- ================================================================== 3 -->
@@ -246,11 +247,11 @@
         <li><b>Inputs</b> (bold headings): what you enter, through the panel or by import.</li>
         <li><b>Calculated columns</b> (plain headings): worked out by Excel from the inputs, such as a product's cost or an order's value.</li>
       </ul>
-      <p>Each record has an <b>ID</b> (such as <i>C012</i> for a customer or <i>P0045</i> for a product). Tacheter creates IDs for you. They link records together, so they never change and are never reused.</p>
+      <p>Each record has an <b>ID</b> (such as <i>C012</i> for a customer or <i>P0045</i> for a product). Antic creates IDs for you. They link records together, so they never change and are never reused.</p>
       <div class="box warn"><b class="lbl">Please don't</b>type over calculated columns, renumber IDs, or insert and delete rows in the tables by hand. Use the panel. If a calculation does go missing, <a href="#setup">Workbook set-up</a> can repair it.</div>
 
       <h3 id="currencies">Currencies</h3>
-      <p>Every amount is kept in the <b>currency it was entered in</b>. Tacheter converts amounts only when you look at a report, where everything has to be in one currency.</p>
+      <p>Every amount is kept in the <b>currency it was entered in</b>. Antic converts amounts only when you look at a report, where everything has to be in one currency.</p>
       <ul>
         <li><b>Defaults:</b> each customer, supplier and product has a default currency, chosen when it is added (the reporting currency to start with). A customer's or supplier's currency is kept as the <i>Currency</i> term in their contract.</li>
         <li><b>Each entry</b> starts in the default and can be changed: an order starts in the customer's currency, an element source in its supplier's, an overhead in its supplier's.</li>
@@ -286,7 +287,7 @@
       </table>
       <h4 id="default-terms">Default terms</h4>
       <p><span class="ui">Default terms…</span> sets terms that apply to every customer (or supplier) of a type, or to all of them, when their own contract has no term of that kind. For example: all Key Account customers pay in 60 days, and every customer has 50% sale or return. Each default can have From and To dates.</p>
-      <div class="box note"><b class="lbl">Which term applies</b>For each kind of term, Tacheter takes the first of: the order's own value (discount, returns and unit fee) → the customer's or supplier's own contract, in force on the order date → the default for their type → the default for all customers or all suppliers.</div>
+      <div class="box note"><b class="lbl">Which term applies</b>For each kind of term, Antic takes the first of: the order's own value (discount, returns and unit fee) → the customer's or supplier's own contract, in force on the order date → the default for their type → the default for all customers or all suppliers.</div>
       <p>Terms are <b>live</b>: Budget and Forecast orders aren't given a copy of the terms. Each uses the terms in force on its order date, as they stand when the model is built, so changing a term, a contract or a default changes the plan at the next Build model. Actual orders take only what's on the order (their payment date still follows the payment term).</p>
 
       <h3 id="entities">Customers and suppliers</h3>
@@ -297,7 +298,7 @@
         <li><b>Contract terms</b>: pick terms from the library with <i>Add a term…</i> and remove them with ×. Each term has optional <b>From</b> and <b>To</b> dates; blank means always.</li>
         <li>Under the terms, <i>From the defaults</i> lists the default terms that fill in any kind the contract leaves out.</li>
       </ul>
-      <p><b>A new contract from a date.</b> Add the new term. If one of that kind already applies, Tacheter asks whether to <i>Replace it</i> (for every order) or <i>Keep both</i>. Keep both gives the new term a From date of the 1st of next month and the old one a To date of the day before; change the dates to when the new contract starts. Orders dated before the change keep the old term. Two terms of the same kind can't cover the same dates.</p>
+      <p><b>A new contract from a date.</b> Add the new term. If one of that kind already applies, Antic asks whether to <i>Replace it</i> (for every order) or <i>Keep both</i>. Keep both gives the new term a From date of the 1st of next month and the old one a To date of the day before; change the dates to when the new contract starts. Orders dated before the change keep the old term. Two terms of the same kind can't cover the same dates.</p>
       <p>Without a Payment term of their own or from the defaults, a customer or supplier is treated as paying immediately, plus any debtor or creditor delay set in the parameters.</p>
 
       <h3 id="products">Products</h3>
@@ -354,9 +355,9 @@
       </table>
       <ol class="steps">
         <li><b>What to import</b>: choose the target and the source (file, pasted cells or the Excel selection). Saved mappings can be picked here.</li>
-        <li><b>Layout</b>: Tacheter finds the heading row and skips report titles and "Total" lines. In QuickBooks reports, a line with just a name (such as the customer) becomes a <i>(Group heading)</i> column. Check how dates are read; UK order is preferred.</li>
-        <li><b>Match the columns</b>: Tacheter guesses which column is which; correct any it got wrong and set the values to use for every record (for example status and version for orders).</li>
-        <li><b>Names not found</b>: match each unknown customer, supplier or product to an existing record, or let Tacheter create it. Matches are remembered when you save the mapping.</li>
+        <li><b>Layout</b>: Antic finds the heading row and skips report titles and "Total" lines. In QuickBooks reports, a line with just a name (such as the customer) becomes a <i>(Group heading)</i> column. Check how dates are read; UK order is preferred.</li>
+        <li><b>Match the columns</b>: Antic guesses which column is which; correct any it got wrong and set the values to use for every record (for example status and version for orders).</li>
+        <li><b>Names not found</b>: match each unknown customer, supplier or product to an existing record, or let Antic create it. Matches are remembered when you save the mapping.</li>
         <li>Check the preview (new, updated, unchanged, problems) and click <span class="ui">Import</span>.</li>
       </ol>
       <p><b>Previous imports</b> lists every import with its counts. <span class="ui">Undo</span> removes what it added, puts back what it changed, and keeps any customer or term that something else now uses.</p>
@@ -421,7 +422,7 @@
       <h2 id="reports">7. Reports &amp; dashboards</h2>
 
       <h3 id="build">Build model</h3>
-      <p>Open <b>Build model &amp; financial reports</b> and click <span class="ui">Build model</span> (or <span class="ui">Rebuild model</span>). Tacheter turns the orders, overheads, payroll and funding into monthly amounts in the <b>Ledger</b> sheet, for Base and every active case. It then rewrites the report sheets and refreshes any saved reports that were sent to a sheet.</p>
+      <p>Open <b>Build model &amp; financial reports</b> and click <span class="ui">Build model</span> (or <span class="ui">Rebuild model</span>). Antic turns the orders, overheads, payroll and funding into monthly amounts in the <b>Ledger</b> sheet, for Base and every active case. It then rewrites the report sheets and refreshes any saved reports that were sent to a sheet.</p>
       <p>The screen shows when the model was last built. <b>Out of date</b> means data or parameters have changed since; rebuild before relying on the figures.</p>
 
       <h3 id="report-sheets">The report sheets</h3>
@@ -479,9 +480,9 @@
       <p>You can change the ready-made roles (except System admin) or add your own.</p>
       <h4 id="new-user">Adding a new user</h4>
       <ol class="steps">
-        <li><b>Access to the file:</b> share the Tacheter workbook with them (for example through OneDrive).</li>
-        <li><b>Install the panel</b> on their computer, once (see <a href="#install">Installing Tacheter on a computer</a>).</li>
-        <li><b>Add them in Tacheter:</b> an administrator opens <span class="ui">Administration → Users &amp; roles → Users → + New</span>, enters their name, chooses a role, leaves <i>Can sign in</i> as Yes and clicks <span class="ui">Save</span>.</li>
+        <li><b>Access to the file:</b> share the Antic workbook with them (for example through OneDrive).</li>
+        <li><b>Install the panel</b> on their computer, once (see <a href="#install">Installing Antic on a computer</a>).</li>
+        <li><b>Add them in Antic:</b> an administrator opens <span class="ui">Administration → Users &amp; roles → Users → + New</span>, enters their name, chooses a role, leaves <i>Can sign in</i> as Yes and clicks <span class="ui">Save</span>.</li>
         <li><b>First sign-in:</b> they open the workbook and the panel, choose their name and pick a PIN of 4 to 12 digits.</li>
       </ol>
 
@@ -489,15 +490,15 @@
       <p>The chart of accounts used for overheads. <b>Groups</b> (such as Premises or Professional fees) each belong to a P&amp;L section (Cost of sales, Payroll, Overheads, Finance or Other income). <b>Accounts</b> each belong to a group. Reports total by section, group and account.</p>
 
       <h3 id="setup">Workbook set-up</h3>
-      <p>Workbook set-up checks that the workbook has every Tacheter table and name, and that each table still has all its calculations and readable headings.</p>
+      <p>Workbook set-up checks that the workbook has every Antic table and name, and that each table still has all its calculations and readable headings.</p>
       <ul>
         <li><b>Missing</b> marks a table that isn't there. <span class="ui">Add what's missing</span> adds it, empty.</li>
-        <li><b>Repair</b> marks a table that has lost calculations, has hard-to-read headings, or is missing a column added in a newer version of Tacheter (such as the product SKU). <span class="ui">Repair</span> puts them right without changing your entries. After an update to Tacheter it can also mark <i>calculations to update</i> (for example for currencies); Repair rewrites those columns.</li>
+        <li><b>Repair</b> marks a table that has lost calculations, has hard-to-read headings, or is missing a column added in a newer version of Antic (such as the product SKU). <span class="ui">Repair</span> puts them right without changing your entries. After an update to Antic it can also mark <i>calculations to update</i> (for example for currencies); Repair rewrites those columns.</li>
         <li>When all is well it says <i>This workbook is complete</i>.</li>
       </ul>
       <h4 id="old-parts">Parts left over from earlier versions</h4>
       <p>Workbooks made before December 2026 may still have parts that nothing uses: the Commentary sheet, some unused names and lists, and three Dashboard rows (Start Year, Report Month and the Budget YES/NO flag). Workbook set-up then shows <i>Left over from earlier versions</i>. <span class="ui">Remove old parts</span> removes them after asking you, and your entries are not changed. To keep a copy first, save the workbook under another name.</p>
-      <p>Tacheter doesn't use macros. If your file name ends in <b>.xlsm</b>, choose File → Save As (or Save a Copy) → <i>Excel Workbook (.xlsx)</i>. This drops the old macros, so the file opens without a macro warning, on Windows, Mac and the web alike.</p>
+      <p>Antic doesn't use macros. If your file name ends in <b>.xlsm</b>, choose File → Save As (or Save a Copy) → <i>Excel Workbook (.xlsx)</i>. This drops the old macros, so the file opens without a macro warning, on Windows, Mac and the web alike.</p>
     </section>
 
     <!-- ================================================================== 9 -->
@@ -525,7 +526,7 @@
         <tr><td>The Delete button is greyed out</td><td>The record is in use. Hover over the button to see why.</td></tr>
         <tr><td>Forgotten PIN</td><td>Ask an administrator to reset it.</td></tr>
         <tr><td>The panel still shows an old version</td><td>Close the panel and open it again. It checks for a newer version each time it opens.</td></tr>
-        <tr><td>"Set-up finished with problems"</td><td>The workbook works, but some calculations or drop-downs weren't added. Note the message and tell whoever supports Tacheter.</td></tr>
+        <tr><td>"Set-up finished with problems"</td><td>The workbook works, but some calculations or drop-downs weren't added. Note the message and tell whoever supports Antic.</td></tr>
         <tr><td>A notice on the home screen says tables need repairing</td><td>Open Workbook set-up and click Repair.</td></tr>
       </table>
       <p>When reporting a problem, say which screen you were on, what you did, what happened, and the panel version from the bottom of the home screen.</p>
@@ -554,16 +555,17 @@
     <!-- ================================================================== end -->
     <section>
       <h2 id="this-manual">About this manual</h2>
-      <p>This manual grows with Tacheter. Each edition notes what changed.</p>
+      <p>This manual grows with Antic. Each edition notes what changed.</p>
       <table>
         <tr><th>Edition</th><th>Date</th><th>Changes</th></tr>
         <tr><td>1</td><td>01/12/2026</td><td>First edition: all entry screens, import, modelling, reports, administration and workbook set-up.</td></tr>
         <tr><td>1.1</td><td>02/12/2026</td><td>Product SKUs: the SKU field, Next code and Assign SKUs; orders and imports find products by SKU; Product SKU in reports; Workbook set-up adds new columns.</td></tr>
-        <tr><td>1.2</td><td>02/12/2026</td><td>Installing Tacheter on a Mac, on the web and on Windows; adding a new user.</td></tr>
+        <tr><td>1.2</td><td>02/12/2026</td><td>Installing Antic on a Mac, on the web and on Windows; adding a new user.</td></tr>
         <tr><td>1.3</td><td>02/12/2026</td><td>Removing parts left over from earlier versions; saving as .xlsx without macros.</td></tr>
         <tr><td>1.4</td><td>03/12/2026</td><td>Currencies: amounts kept in the currency entered; default currencies for customers, suppliers and products; converted list prices on orders; reports in any currency; suppliers paid on their own terms.</td></tr>
         <tr><td>1.5</td><td>03/12/2026</td><td>Contract terms: what each type of term does; end-of-month payment; dated contracts; default terms by customer or supplier type; live returns, fees and payment on orders; <i>Use contract terms</i> for older orders.</td></tr>
         <tr><td>1.6</td><td>04/12/2026</td><td>Discounts and rebates: trade discount, settlement discount and rebate terms; the Discount choice on orders; cases that change a term; Analysis by contract term and the Discounts and rebates measure.</td></tr>
+        <tr><td>1.7</td><td>04/12/2026</td><td>Tacheter is renamed <b>Antic</b> (Angie n Tony Intelligent Comparison), with a new icon. Nothing else changes: workbooks, sign-ins and saved settings carry on as before.</td></tr>
       </table>
       <p class="muted">To make a PDF, click <b>Print or save as PDF</b> at the top of the page and choose <i>Save as PDF</i> (or <i>Microsoft Print to PDF</i>) as the printer.</p>
     </section>

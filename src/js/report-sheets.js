@@ -1,4 +1,4 @@
-/* Tacheter add-in: the report sheets (P&L, Income & expenditure, Cash flow, Balance sheet).
+/* Antic add-in: the report sheets (P&L, Income & expenditure, Cash flow, Balance sheet).
  * T.reportSheets(ledgerRows, values, stamp) returns one spec per sheet for store.writeSheet. Every figure
  * is a live formula over the Ledger table through two workbook names (T.REPORT_NAMES):
  *   LSUM(values, dates, case, scenario, version, section, line, account, from, to, currency)   "" section/line/account = all
@@ -133,7 +133,7 @@ window.T = window.T || {};
   T.reportSheets = function (ledger, values, stamp) {
     const plan = columns(values);
     const versions = [...new Set(ledger.map(r => r.Version).filter(Boolean))].sort();
-    const note = s => `${s} Built by Tacheter ${stamp}: change the scenario and version in the yellow cells; rebuild from the Tacheter panel (Reports) after changing data.`;
+    const note = s => `${s} Built by Antic ${stamp}: change the scenario and version in the yellow cells; rebuild from the Antic panel (Reports) after changing data.`;
     const lsum = (val, dates, a, sec, line, acct) => `=LSUM(Ledger[${val}],Ledger[${dates}],${a.k},${a.s},${a.v},${q(sec)},${q(line)},${q(acct || '')},${a.from},${a.to},${a.c})`;
     const sumRows = (rows, c) => (rows.length ? `=SUM(${c.letter}${rows[0]}:${c.letter}${rows[rows.length - 1]})` : '=0');
 

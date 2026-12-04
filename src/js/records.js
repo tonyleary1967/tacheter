@@ -1,4 +1,4 @@
-/* Tacheter add-in: a list-and-form screen for one table, driven by a description of its fields.
+/* Antic add-in: a list-and-form screen for one table, driven by a description of its fields.
  * Used by the overheads, accounts, payroll and funding screens.
  *
  *   T.recordView(cfg) -> { mount(root, store) -> { isDirty } }

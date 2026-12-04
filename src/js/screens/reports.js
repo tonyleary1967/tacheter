@@ -1,4 +1,4 @@
-/* Tacheter add-in: Reports screen - builds the Ledger (Build model) and shows the headline figures
+/* Antic add-in: Reports screen - builds the Ledger (Build model) and shows the headline figures
  * for a scenario. The report sheets themselves are Excel formulas over the Ledger table. */
 window.T = window.T || {};
 T.screens = T.screens || {};
@@ -74,7 +74,7 @@ T.screens = T.screens || {};
           }
           result.cases = [T.BASE_CASE, ...sets.map(s => s.name)];
           await store.ensureTable('Ledger', 'Ledger', T.LEDGER_COLUMNS, 'Ledger - every amount in the model by month',
-            'Built by Tacheter (Reports > Build model). Do not type here: it is replaced on each build. Amount = P&L (income +, cost -); Cash = money in (+) or out (-).');
+            'Built by Antic (Reports > Build model). Do not type here: it is replaced on each build. Amount = P&L (income +, cost -); Cash = money in (+) or out (-).');
           await store.ensureColumns('Ledger', T.LEDGER_COLUMNS);   // tables built before the detail columns existed
           await store.replaceRows('Ledger', result.rows, FORMATS);
           const when = new Date();

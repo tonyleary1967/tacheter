@@ -1,4 +1,4 @@
-/* Tacheter add-in: Parameter cases - named sets of parameter values (Cases + CaseValues tables on the
+/* Antic add-in: Parameter cases - named sets of parameter values (Cases + CaseValues tables on the
  * Cases sheet, created here if missing). Build model runs Base plus every active case. */
 window.T = window.T || {};
 T.screens = T.screens || {};
@@ -11,7 +11,7 @@ T.screens = T.screens || {};
   /** Creates the Cases sheet and tables if they aren't in the workbook yet */
   T.ensureCaseTables = async function (store) {
     await store.ensureTable('Cases', 'Cases', T.CASE_TABLES.Cases, 'Parameter cases',
-      'Each case changes some parameters; Build model (Tacheter > Reports) models Base and every active case. Edit them in Tacheter > Cases.');
+      'Each case changes some parameters; Build model (Antic > Reports) models Base and every active case. Edit them in Antic > Cases.');
     await store.ensureTable('Cases', 'CaseValues', T.CASE_TABLES.CaseValues, null, null, 'G');
   };
 

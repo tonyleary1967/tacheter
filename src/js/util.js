@@ -1,4 +1,4 @@
-/* Tacheter add-in: small shared helpers. Plain script (no build step); everything hangs off window.T. */
+/* Antic add-in: small shared helpers. Plain script (no build step); everything hangs off window.T. */
 window.T = window.T || {};
 
 (function (T) {

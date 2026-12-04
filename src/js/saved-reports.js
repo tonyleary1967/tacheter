@@ -1,4 +1,4 @@
-/* Tacheter add-in: saved report definitions and dashboards, kept in the workbook (Saved reports sheet:
+/* Antic add-in: saved report definitions and dashboards, kept in the workbook (Saved reports sheet:
  * ReportDefs and Dashboards tables, created here if missing) so they travel with the file. */
 window.T = window.T || {};
 
@@ -14,7 +14,7 @@ window.T = window.T || {};
 
   T.ensureReportTables = async function (store) {
     await store.ensureTable('Saved reports', 'ReportDefs', T.REPORT_TABLES.ReportDefs, 'Saved reports and dashboards',
-      'Kept by Tacheter (Analysis and Dashboards). Each definition is stored as text - change reports in the panel, not here.');
+      'Kept by Antic (Analysis and Dashboards). Each definition is stored as text - change reports in the panel, not here.');
     await store.ensureTable('Saved reports', 'Dashboards', T.REPORT_TABLES.Dashboards, null, null, 'G');
   };
 

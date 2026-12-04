@@ -1,4 +1,4 @@
-/* Tacheter add-in: draws a report result (T.runReport) as summary text, KPI tiles, charts and tables.
+/* Antic add-in: draws a report result (T.runReport) as summary text, KPI tiles, charts and tables.
  * T.renderReport(res, view) -> element.  view = { show: { text, tiles, chart, table }, chart: 'auto'|'bar'|'stacked'|'line'|'area'|'pie' }
  * Used by the Analysis screen and by dashboards. */
 window.T = window.T || {};

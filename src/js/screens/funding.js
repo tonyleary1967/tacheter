@@ -1,4 +1,4 @@
-/* Tacheter add-in: Funding screen - equity, loans and grants (Funding table). */
+/* Antic add-in: Funding screen - equity, loans and grants (Funding table). */
 window.T = window.T || {};
 T.screens = T.screens || {};
 

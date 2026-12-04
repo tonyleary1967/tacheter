@@ -1,11 +1,13 @@
-/* Tacheter add-in: Send to sheet - writes a report result as a worksheet: title, what it covers, key figures,
+/* Antic add-in: Send to sheet - writes a report result as a worksheet: title, what it covers, key figures,
  * summary, figure tables and native Excel charts (from the same chart choices as the panel).
  * Values, not formulas: they're refreshed by Build model for saved reports that have been sent (def.sheet). */
 window.T = window.T || {};
 
 (function (T) {
   'use strict';
-  T.REPORT_SHEET_MARK = 'Tacheter report';
+  T.REPORT_SHEET_MARK = 'Antic report';
+  /** markers of report sheets made before the rename (still safe to replace) */
+  T.OLD_REPORT_SHEET_MARKS = ['Tacheter report'];
   const XL_TYPE = { bar: 'ColumnClustered', stacked: 'ColumnStacked', line: 'Line', area: 'Area', pie: 'Pie' };
   const FMT = { money: '#,##0;[Red]-#,##0', pct: '0.0%;[Red]-0.0%', number: '#,##0;[Red]-#,##0' };
   const fmtOf = ms => FMT[T.MEASURES[ms].kind] || FMT.number;
@@ -28,7 +30,7 @@ window.T = window.T || {};
 
     put(row, 2, title); styles.push({ address: `B${row}`, bold: true, size: 16 }); row++;
     const intro = T.reportText(res)[0];
-    put(row, 2, `${intro} Sent from Tacheter ${stamp}${res.def.sheetRefresh ? '; refreshed by Build model' : ''}.`); styles.push({ address: `B${row}`, italic: true, color: '#595959' }); row += 2;
+    put(row, 2, `${intro} Sent from Antic ${stamp}${res.def.sheetRefresh ? '; refreshed by Build model' : ''}.`); styles.push({ address: `B${row}`, italic: true, color: '#595959' }); row += 2;
     const show = Object.assign({ text: true, tiles: true, chart: true, table: true }, res.def.view && res.def.view.show);
 
     // key figures
@@ -120,11 +122,11 @@ window.T = window.T || {};
     return { sheet, grid, styles, widths, charts, marker: T.REPORT_SHEET_MARK, autofit: `C4:${col(maxCol)}${row}`, after: { B: 230 } };
   };
 
-  /** Writes a (resolved) report to its sheet. Refuses to replace a sheet Tacheter didn't create. */
+  /** Writes a (resolved) report to its sheet. Refuses to replace a sheet Antic didn't create. */
   T.sendReportToSheet = async function (store, def, data, title, sheetName, stamp) {
     const sheet = sheetName || T.reportSheetName(title);
     const existing = await store.sheetMarker(sheet);
-    if (existing !== null && existing !== T.REPORT_SHEET_MARK) throw new Error(`There's already a sheet called "${sheet}" that Tacheter didn't create, so it hasn't been replaced. Rename the report or that sheet.`);
+    if (existing !== null && existing !== T.REPORT_SHEET_MARK && !T.OLD_REPORT_SHEET_MARKS.includes(existing)) throw new Error(`There's already a sheet called "${sheet}" that Antic didn't create, so it hasn't been replaced. Rename the report or that sheet.`);
     const res = T.runReport(data.ledger, T.resolveDef(def, data.values), T.reportCtx(data.values));
     res.def = Object.assign({}, res.def, { sheetRefresh: !!def.sheet });
     await store.writeSheet(T.withCurrency(res.currency, () => T.reportSheetSpec(res, sheet, title, stamp)));

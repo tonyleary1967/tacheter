@@ -1,4 +1,4 @@
-/* Tacheter add-in: Import data screen - orders, customers and suppliers, or products, from a QuickBooks Online
+/* Antic add-in: Import data screen - orders, customers and suppliers, or products, from a QuickBooks Online
  * export, any delimited text file, pasted cells or a selection in Excel. Source -> layout -> column mapping ->
  * check -> import; past imports can be undone. The engine and the targets are in import.js. */
 window.T = window.T || {};
@@ -228,17 +228,17 @@ T.screens = T.screens || {};
             h('div.field', h('label', { for: 'im_ver' }, 'Version'),
               h('input#im_ver', { value: f.Version || '', maxlength: 40, placeholder: 'Optional', onchange: ev => { f.Version = ev.target.value.trim(); recheck(); } }),
               h('span.hint', def.map.version ? 'Used where the Version column is blank' : 'Optional, e.g. FC Q3-26')),
-            check('Create customers that aren’t in Tacheter yet', def.createCustomers, v => { def.createCustomers = v; }, !canCustomers, 'Your role can’t add customers: match each new name to an existing customer instead.'),
+            check('Create customers that aren’t in Antic yet', def.createCustomers, v => { def.createCustomers = v; }, !canCustomers, 'Your role can’t add customers: match each new name to an existing customer instead.'),
             def.createCustomers ? sel('im_ctype', 'Type for new customers', def.newCustomerType, types('Customer'), v => { def.newCustomerType = v; }, 'They also get the standard 30-day payment and GBP terms', true) : null)];
         }
         if (targetKey === 'Entities') {
           return [h('h3', 'For every imported record'), h('div.grid2',
             sel('im_rel', 'Import as', f.Relationship, [['Customer', 'Customers'], ['Supplier', 'Suppliers'], ['', 'The file says which (column above)']], v => { f.Relationship = v; }),
             sel('im_estatus', 'Status for new ones', f.Status, [['', '—']].concat(d.EntityStatus.rows.map(s => [s.Status, s.Status])), v => { f.Status = v; }),
-            f.Relationship !== 'Supplier' ? sel('im_ctype', 'Type for new customers', f.CustomerType, types('Customer'), v => { f.CustomerType = v; }, def.map.type ? 'Where the Type column doesn’t match a Tacheter type' : null, true) : null,
-            f.Relationship !== 'Customer' ? sel('im_stype', 'Type for new suppliers', f.SupplierType, types('Supplier'), v => { f.SupplierType = v; }, def.map.type ? 'Where the Type column doesn’t match a Tacheter type' : null, true) : null,
-            check('Create payment and currency terms that aren’t in Tacheter yet (e.g. Net 45)', def.createTerms, v => { def.createTerms = v; }, !canTerms, 'Your role can’t add commercial terms: unmatched terms are left as they are.')),
-          h('p.hint', 'New customers and suppliers get the file’s terms, and the standard 30-day payment and GBP terms where the file gives none. A name already in Tacheter is updated: its type, status and the terms the file gives.')];
+            f.Relationship !== 'Supplier' ? sel('im_ctype', 'Type for new customers', f.CustomerType, types('Customer'), v => { f.CustomerType = v; }, def.map.type ? 'Where the Type column doesn’t match an Antic type' : null, true) : null,
+            f.Relationship !== 'Customer' ? sel('im_stype', 'Type for new suppliers', f.SupplierType, types('Supplier'), v => { f.SupplierType = v; }, def.map.type ? 'Where the Type column doesn’t match an Antic type' : null, true) : null,
+            check('Create payment and currency terms that aren’t in Antic yet (e.g. Net 45)', def.createTerms, v => { def.createTerms = v; }, !canTerms, 'Your role can’t add commercial terms: unmatched terms are left as they are.')),
+          h('p.hint', 'New customers and suppliers get the file’s terms, and the standard 30-day payment and GBP terms where the file gives none. A name already in Antic is updated: its type, status and the terms the file gives.')];
         }
         // Products
         return [h('h3', 'For every imported product'), h('div.grid2',
@@ -247,7 +247,7 @@ T.screens = T.screens || {};
             h('span.hint', 'For new products with no margin, or no price and cost, in the file')),
           sel('im_etype', 'Element type for costs', f.ElementType, d.ElementTypes.rows.map(t => [t.Type, t.Type]), v => { f.ElementType = v; }, 'A product with a cost gets one element of this type', !!def.map.cost),
           sel('im_cur', 'Cost currency', f.Currency, d.Fx.rows.map(x => [x.Currency, x.Currency]), v => { f.Currency = v; }, def.map.currency ? 'Where the Currency column is blank' : null),
-          check('Create suppliers that aren’t in Tacheter yet', def.createSuppliers, v => { def.createSuppliers = v; }, !canCustomers, 'Your role can’t add suppliers: match each name to an existing supplier, or leave it blank.'),
+          check('Create suppliers that aren’t in Antic yet', def.createSuppliers, v => { def.createSuppliers = v; }, !canCustomers, 'Your role can’t add suppliers: match each name to an existing supplier, or leave it blank.'),
           def.createSuppliers ? sel('im_stype', 'Type for new suppliers', def.newSupplierType, types('Supplier'), v => { def.newSupplierType = v; }, 'They also get the standard 30-day payment and GBP terms', true) : null)];
       }
 
@@ -265,8 +265,8 @@ T.screens = T.screens || {};
             list.map(x => h('option', { value: x[k.idKey], selected: def.aliases[k.kind][key] === x[k.idKey] }, k.kind === 'product' ? T.productLabel(x) : x.Name)))));
         };
         return h('section.card',
-          h('h3', '4. Names not found in Tacheter'),
-          h('p.hint', 'Match each one to a Tacheter record. Matches are kept in the mapping when you save it, so next time they’re found by themselves.'),
+          h('h3', '4. Names not found in Antic'),
+          h('p.hint', 'Match each one to an Antic record. Matches are kept in the mapping when you save it, so next time they’re found by themselves.'),
           h('div.scroll-x', h('table.data.names',
             kinds.map(k => h('tbody', h('tr.group-row', h('th', { colspan: 2 }, `${k.title} (${u[k.kind].length})`)), u[k.kind].map(n => pick(k, n)))))));
       }

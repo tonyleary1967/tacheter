@@ -1,4 +1,4 @@
-/* Tacheter add-in: the report engine for universal reports (docs/universal-reports-proposal.md).
+/* Antic add-in: the report engine for universal reports (docs/universal-reports-proposal.md).
  * T.runReport(ledger, def, ctx) -> figures; T.reportText(result) -> summary sentences.
  *
  * def = {

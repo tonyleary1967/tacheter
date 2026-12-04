@@ -1,6 +1,6 @@
-/* Tacheter add-in: setting up a workbook from the template (template.js, made by tools/export-template.ps1).
+/* Antic add-in: setting up a workbook from the template (template.js, made by tools/export-template.ps1).
  * In an empty workbook the panel offers this before sign-in, so a new business or entity gets its own
- * Tacheter file without blanking an existing one. Administration > Workbook set-up adds whatever is missing
+ * Antic file without blanking an existing one. Administration > Workbook set-up adds whatever is missing
  * from an existing file. Nothing that's already in the workbook is changed.
  * The panel's own tables (Users, Imports, Cases, Saved reports, Ledger and the report sheets) are made when first needed. */
 window.T = window.T || {};
@@ -156,7 +156,7 @@ T.screens = T.screens || {};
         const r = await T.setupWorkbook(store, { planStart: s, planEnd: e, leaveOut: boxes.filter(b => !b.box.checked).map(b => b.o.k) }, t => { status.textContent = t; });
         if (r.failed.length) {
           // the workbook works without these, but say so rather than hide it
-          await T.confirm(`The workbook is set up, but ${r.failed.length} calculation${r.failed.length === 1 ? '' : 's'} or drop-down list${r.failed.length === 1 ? '' : 's'} couldn’t be added: ${r.failed.slice(0, 6).join('; ')}${r.failed.length > 6 ? '…' : ''}. Please tell your Tacheter support person.`, { title: 'Set-up finished with problems', ok: 'Carry on', cancel: 'Close' });
+          await T.confirm(`The workbook is set up, but ${r.failed.length} calculation${r.failed.length === 1 ? '' : 's'} or drop-down list${r.failed.length === 1 ? '' : 's'} couldn’t be added: ${r.failed.slice(0, 6).join('; ')}${r.failed.length > 6 ? '…' : ''}. Please tell your Antic support person.`, { title: 'Set-up finished with problems', ok: 'Carry on', cancel: 'Close' });
         } else if (r.tables) T.toast(`Workbook set up: ${r.tables} tables${r.sheets ? ` on ${r.sheets} sheets` : ''}${r.repaired ? `, ${r.repaired} repaired` : ''}`);
         else T.toast(`Workbook repaired: ${r.repaired} table${r.repaired === 1 ? '' : 's'}`);
         onDone(r);
@@ -179,8 +179,8 @@ T.screens = T.screens || {};
   T.firstRunSetup = function (main, store, st) {
     return new Promise(resolve => {
       main.append(h('section.card.setup-card',
-        h('h2', 'Set up a new Tacheter workbook'),
-        h('p', 'This workbook doesn’t have the Tacheter tables yet. Tacheter can add them now, empty, so you can start a new business or entity in its own file. Nothing else in the workbook is changed.'),
+        h('h2', 'Set up a new Antic workbook'),
+        h('p', 'This workbook doesn’t have the Antic tables yet. Antic can add them now, empty, so you can start a new business or entity in its own file. Nothing else in the workbook is changed.'),
         h('p.small.muted', 'It adds the Model Parameters Dashboard and sheets for accounts, currencies, customers and suppliers, commercial terms, products, orders, overheads, payroll and funding, with their drop-down lists and calculations. You’ll then set up the first administrator.'),
         setupForm(store, st, () => resolve(true))));
     });
@@ -198,7 +198,7 @@ T.screens = T.screens || {};
       'unused rows on the Dashboard and unused lists on the Lists sheet'].filter(Boolean) : [];
     const go = old ? h('button.danger', { onclick: run }, 'Remove old parts') : null;
     async function run() {
-      const ok = await T.confirm(`Remove ${list.join(', ')}? They're left over from the first versions of the workbook and nothing in Tacheter uses them. Your entries are not changed. To keep a copy first, save the workbook under another name.`,
+      const ok = await T.confirm(`Remove ${list.join(', ')}? They're left over from the first versions of the workbook and nothing in Antic uses them. Your entries are not changed. To keep a copy first, save the workbook under another name.`,
         { title: 'Remove old parts', ok: 'Remove', cancel: 'Keep them' });
       if (!ok) return;
       go.disabled = true; status.className = 'status'; status.textContent = 'Removing…';
@@ -214,7 +214,7 @@ T.screens = T.screens || {};
     return h('section.card',
       h('h3', 'Left over from earlier versions'),
       old ? h('p', 'This workbook still has ' + list.join(', ') + '. Nothing uses them, so they can be removed.') : null,
-      xlsm ? h('p.small', 'This file is a macro workbook (.xlsm). Tacheter doesn’t use macros, so you can drop the old ones: in Excel choose File → Save As (or Save a Copy) → Excel Workbook (.xlsx). The file then opens without a macro warning, on Windows, Mac and the web alike.') : null,
+      xlsm ? h('p.small', 'This file is a macro workbook (.xlsm). Antic doesn’t use macros, so you can drop the old ones: in Excel choose File → Save As (or Save a Copy) → Excel Workbook (.xlsx). The file then opens without a macro warning, on Windows, Mac and the web alike.') : null,
       old ? h('div.toolbar', { 'data-write': '' }, go) : null, status);
   }
 
@@ -235,7 +235,7 @@ T.screens = T.screens || {};
         if (repairs.length) parts.push(`${repairs.length} table${repairs.length === 1 ? '' : 's'} to repair`);
         const what = parts.join('; ');
         root.replaceChildren(
-          h('p.lead', 'Every Tacheter workbook has the same tables. This checks this one, adds anything missing (empty), puts back calculations that have gone from a table and makes column headings readable. Your entries are not changed.'),
+          h('p.lead', 'Every Antic workbook has the same tables. This checks this one, adds anything missing (empty), puts back calculations that have gone from a table and makes column headings readable. Your entries are not changed.'),
           h('section.card',
             h('h3', st.complete ? 'This workbook is complete' : what.charAt(0).toUpperCase() + what.slice(1)),
             h('div.scroll-x', h('table.data.setup-check',
@@ -247,7 +247,7 @@ T.screens = T.screens || {};
               r.gaps.some(g => !g.upd) ? `calculations missing in ${r.gaps.filter(g => !g.upd).map(g => g.n).join(', ')}` : null,
               r.gaps.some(g => g.upd) ? `calculations to update (currencies) in ${r.gaps.filter(g => g.upd).map(g => g.n).join(', ')}` : null,
               r.darkHeader ? 'column headings hard to read' : null].filter(Boolean).join('; ')))) : null),
-          st.complete ? h('p.hint', 'To start another business or entity, create a new blank workbook in Excel, open Tacheter in it and it will offer to set it up.')
+          st.complete ? h('p.hint', 'To start another business or entity, create a new blank workbook in Excel, open Antic in it and it will offer to set it up.')
             : h('section.card', h('h3', repairs.length && !st.missingTables.length && !st.missingNames.length ? 'Repair' : 'Add what’s missing'), h('div', { 'data-write': '' }, setupForm(store, st, () => draw()))),
           oldPartsCard(store, st, () => draw()));
       }

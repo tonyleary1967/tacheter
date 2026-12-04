@@ -1,4 +1,4 @@
-/* Tacheter add-in: what the screens know about the workbook (see docs/data-model-proposal.md). */
+/* Antic add-in: what the screens know about the workbook (see docs/data-model-proposal.md). */
 window.T = window.T || {};
 
 (function (T) {

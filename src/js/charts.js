@@ -1,4 +1,4 @@
-/* Tacheter add-in: small SVG charts drawn in the panel (no external library, so they work offline and the
+/* Antic add-in: small SVG charts drawn in the panel (no external library, so they work offline and the
  * same on Windows and Mac). T.chart({ type, categories, series, format, height }) -> <svg>
  *   type: bar | stacked | line | area | pie
  *   categories: ['Jan 2026', ...]   series: [{ name, values: [n|null], dashed }]

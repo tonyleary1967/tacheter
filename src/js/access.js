@@ -1,4 +1,4 @@
-/* Tacheter add-in: the menu (grouped), user roles, sign-in and the write guard.
+/* Antic add-in: the menu (grouped), user roles, sign-in and the write guard.
  *
  * Roles are guard-rails, not security: they decide what the panel offers, but anyone who can open the
  * workbook can still change its sheets. Who can open the file is controlled by OneDrive sharing.
@@ -36,9 +36,9 @@ window.T = window.T || {};
     { id: 'reports', group: 'output', title: 'Build model & financial reports', text: 'P&L, cash flow, balance sheet and funding needed', icon: '📊' },
     { id: 'analysis', group: 'output', title: 'Analysis', text: 'Any figure, any breakdown, any period - with summary and comparison', icon: '🔎' },
     { id: 'dashboards', group: 'output', title: 'Dashboards', text: 'Saved reports together on one page', icon: '📈' },
-    { id: 'users', group: 'admin', form: true, title: 'Users & roles', text: 'Who can use Tacheter and what each role may do', icon: '🔐' },
+    { id: 'users', group: 'admin', form: true, title: 'Users & roles', text: 'Who can use Antic and what each role may do', icon: '🔐' },
     { id: 'accounts', group: 'admin', form: true, title: 'Accounts & groups', text: 'The chart of accounts and its P&L sections', icon: '🗂' },
-    { id: 'setup', group: 'admin', title: 'Workbook set-up', text: 'Check this workbook has every Tacheter table, and add any that are missing', icon: '🧱' }
+    { id: 'setup', group: 'admin', title: 'Workbook set-up', text: 'Check this workbook has every Antic table, and add any that are missing', icon: '🧱' }
   ];
   T.LEVELS = ['None', 'View', 'Edit', 'Manage'];
   T.LEVEL_HELP = {
@@ -80,7 +80,7 @@ window.T = window.T || {};
   /** Creates the Users sheet tables, and the ready-made roles if there are no roles yet */
   T.ensureAccessTables = async function (store) {
     await store.ensureTable('Users', 'Roles', T.ACCESS_TABLES.Roles, 'Users and roles',
-      'Kept by Tacheter (Administration > Users & roles). Change them in the panel, not here. PINs are stored scrambled.');
+      'Kept by Antic (Administration > Users & roles). Change them in the panel, not here. PINs are stored scrambled.');
     await store.ensureTable('Users', 'RolePermissions', T.ACCESS_TABLES.RolePermissions, null, null, 'G');
     await store.ensureTable('Users', 'Users', T.ACCESS_TABLES.Users, null, null, 'L');
     const t = await store.loadTables(['Roles']);
@@ -193,7 +193,7 @@ window.T = window.T || {};
         const name = h('input#si_name', { maxlength: 60, autocomplete: 'name' });
         const email = h('input#si_email', { type: 'email', maxlength: 100 });
         const p1 = pinInput('si_pin'), p2 = pinInput('si_pin2');
-        card('Set up the first administrator', 'Nobody uses Tacheter in this workbook yet. You will be its System admin and can then add the other users.',
+        card('Set up the first administrator', 'Nobody uses Antic in this workbook yet. You will be its System admin and can then add the other users.',
           [field('Your name', name), field('Email (optional)', email), field('Choose a PIN', p1, T.PIN_RULE), field('PIN again', p2)], 'Create and sign in',
           async () => {
             const n = name.value.trim();
@@ -219,7 +219,7 @@ window.T = window.T || {};
         newBox.append(h('p.hint', 'First time signing in (or your PIN was reset): choose a PIN.'), field('New PIN', newPin, T.PIN_RULE), field('New PIN again', newPin2));
         const show = () => { const u = sorted.find(x => x.UserID === who.value); pinBox.hidden = !u || !u.PinHash; newBox.hidden = !u || !!u.PinHash; };
         who.addEventListener('change', show);
-        card('Sign in to Tacheter', null,
+        card('Sign in to Antic', null,
           [field('Name', who), pinBox, newBox, h('label.check', keep, ' Keep me signed in on this computer')], 'Sign in',
           async () => {
             const u = sorted.find(x => x.UserID === who.value);
