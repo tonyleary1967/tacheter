@@ -64,7 +64,8 @@ T.screens = T.screens || {};
         const t = data.terms;
         return { pay: t.payment(d.CustomerID, od), returns: t.returns(d.CustomerID, od), fee: t.fee(d.CustomerID, od),
           discount: t.discount(d.CustomerID, od), settlement: t.settlement(d.CustomerID, od), rebate: t.rebate(d.CustomerID, od),
-          deposit: t.deposit(d.CustomerID, od), factoring: t.factoring(d.CustomerID, od) };
+          deposit: t.deposit(d.CustomerID, od), factoring: t.factoring(d.CustomerID, od),
+          marketing: t.marketing(d.CustomerID, od), late: t.late(d.CustomerID, od) };
       }
       const discountText = r => (r ? `${T.formatPct(r.pct, 2)} off (${fromText(r)})` : 'none');
       const settlementText = s => `${T.formatPct(s.pct, 2)} off if paid within ${s.days} days${s.takeUp < 1 ? `, taken on ${T.formatPct(s.takeUp, 0)} of invoices` : ''}`;
@@ -108,7 +109,10 @@ T.screens = T.screens || {};
           unitFees = d.unitFeeBasis === '%' ? (value === null ? null : value * fee) : qty * fee * sign;
         } else if (plan && lt && lt.fee) unitFees = lt.fee.pct ? (value === null ? null : value * lt.fee.pct) : qty * lt.fee.perUnit * sign;
         const lic = d.licenceBasis === '£/unit' ? T.num(d.licence) || 0 : (T.num(d.licence) || 0) / 100;
-        const licence = d.licenceBasis === '£/unit' ? qty * lic * sign : (value === null ? null : (value - returns) * lic);
+        let licence = d.licenceBasis === '£/unit' ? qty * lic * sign : (value === null ? null : (value - returns) * lic);
+        // no licence of its own: the licensors' royalty terms on this product (plans only)
+        const roys = !lic && plan && d.ProductID ? data.terms.royalties([p.ProductID, p.SKU, p.Name], T.isoToSerial(d.orderDate) || T.dateToSerial(new Date())) : [];
+        if (roys.length && value !== null) licence = roys.reduce((s, r) => s + (r.pct ? (value - returns) * r.pct : qty * r.perUnit * sign), 0);
         // rebate (if earned in the period) comes off net revenue; a settlement discount is a finance cost, below gross profit
         const rebate = plan && lt && lt.rebate && value !== null ? (value - returns) * lt.rebate.pct : 0;
         const settleDisc = plan && lt && lt.settlement && value !== null && value > 0 ? value * lt.settlement.takeUp * lt.settlement.pct : 0;
@@ -257,6 +261,8 @@ T.screens = T.screens || {};
         }
         if (lt.factoring) parts.push(lt.factoring.advance || lt.factoring.fee ? `Factored: ${T.formatPct(lt.factoring.advance, 0)} advanced, ${T.formatPct(lt.factoring.fee, 1)} fee` : 'Not factored');
         if (lt.settlement) parts.push(`Settlement discount: ${settlementText(lt.settlement)}`);
+        if (lt.marketing && lt.marketing.pct) parts.push(`Marketing contribution ${T.formatPct(lt.marketing.pct, 1)} of net sales`);
+        if (lt.late && lt.late.days) parts.push(`Usually pays ${lt.late.days} days late${lt.late.rate ? `, interest ${T.formatPct(lt.late.rate, 1)} a year` : ''}`);
         if (lt.rebate) parts.push(rebateText(lt.rebate));
         for (const t of data.termsByEntity.get(d.CustomerID) || []) {
           if (T.TERM_KINDS[termTypeName(t)] && T.TERM_KINDS[termTypeName(t)].used) continue;
@@ -339,7 +345,7 @@ T.screens = T.screens || {};
                   : h('strong.ro-value', { id: 'o_spdisc' }, '—'),
                 h('span.field-error', { 'data-e': 'ORSellPrice' })),
               feeChoice(),
-              feeField('Licence fee', 'licence', 'licenceBasis', 'Per unit, or % of net revenue'),
+              feeField('Licence fee', 'licence', 'licenceBasis', 'Per unit, or % of net revenue. Leave at 0 to use the licensors’ royalty terms (Budget and Forecast)'),
               returnsChoice(),
               draft.returnsMode === 'own' ? field('Returns', input('returnsPct', null, { inputmode: 'decimal' }), { affix: '%', hint: 'Share of the order expected back' }) : null,
               draft.returnsMode === 'own' ? field('Return window', input('returnsDays', null, { inputmode: 'numeric' }), { affix: 'days', hint: 'After shipment' }) : null)),
@@ -367,7 +373,7 @@ T.screens = T.screens || {};
               h('dt.sub', 'Net revenue'), h('dd.sub#o_s_net'),
               h('dt', 'Product cost'), h('dd#o_s_cost'),
               h('dt', 'Unit fees'), h('dd#o_s_fees'),
-              h('dt', 'Licence'), h('dd#o_s_lic'),
+              h('dt', 'Licence and royalties'), h('dd#o_s_lic'),
               h('dt.sub', 'Total cost'), h('dd.sub#o_s_total'),
               h('dt.kpi.top', 'Gross profit'), h('dd.kpi.top#o_s_gp'),
               h('dt.kpi', 'Margin'), h('dd.kpi#o_s_margin')),

@@ -114,7 +114,7 @@
     <header class="cover">
       <h1>Antic</h1>
       <div class="tagline">Business modelling and forecasting in Excel: user manual</div>
-      <div class="meta">Edition 1.8 · December 2026 · Covers the panel version of 4 December 2026</div>
+      <div class="meta">Edition 1.9 · December 2026 · Covers the panel version of 4 December 2026</div>
     </header>
 
     <div id="print-contents"><h2 style="page-break-before:auto">Contents</h2><ol></ol></div>
@@ -268,7 +268,7 @@
       <h3 id="terms">Commercial terms</h3>
       <p>Commercial terms are a shared library of the conditions you trade on: how long customers take to pay, returns, fees, currency and so on. Each customer or supplier is then given the terms that apply to them.</p>
       <ul>
-        <li><b>Name</b> and <b>Type</b>: the type is one of Payment, Returns, Fee, Discount, Settlement discount, Rebate, Deposit, Factoring, Currency, Penalty, Interest or Period.</li>
+        <li><b>Name</b> and <b>Type</b>: the type is one of Payment, Returns, Fee, Discount, Settlement discount, Rebate, Deposit, Factoring, Royalty, Marketing contribution, Interest (late payment), Currency, Penalty or Period.</li>
         <li><b>Applies to</b>: customers, suppliers or all.</li>
         <li><b>Parameters</b>: the values of the term, each with a unit (%, days, £, number or text). A new term starts with the parameters its type needs, and buttons add its other parameters. The screen also says what the type does in the model.</li>
         <li><b>Used by</b> shows which customers and suppliers have the term.</li>
@@ -285,7 +285,10 @@
         <tr><td>Factoring</td><td>Advance (%) · Fee (%)</td><td>The customer's invoices are factored: the factor pays the advance when you invoice and the rest, less its fee, when the customer pays. The fee is a finance cost. Advance 0 and Fee 0 means <i>not factored</i>. Customers without a Factoring term use the Dashboard's factoring values. Applies to every scenario.</td></tr>
         <tr><td>Rebate</td><td>Rebate (%) · Paid (Yearly, Quarterly or Monthly) · Threshold (optional) · Days after period end (default 30)</td><td>A share of a customer's net sales (or of product purchases from a supplier), for Budget and Forecast. It's built up month by month and paid after each period ends. Periods are counted from the plan start. With a threshold, a period whose sales stay below it earns nothing; once reached, the rebate is on all of that period's sales.</td></tr>
         <tr><td>Currency</td><td>Currency</td><td>The default currency of the customer's or supplier's entries.</td></tr>
-        <tr><td>Interest, Penalty, Period</td><td>Your own</td><td>Not used by the model yet.</td></tr>
+        <tr><td>Royalty</td><td>Royalty (%) <i>or</i> Amount per unit · Products (optional) · Paid (Quarterly, Yearly or Monthly) · Days after period end (default 30)</td><td>Put it in the licensor's contract (a supplier). Budget and Forecast orders for the products listed owe the licensor a % of net sales or an amount per unit, built up month by month under Cost of sales (<i>Royalties</i>) and paid after each period. The Products parameter lists SKUs or product names separated by commas; without it, every product. An order with its own licence fee uses that instead. A licensor can have several royalty terms, for example one per range.</td></tr>
+        <tr><td>Marketing contribution</td><td>Contribution (%) · Paid · Days after period end</td><td>A share of the customer's Budget and Forecast net sales that you pay towards their marketing. Shown under Overheads (<i>Marketing contributions</i>) and paid after each period.</td></tr>
+        <tr><td>Interest (late payment)</td><td>Days late · Interest rate (% a year, optional)</td><td>The customer or supplier usually pays this many days after the due date. Every scenario's payment dates move, including overheads from that supplier. With an interest rate, Budget and Forecast invoices that aren't factored also carry interest for those days: income from a customer, a cost to a supplier. Interest terms made before December 2026 need a <i>Days late</i> parameter to have an effect.</td></tr>
+        <tr><td>Penalty, Period</td><td>Your own</td><td>Not used by the model.</td></tr>
       </table>
       <h4 id="default-terms">Default terms</h4>
       <p><span class="ui">Default terms…</span> sets terms that apply to every customer (or supplier) of a type, or to all of them, when their own contract has no term of that kind. For example: all Key Account customers pay in 60 days, and every customer has 50% sale or return. Each default can have From and To dates.</p>
@@ -569,6 +572,7 @@
         <tr><td>1.6</td><td>04/12/2026</td><td>Discounts and rebates: trade discount, settlement discount and rebate terms; the Discount choice on orders; cases that change a term; Analysis by contract term and the Discounts and rebates measure.</td></tr>
         <tr><td>1.7</td><td>04/12/2026</td><td>Tacheter is renamed <b>Antic</b> (Angie n Tony Intelligent Comparison), with a new icon. Nothing else changes: workbooks, sign-ins and saved settings carry on as before.</td></tr>
         <tr><td>1.8</td><td>04/12/2026</td><td>Deposit and Factoring terms: deposits for customers and suppliers, and factoring per customer, with the Dashboard values as the default.</td></tr>
+        <tr><td>1.9</td><td>04/12/2026</td><td>Royalty, Marketing contribution and late payment (Interest) terms; royalties in the order summary's Licence and royalties line.</td></tr>
       </table>
       <p class="muted">To make a PDF, click <b>Print or save as PDF</b> at the top of the page and choose <i>Save as PDF</i> (or <i>Microsoft Print to PDF</i>) as the printer.</p>
     </section>

@@ -128,7 +128,7 @@ T.screens = T.screens || {};
         const required = T.REQUIRED_TERM_PARAMS[type] || [];
         const kind = T.TERM_KINDS[type];
         // a known kind: its own parameters (the first of a pair such as per unit / % of sales); otherwise copy another term of the type
-        const fromKind = kind ? kind.params.filter((p, i) => p.required || p.choices || (kind.oneOf && p.unit === kind.oneOf[0]) || (kind.oneOf && p.unit === 'text')).map(p => [p.name, p.unit, p.choices ? p.choices[0] : (p.default ?? '')]) : [];
+        const fromKind = kind ? kind.params.filter((p, i) => p.required || p.choices || (kind.oneOf && p.unit === kind.oneOf[0]) || (kind.oneOf && p.unit === 'text' && !p.optional)).map(p => [p.name, p.unit, p.choices ? p.choices[0] : (p.default ?? '')]) : [];
         const sibling = data.CommercialTerms.rows.find(t => t.TermTypeID === draft.TermTypeID && (data.paramsByTerm.get(t.TermID) || []).length);
         const fromSibling = sibling && !kind ? data.paramsByTerm.get(sibling.TermID).map(p => [p.ParameterName, p.Unit]) : [];
         const seen = new Set();

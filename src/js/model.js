@@ -157,11 +157,12 @@ window.T = window.T || {};
   };
 
   /** Term types where only one term applies at a time (several are fine if their dates don't overlap) */
-  T.SINGLE_TERM_TYPES = ['Payment', 'Currency', 'Returns', 'Fee', 'Discount', 'Settlement discount', 'Rebate', 'Deposit', 'Factoring'];
-  /** Kinds that can be set as defaults for a type or for everyone (Commercial terms → Default terms) */
-  T.DEFAULTABLE_KINDS = ['Payment', 'Returns', 'Fee', 'Discount', 'Settlement discount', 'Rebate', 'Deposit', 'Factoring'];
-  /** Term types added to TermTypes when a workbook lacks them (steps 3 and 4) */
-  T.NEW_TERM_TYPES = ['Discount', 'Settlement discount', 'Rebate', 'Deposit', 'Factoring'];
+  T.SINGLE_TERM_TYPES = ['Payment', 'Currency', 'Returns', 'Fee', 'Discount', 'Settlement discount', 'Rebate', 'Deposit', 'Factoring', 'Marketing contribution', 'Interest'];
+  /** Kinds that can be set as defaults for a type or for everyone (Commercial terms → Default terms).
+   *  Royalty isn't: it belongs to one licensor's contract, and a licensor can have several. */
+  T.DEFAULTABLE_KINDS = ['Payment', 'Returns', 'Fee', 'Discount', 'Settlement discount', 'Rebate', 'Deposit', 'Factoring', 'Marketing contribution', 'Interest'];
+  /** Term types added to TermTypes when a workbook lacks them (steps 3 to 5) */
+  T.NEW_TERM_TYPES = ['Discount', 'Settlement discount', 'Rebate', 'Deposit', 'Factoring', 'Royalty', 'Marketing contribution'];
 
   // ---------- term kinds: what each type of term means to the model (docs/contract-terms-proposal.md) ----------
   /** kind (= TermType name) -> { for, used, effect, params: [{ name, unit, required, choices, help }] }.
@@ -192,8 +193,18 @@ window.T = window.T || {};
         { name: 'Fee', unit: '%', required: true, help: 'Share of each invoice the factor keeps' }] },
     Currency: { for: 'All', used: true, effect: 'The default currency for orders, element sources and overheads. Each entry can still choose another.',
       params: [{ name: 'Currency', unit: 'text', required: true }] },
-    Interest: { for: 'All', used: false, effect: 'Late payment: not used by the model yet (planned).',
-      params: [{ name: 'Days to start', unit: 'days' }, { name: 'Interest rate', unit: '%' }] },
+    Royalty: { for: 'Supplier', used: true, effect: 'A royalty or licence owed to this licensor on Budget and Forecast sales of the products listed (without a Products parameter, every product): a % of net sales or an amount per unit, in the order’s currency. Built up month by month under Cost of sales and paid after each period. An order with its own licence fee uses that instead.',
+      params: [{ name: 'Royalty', unit: '%', help: 'Of net sales (sales less returns)' }, { name: 'Amount per unit', unit: '£' },
+        { name: 'Products', unit: 'text', optional: true, help: 'SKUs or product names, separated by commas. Leave this parameter out for every product' },
+        { name: 'Paid', unit: 'text', choices: ['Quarterly', 'Yearly', 'Monthly'], help: 'Periods are counted from the plan start' },
+        { name: 'Days after period end', unit: 'days', help: 'When it’s paid (blank = 30)' }], oneOf: ['%', '£'] },
+    'Marketing contribution': { for: 'Customer', used: true, effect: 'A share of the customer’s Budget and Forecast net sales that you pay towards their marketing. Built up month by month under Overheads and paid after each period.',
+      params: [{ name: 'Contribution', unit: '%', required: true, help: 'Of net sales (sales less returns)' },
+        { name: 'Paid', unit: 'text', choices: ['Quarterly', 'Yearly', 'Monthly'], help: 'Periods are counted from the plan start' },
+        { name: 'Days after period end', unit: 'days', help: 'When it’s paid (blank = 30)' }] },
+    Interest: { for: 'All', used: true, effect: 'Late payment: invoices are paid this many days after they’re due, in every scenario. With an interest rate, Budget and Forecast invoices that aren’t factored also carry interest for those days: income from a customer, a cost to a supplier (product purchases).',
+      params: [{ name: 'Days late', unit: 'days', required: true, help: 'Days after the due date that payment usually arrives' },
+        { name: 'Interest rate', unit: '%', help: 'A year, charged on late payments (optional)' }] },
     Penalty: { for: 'All', used: false, effect: 'Not used by the model.' , params: [] },
     Period: { for: 'All', used: false, effect: 'Not used by the model.', params: [] }
   };
@@ -288,6 +299,12 @@ window.T = window.T || {};
     }
     const byUnit = (ps, unit) => ps.find(p => p.Unit === unit && num(p.ParameterValue) !== null);
     const byName = (ps, name) => ps.find(p => String(p.ParameterName || '').trim().toLowerCase() === name.toLowerCase());
+    /** "Paid" (Monthly / Quarterly / Yearly) and "Days after period end" of a periodic term */
+    const periodOf = (ps, dflt = 12) => {
+      const pd = byName(ps, 'Paid'), dd = byName(ps, 'Days after period end');
+      const how = String(pd ? pd.ParameterValue || '' : '').toLowerCase();
+      return { months: /month/.test(how) ? 1 : /quarter/.test(how) ? 3 : /year|annual/.test(how) ? 12 : dflt, days: dd && num(dd.ParameterValue) !== null ? num(dd.ParameterValue) : 30 };
+    };
 
     return {
       find,
@@ -338,6 +355,38 @@ window.T = window.T || {};
         const f = find(entityId, 'Deposit', date); if (!f) return null;
         const p = byName(f.params, 'Deposit') || byUnit(f.params, '%'), d = byName(f.params, 'Days from order') || byUnit(f.params, 'days');
         return { pct: p ? num(p.ParameterValue) || 0 : 0, days: d ? num(d.ParameterValue) || 0 : 0, term: f.term, source: f.source };
+      },
+      /** marketing contribution { pct, months, days, term, source } or null */
+      marketing(entityId, date) {
+        const f = find(entityId, 'Marketing contribution', date); if (!f) return null;
+        const p = byName(f.params, 'Contribution') || byUnit(f.params, '%');
+        return Object.assign({ pct: p ? num(p.ParameterValue) || 0 : 0, term: f.term, source: f.source }, periodOf(f.params));
+      },
+      /** late payment { days, rate, term, source } or null */
+      late(entityId, date) {
+        const f = find(entityId, 'Interest', date); if (!f) return null;
+        const d = byName(f.params, 'Days late'), r = byName(f.params, 'Interest rate');
+        return { days: d ? num(d.ParameterValue) || 0 : 0, rate: r ? num(r.ParameterValue) || 0 : 0, term: f.term, source: f.source };
+      },
+      /** royalties due on a product sold on a date: every licensor contract (EntityContracts only) whose Products list
+       *  matches one of keys (ProductID, SKU, name; blank list = every product).
+       *  [{ entityId, pct, perUnit, months, days, term }] */
+      royalties(keys, date) {
+        const want = new Set((keys || []).filter(Boolean).map(k => String(k).trim().toLowerCase()));
+        const out = [];
+        for (const [key, ls] of links) {
+          if (!key.startsWith('E|')) continue;
+          for (const l of ls) {
+            if (l.term.kind !== 'Royalty' || !valid(l, date)) continue;
+            const ps = params.get(l.term.TermID) || [];
+            const pr = byName(ps, 'Products');
+            const list = String(pr ? pr.ParameterValue || '' : '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+            if (list.length && !list.some(x => want.has(x))) continue;
+            const pc = byName(ps, 'Royalty') || byUnit(ps, '%'), pu = byName(ps, 'Amount per unit') || byUnit(ps, '£');
+            out.push(Object.assign({ entityId: key.slice(2), pct: pu && num(pu.ParameterValue) ? 0 : (pc ? num(pc.ParameterValue) || 0 : 0), perUnit: pu ? num(pu.ParameterValue) || 0 : 0, term: l.term }, periodOf(ps, 3)));
+          }
+        }
+        return out;
       },
       /** factoring { advance, fee, term, source } or null (no term: the Dashboard values apply) */
       factoring(entityId, date) {

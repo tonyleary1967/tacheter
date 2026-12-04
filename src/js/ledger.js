@@ -111,16 +111,20 @@ window.T = window.T || {};
       counts[r.Source] = (counts[r.Source] || 0) + 1;
     }
 
-    // Rebates: sales (or purchases) are collected per customer or supplier, term, scenario, version and currency,
-    // then each period's total gives the rebate (nothing for a period below the threshold)
-    const rebates = new Map();
-    function rebateBase(rb, rel, b, month, amount, partyId) {
+    // Periodic terms (rebates, royalties, marketing contributions): the base (sales, purchases or the amount due) is
+    // collected per party, term, scenario, version and currency, then booked per period (counted from the plan start).
+    // A rebate's period below its threshold earns nothing.
+    //   kind: 'Customer' or 'Supplier' (rebates: the base is sales or purchases, × pct),
+    //         'Royalty' (the base is already the royalty), 'Marketing' (the base is net sales, × pct)
+    const periodic = new Map();
+    function rebateBase(rb, kind, b, month, amount, partyId, extra) {
       if (!amount) return;
-      const key = [rel, b.Scenario, b.Version || '', partyId, b.Currency, rb.term.TermID].join('|');
-      if (!rebates.has(key)) rebates.set(key, { rb, rel, months: new Map(),
-        base: { Scenario: b.Scenario, Version: b.Version, Source: 'Rebate', SourceID: partyId, Customer: rel === 'Customer' ? b.Customer : null, CustomerType: rel === 'Customer' ? b.CustomerType : null,
-          Supplier: rel === 'Supplier' ? b.Supplier : null, Currency: b.Currency, Term: rb.term.Name } });
-      const g = rebates.get(key), m = T.monthStart(month);
+      const key = [kind, b.Scenario, b.Version || '', partyId, b.Currency, rb.term.TermID].join('|');
+      const cust = kind === 'Customer' || kind === 'Marketing';
+      if (!periodic.has(key)) periodic.set(key, { rb, kind, months: new Map(),
+        base: Object.assign({ Scenario: b.Scenario, Version: b.Version, Source: kind === 'Royalty' ? 'Royalty' : kind === 'Marketing' ? 'Marketing' : 'Rebate', SourceID: partyId,
+          Customer: cust ? b.Customer : null, CustomerType: cust ? b.CustomerType : null, Supplier: cust ? null : b.Supplier, Currency: b.Currency, Term: rb.term.Name }, extra || {}) });
+      const g = periodic.get(key), m = T.monthStart(month);
       g.months.set(m, (g.months.get(m) || 0) + amount);
     }
 
@@ -151,8 +155,10 @@ window.T = window.T || {};
         // Customer pays: their payment term (days, or days after the end of the month) plus the debtor delay.
         // Without any payment term: the workbook's date, moved by a case's change in the debtor delay.
         const pay = terms ? terms.payment(cust, od) : null;
-        const settle = pay ? T.payDate(sh, pay) + n(v._DebtorDelay)
-          : ((o['Customer Settlement Date'] ? T.addMonths(o['Customer Settlement Date'], k * step) + debtorShift : null) ?? sh);
+        // late payment (Interest term, every scenario): paid this many days after it's due
+        const lp = terms ? terms.late(cust, od) : null, lateDays = lp ? Math.max(0, n(lp.days)) : 0;
+        const settle = (pay ? T.payDate(sh, pay) + n(v._DebtorDelay)
+          : ((o['Customer Settlement Date'] ? T.addMonths(o['Customer Settlement Date'], k * step) + debtorShift : null) ?? sh)) + lateDays;
         const paySupp = (o['Purchase Settlement Date'] ? T.addMonths(o['Purchase Settlement Date'], k * step) + creditorShift : null) ?? sh;
         // Trade discount: the order's own (in its Order Value), or the customer's Discount term (plans only)
         const dt = !ownDiscount && liveTerms ? terms.discount(cust, od) : null;
@@ -192,6 +198,7 @@ window.T = window.T || {};
         // Settlement discount (plans, not factored): the share that takes it pays early, less the discount
         const sd = liveTerms && !factored && Vn > 0 && restShare > 0 ? terms.settlement(cust, od) : null;
         const early = sd && sd.pct && sd.takeUp ? Math.min(settle, sh + n(sd.days)) : null;
+        let atSettle = 0;   // what the customer pays on the (late) settlement date
         if (!rest) { /* all paid as a deposit */ }
         else if (factored) {
           if (fA) add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: sh, CashPeriod: sh, Cash: rest * fA, Balance: 'Debtors' }));
@@ -203,8 +210,15 @@ window.T = window.T || {};
           add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: early, CashPeriod: early, Cash: rest * share, Balance: 'Debtors' }));
           if (share < 1) add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: settle, CashPeriod: settle, Cash: rest * (1 - share), Balance: 'Debtors' }));
           add(Object.assign({}, base, { Section: 'Finance', Line: 'Settlement discounts', Period: early, Amount: -X, VAT: -X * vatRate, CashPeriod: early, Cash: -X * (1 + vatRate), Balance: 'Debtors', Term: sd.term.Name }));
+          atSettle = rest * (1 - share);
         } else {
           add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: settle, CashPeriod: settle, Cash: rest, Balance: 'Debtors' }));
+          atSettle = rest;
+        }
+        // Late payment interest (plans, not factored): income on what's paid late, for the days late, received with it
+        if (liveTerms && lp && n(lp.rate) && lateDays && atSettle > 0) {
+          const I = atSettle * n(lp.rate) * lateDays / 365;
+          add(Object.assign({}, base, { Section: 'Finance', Line: 'Late payment interest', Period: settle, Amount: I, CashPeriod: settle, Cash: I, Balance: 'Bank', Term: lp.term.Name }));
         }
         // Returns: credited when the return window closes, deducted from what the customer pays
         if (R) add(Object.assign({}, base, { Section: 'Revenue', Line: 'Returns', Period: retBy, Amount: -R, VAT: -R * vatRate, CashPeriod: Math.max(settle, retBy), Cash: -R * (1 + vatRate), Balance: 'Debtors', Term: rt ? rt.term.Name : null }));
@@ -214,6 +228,14 @@ window.T = window.T || {};
         if (liveTerms) {
           const rb = terms.rebate(cust, od);
           if (rb && rb.pct) rebateBase(rb, 'Customer', base, sh, Vn - R, cust);
+          // marketing contribution: a share of net sales, paid to the customer after each period
+          const mc = terms.marketing(cust, od);
+          if (mc && mc.pct) rebateBase(mc, 'Marketing', base, sh, Vn - R, cust);
+          // royalties to licensors on this product (unless the order has its own licence fee)
+          if (!L) for (const ry of terms.royalties([o['Product ID'], skuOf.get(o['Product ID']), o['Product Ordered']], od)) {
+            const amt = ry.pct ? (Vn - R) * ry.pct : qty * n(ry.perUnit) * sign;
+            if (amt) rebateBase(ry, 'Royalty', Object.assign({}, base, { Supplier: (entById.get(ry.entityId) || {}).Name || ry.entityId }), sh, amt, ry.entityId);
+          }
         }
         // Product cost: taken when the order ships (no stock held). Each element source is booked in its own currency,
         // against its supplier, and paid on that supplier's payment term (plus the creditor delay) from the purchase invoice.
@@ -225,7 +247,8 @@ window.T = window.T || {};
             const amt = p.unit * units * cp;
             if (!amt) continue;
             const sp_ = terms && p.supplierId ? terms.payment(p.supplierId, od) : null;
-            const paid = (sp_ ? T.payDate(inv, sp_) : inv + p.days) + n(v._CreditorDelay);
+            const sl = terms && p.supplierId ? terms.late(p.supplierId, od) : null, sLate = sl ? Math.max(0, n(sl.days)) : 0;
+            const paid = (sp_ ? T.payDate(inv, sp_) : inv + p.days) + n(v._CreditorDelay) + sLate;
             const sup = { Supplier: p.supplier, Currency: p.cur };
             // supplier deposit (every scenario): part paid around the order date, the rest on their terms
             const dps = terms && p.supplierId && amt > 0 ? terms.deposit(p.supplierId, od) : null;
@@ -241,6 +264,12 @@ window.T = window.T || {};
               if (ss.takeUp < 1) add(Object.assign({}, base, sup, { Section: 'Cost of sales', Line: 'Product cost', Period: sh, CashPeriod: paid, Cash: -amt * (1 + vatRate) * rS * (1 - ss.takeUp), Balance: 'Creditors' }));
               add(Object.assign({}, base, sup, { Section: 'Finance', Line: 'Settlement discounts received', Period: early, Amount: X, VAT: X * vatRate, CashPeriod: early, Cash: X * (1 + vatRate), Balance: 'Creditors', Term: ss.term.Name }));
             }
+            // late payment interest to the supplier (plans): on what's paid late, for the days late
+            const lateBase = amt * (1 + vatRate) * rS * (early === null ? 1 : 1 - ss.takeUp);
+            if (liveTerms && sl && n(sl.rate) && sLate && lateBase > 0) {
+              const I = lateBase * n(sl.rate) * sLate / 365;
+              add(Object.assign({}, base, sup, { Section: 'Finance', Line: 'Late payment interest', Period: paid, Amount: -I, CashPeriod: paid, Cash: -I, Balance: 'Bank', Term: sl.term.Name }));
+            }
             // supplier rebate on purchases
             if (liveTerms && p.supplierId) {
               const rb = terms.rebate(p.supplierId, od);
@@ -253,13 +282,13 @@ window.T = window.T || {};
       }
     }
 
-    // Rebates by period, counted from the plan start: accrued in each month, paid the given days after the period ends
-    if (rebates.size) {
+    // Periodic terms by period, counted from the plan start: accrued in each month, paid the given days after the period ends
+    if (periodic.size) {
       let first = Infinity;
-      for (const g of rebates.values()) for (const m of g.months.keys()) if (m < first) first = m;
+      for (const g of periodic.values()) for (const m of g.months.keys()) if (m < first) first = m;
       const anchor = T.monthStart(planStart || first);
       const ym = s => { const p = ymd(s); return p[0] * 12 + p[1]; };
-      for (const g of rebates.values()) {
+      for (const g of periodic.values()) {
         const per = new Map();   // period index -> [[month, amount]]
         for (const [m, amt] of g.months) {
           const i = Math.floor((ym(m) - ym(anchor)) / g.rb.months);
@@ -271,8 +300,10 @@ window.T = window.T || {};
           if (total <= 0 || (g.rb.threshold && total < g.rb.threshold)) continue;
           const payOn = T.addMonths(anchor, (i + 1) * g.rb.months) - 1 + n(g.rb.days);   // last day of the period + days
           for (const [m, amt] of list) {
+            if (g.kind === 'Royalty') { add(Object.assign({}, g.base, { Section: 'Cost of sales', Line: 'Royalties', Period: m, Amount: -amt, CashPeriod: payOn, Cash: -amt, Balance: 'Creditors' })); continue; }
             const r = amt * n(g.rb.pct);
-            if (g.rel === 'Customer') add(Object.assign({}, g.base, { Section: 'Revenue', Line: 'Rebates', Period: m, Amount: -r, VAT: -r * vatRate, CashPeriod: payOn, Cash: -r * (1 + vatRate), Balance: 'Debtors' }));
+            if (g.kind === 'Marketing') add(Object.assign({}, g.base, { Section: 'Overheads', Line: 'Marketing contributions', Account: 'Marketing contributions', Period: m, Amount: -r, CashPeriod: payOn, Cash: -r, Balance: 'Creditors' }));
+            else if (g.kind === 'Customer') add(Object.assign({}, g.base, { Section: 'Revenue', Line: 'Rebates', Period: m, Amount: -r, VAT: -r * vatRate, CashPeriod: payOn, Cash: -r * (1 + vatRate), Balance: 'Debtors' }));
             else add(Object.assign({}, g.base, { Section: 'Cost of sales', Line: 'Supplier rebates', Period: m, Amount: r, VAT: r * vatRate, CashPeriod: payOn, Cash: r * (1 + vatRate), Balance: 'Creditors' }));
           }
         }
@@ -312,8 +343,9 @@ window.T = window.T || {};
       const paidOn = d => {
         if (ownDays) return d + n(o.PayDays);
         const pt = terms && o.SupplierID ? terms.payment(o.SupplierID, d) : null;
-        if (pt && (pt.days || pt.eom)) return T.payDate(d, pt);
-        return d + (o.SupplierID && n(suppDays.get(o.SupplierID)) ? n(suppDays.get(o.SupplierID)) : n(v._CreditorDelay));
+        const lt = terms && o.SupplierID ? terms.late(o.SupplierID, d) : null, late = lt ? Math.max(0, n(lt.days)) : 0;   // paid late (Interest term)
+        if (pt && (pt.days || pt.eom)) return T.payDate(d, pt) + late;
+        return d + late + (o.SupplierID && n(suppDays.get(o.SupplierID)) ? n(suppDays.get(o.SupplierID)) : n(v._CreditorDelay));
       };
       const step = stepOf(o.Frequency);
       const dates = step ? T.occurrences(o.StartDate, n(o.EndDate) || planEnd, step) : [n(o.StartDate)];
