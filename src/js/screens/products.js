@@ -37,6 +37,8 @@ T.screens = T.screens || {};
         data.entityById = T.byKey(data.Entities.rows, 'EntityID');
         data.sourcesByElement = group(data.ElementSources.rows, 'ElementID');
         data.linesByProduct = group(data.ProductElements.rows, 'ProductID');
+        data.productById = T.byKey(data.Products.rows, 'ProductID');
+        data.variantsOf = group(data.Products.rows.filter(p => p.ParentID), 'ParentID');
         data.linesByElement = group(data.ProductElements.rows, 'ElementID');
         data.ordersByProduct = group(data.Orders.rows, 'Product ID');
         data.suppliers = data.Entities.rows.filter(e => e.Relationship === 'Supplier').sort((a, b) => String(a.Name).localeCompare(String(b.Name)));
@@ -83,6 +85,23 @@ T.screens = T.screens || {};
         return { base, complete, ssp, lead, pay: pay || 0 };
       }
       const supplierName = id => (data.entityById.get(id) || {}).Name || id || '';
+      // ---------- variants ----------
+      const packOf = v => { const n = T.num(v); return n && n > 0 ? n : 1; };
+      /** the lines a saved product is costed from: its own, plus (a variant) its parent's not replaced, times the pack size */
+      function savedLines(p) {
+        return T.effectiveLines(p, data.productById.get(p.ParentID), id => data.linesByProduct.get(id))
+          .map(l => ({ ElementID: l.row.ElementID, qty: (T.num(l.row.QtyPerProduct) || 0) * l.weight }));
+      }
+      /** the parent's lines a variant draft inherits (not replaced by one of its own), with their quantity per variant */
+      function inheritedLines(d) {
+        if (!d.ParentID) return [];
+        const mine = new Set(d.lines.map(l => l.ElementID)), k = packOf(d.packQty);
+        return (data.linesByProduct.get(d.ParentID) || []).filter(r => !mine.has(r.ElementID)).map(r => ({ ElementID: r.ElementID, parentQty: T.num(r.QtyPerProduct) || 0, qty: (T.num(r.QtyPerProduct) || 0) * k }));
+      }
+      const draftLines = d => d.lines.map(l => ({ ElementID: l.ElementID, qty: l.qty })).concat(inheritedLines(d));
+      const parentOf = d => (d && d.ParentID ? data.productById.get(d.ParentID) : null);
+      const optionNames = p => T.splitOptions(p && p.OptionNames).filter(Boolean);
+      const optionsLabel = p => T.variantOptions(data.productById.get(p.ParentID), p).map(([, v]) => v).join(', ');
 
       // ---------- layout ----------
       const viewSwitch = h('div.segmented', [['products', 'Products'], ['elements', 'Elements']].map(([v, label]) =>
@@ -145,17 +164,22 @@ T.screens = T.screens || {};
       function renderList() {
         T.clear(list);
         if (mode === 'products') {
-          const rows = data.Products.rows.filter(p => !query || [p.Name, p.SKU, p.ProductID].some(v => v && String(v).toLowerCase().includes(query)))
-            .sort((a, b) => String(a.Name).localeCompare(String(b.Name)));
+          // variants are listed under their parent (a search shows any that match)
+          const familyName = p => String((p.ParentID && data.productById.get(p.ParentID) || p).Name || '');
+          const rows = data.Products.rows.filter(p => !query || [p.Name, p.SKU, p.ProductID, p.OptionValues].some(v => v && String(v).toLowerCase().includes(query)))
+            .sort((a, b) => familyName(a).localeCompare(familyName(b)) || (a.ParentID ? 1 : 0) - (b.ParentID ? 1 : 0) || String(a.Name).localeCompare(String(b.Name)));
           count.textContent = rows.length > MAX_LIST ? `Showing ${MAX_LIST} of ${rows.length} - refine the search` : `${rows.length} product${rows.length === 1 ? '' : 's'}`;
           for (const p of rows.slice(0, MAX_LIST)) {
-            const lines = (data.linesByProduct.get(p.ProductID) || []).map(l => ({ ElementID: l.ElementID, qty: l.QtyPerProduct }));
+            const lines = savedLines(p);
             const pc = p.Currency || data.base;
             const c = productCosts(lines, p.Margin, pc);
             const active = draft && draft.ProductID === p.ProductID;
-            list.append(h('li', { role: 'option', 'aria-selected': active ? 'true' : 'false', class: active ? 'active' : null, onclick: () => select(p.ProductID) },
+            const nVar = (data.variantsOf.get(p.ProductID) || []).length;
+            const what = p.ParentID ? `variant: ${optionsLabel(p) || 'no options set'}${packOf(p.PackQty) > 1 ? ` · pack of ${packOf(p.PackQty)}` : ''}`
+              : `${lines.length} element${lines.length === 1 ? '' : 's'}${nVar ? ` · ${nVar} variant${nVar === 1 ? '' : 's'}` : ''}`;
+            list.append(h('li', { role: 'option', 'aria-selected': active ? 'true' : 'false', class: [active ? 'active' : '', p.ParentID ? 'variant' : ''].join(' ').trim() || null, onclick: () => select(p.ProductID) },
               h('span.li-main', h('strong', p.Name),
-                h('span.muted', `${p.SKU || 'No SKU'} · ${lines.length} element${lines.length === 1 ? '' : 's'} · ${c.ssp === null ? 'price incomplete' : 'sells at ' + T.formatMoney(c.ssp, 2, pc)}`)),
+                h('span.muted', `${p.SKU || 'No SKU'} · ${what} · ${c.ssp === null ? 'price incomplete' : 'sells at ' + T.formatMoney(c.ssp, 2, pc)}`)),
               p.Status && p.Status !== 'Active' ? h('span.badge.type', p.Status) : (c.complete ? null : h('span.badge.warn', 'Check'))));
           }
         } else {
@@ -179,19 +203,24 @@ T.screens = T.screens || {};
       // ---------- selection ----------
       const str = v => (v === null || v === undefined ? '' : String(v));
 
-      async function select(id) {
+      async function select(id, seed) {
         if (isDirty() && !(await T.confirmDiscard('Discard your unsaved changes?'))) return;
         errors = {};
         if (mode === 'products') {
-          if (id === null) {
-            draft = { ProductID: null, SKU: '', Name: '', Description: '', margin: '50', OpeningStock: '0', Status: 'Active', currency: data.base, lines: [] };
+          const pad = a => [0, 1, 2].map(i => a[i] || '');
+          if (seed) {
+            draft = seed;
+          } else if (id === null) {
+            draft = { ProductID: null, SKU: '', Name: '', Description: '', margin: '50', OpeningStock: '0', Status: 'Active', currency: data.base, lines: [],
+              ParentID: '', optionNames: pad([]), optionValues: pad([]), packQty: '', nameAuto: false };
           } else {
             const p = data.Products.rows.find(r => r.ProductID === id);
             const m = T.num(p.Margin);
             draft = {
               ProductID: p.ProductID, SKU: str(p.SKU), Name: str(p.Name), Description: str(p.Description),
               margin: m === null ? '' : String(+(m * 100).toFixed(6)), OpeningStock: str(p.OpeningStock), Status: str(p.Status), currency: str(p.Currency) || data.base,
-              lines: (data.linesByProduct.get(id) || []).map(l => ({ ProductElementID: l.ProductElementID, ElementID: l.ElementID, qty: str(l.QtyPerProduct) }))
+              lines: (data.linesByProduct.get(id) || []).map(l => ({ ProductElementID: l.ProductElementID, ElementID: l.ElementID, qty: str(l.QtyPerProduct) })),
+              ParentID: str(p.ParentID), optionNames: pad(T.splitOptions(p.OptionNames)), optionValues: pad(T.splitOptions(p.OptionValues)), packQty: str(p.PackQty), nameAuto: false
             };
           }
         } else if (id === null) {
@@ -204,9 +233,26 @@ T.screens = T.screens || {};
               Object.fromEntries(SRC_NUMS.map(k => [k, str(s[k])]))))
           };
         }
-        original = JSON.parse(JSON.stringify(draft));
+        original = seed ? { ProductID: null } : JSON.parse(JSON.stringify(draft));
         layout.classList.add('show-detail');
         renderList(); renderDetail();
+      }
+
+      /** a new variant of a saved product: its currency, margin and status; a name and SKU made from the option values */
+      function addVariant(parent) {
+        const m = T.num(parent.Margin);
+        select(null, { ProductID: null, SKU: '', Name: String(parent.Name || ''), Description: '', margin: m === null ? '50' : String(+(m * 100).toFixed(6)),
+          OpeningStock: '0', Status: 'Active', currency: str(parent.Currency) || data.base, lines: [],
+          ParentID: parent.ProductID, optionNames: ['', '', ''], optionValues: ['', '', ''], packQty: '', nameAuto: true, skuAuto: true });
+      }
+      /** keeps an untouched name and SKU in step with the option values */
+      function autoNames() {
+        const parent = parentOf(draft); if (!parent) return;
+        const vals = draft.optionValues.filter(Boolean).concat(packOf(draft.packQty) > 1 && !optionNames(parent).length ? [`pack of ${packOf(draft.packQty)}`] : []);
+        if (draft.nameAuto) draft.Name = T.variantName(parent.Name, vals);
+        if (draft.skuAuto) draft.SKU = T.variantSku(parent.SKU, vals.map(v => v.replace(/^pack of /, 'P')), new Set([...data.skuTaken.keys()].filter(k => (data.skuTaken.get(k) || {}).ProductID !== draft.ProductID)));
+        const n = detail.querySelector('#p_name'); if (n && draft.nameAuto) n.value = draft.Name;
+        const s = detail.querySelector('#p_sku'); if (s && draft.skuAuto) s.value = draft.SKU;
       }
 
       function isDirty() { return !!draft && JSON.stringify(draft) !== JSON.stringify(original); }
@@ -257,35 +303,82 @@ T.screens = T.screens || {};
       function renderProduct() {
         const isNew = !draft.ProductID;
         const orders = isNew ? 0 : (data.ordersByProduct.get(draft.ProductID) || []).length;
+        const parent = parentOf(draft);
+        const kids = isNew ? [] : (data.variantsOf.get(draft.ProductID) || []);
+        const nameIn = input(draft, 'Name', 'Name', { maxlength: 120 });
+        nameIn.addEventListener('input', () => { draft.nameAuto = false; });
+        const curSel = parent ? h('select', { disabled: true, 'data-k': 'currency' }, h('option', draft.currency))
+          : choose(draft, 'currency', 'currency', [...new Set([draft.currency, ...data.currencies])], {}, true);
         detail.append(...[
-          head(isNew ? 'New product' : draft.Name || draft.ProductID, isNew ? null : (original.SKU || 'No SKU')),
+          head(isNew ? (parent ? 'New variant' : 'New product') : draft.Name || draft.ProductID, isNew ? null : (original.SKU || 'No SKU')),
+          parent ? h('div.notice.variant-of', 'Variant of ', h('button.link', { onclick: () => select(parent.ProductID) }, T.productLabel(parent)),
+            '. It is costed from the parent’s elements (times the pack size) plus any changes of its own below.') : null,
+          parent ? variantCard(parent) : null,
           h('section.card', h('div.grid2',
-            field('Name *', input(draft, 'Name', 'Name', { maxlength: 120 }), { id: 'p_name', span: true }),
+            field('Name *', nameIn, { id: 'p_name', span: true, hint: parent && draft.nameAuto ? 'Made from the parent’s name and the options; type to change it' : null }),
             skuField(),
-            field('Margin *', input(draft, 'margin', 'margin', { inputmode: 'decimal' }), { id: 'p_margin', affix: '%', hint: 'Gross margin on the selling price' }),
+            field('Margin *', input(draft, 'margin', 'margin', { inputmode: 'decimal' }), { id: 'p_margin', affix: '%', hint: parent ? 'Gross margin on the selling price (starts as the parent’s)' : 'Gross margin on the selling price' }),
             field('Status', choose(draft, 'Status', 'Status', data.statuses), { id: 'p_status' }),
-            field('Currency', choose(draft, 'currency', 'currency', [...new Set([draft.currency, ...data.currencies])], {}, true), { id: 'p_cur', hint: 'The currency of its cost and price; orders in another currency convert the price' }),
+            field('Currency', curSel, { id: 'p_cur', hint: parent ? 'A variant is in its parent’s currency' : 'The currency of its cost and price; orders in another currency convert the price' }),
             field('Opening stock', input(draft, 'OpeningStock', 'OpeningStock', { inputmode: 'numeric' }), { id: 'p_stock', affix: 'units' }),
             field('Description', input(draft, 'Description', 'Description', { maxlength: 250, placeholder: 'Optional' }), { id: 'p_desc', span: true })
           )),
           renderBom(),
           h('div#p_costs', costCard()),
+          parent ? null : variantsCard(kids, isNew),
           isNew ? null : h('p.muted.small', orders ? `Used by ${orders} order${orders === 1 ? '' : 's'}.` : 'Not used by any orders yet.'),
-          actionBar(isNew, orders ? 'Used by orders - it can’t be deleted' : null)
+          actionBar(isNew, orders ? 'Used by orders - it can’t be deleted' : kids.length ? 'It has variants - delete them first' : null)
         ].filter(Boolean));
+      }
+
+      /** a variant's options (one value for each of the parent's option names) and pack size */
+      function variantCard(parent) {
+        const names = optionNames(parent);
+        const inputs = names.map((n, i) => {
+          const box = h('input', { value: draft.optionValues[i] || '', maxlength: 40, 'data-k': 'ov' + i, placeholder: `e.g. ${['Large', 'Gold foil', 'Kraft'][i] || ''}`,
+            oninput: ev => { draft.optionValues[i] = ev.target.value; autoNames(); changed(); } });
+          return field(n + ' *', box, { id: 'p_ov' + i });
+        });
+        const pack = h('input', { value: draft.packQty, inputmode: 'numeric', 'data-k': 'packQty', placeholder: '1', oninput: ev => { draft.packQty = ev.target.value; autoNames(); changed(); } });
+        return h('section.card',
+          h('h3', 'Options'),
+          names.length ? null : h('p.hint', 'The parent has no option names yet (such as Size or Finish): add them on the parent to describe its variants. A pack size alone is fine.'),
+          h('div.grid2', ...inputs, field('Pack size', pack, { id: 'p_pack', affix: 'units', hint: 'Units of the parent in this variant, e.g. 6 for a pack of 6. Blank = 1' })),
+          h('span.field-error', { 'data-e': 'options' }));
+      }
+
+      /** on a product that isn't a variant: the names of its options and its variants */
+      function variantsCard(kids, isNew) {
+        const names = draft.optionNames.map((v, i) => field(`Option ${i + 1}`, h('input', { value: v, maxlength: 30, 'data-k': 'on' + i, placeholder: ['e.g. Size', 'e.g. Finish', 'e.g. Pack'][i],
+          oninput: ev => { draft.optionNames[i] = ev.target.value; changed(); } }), { id: 'p_on' + i }));
+        const p = isNew ? null : data.productById.get(draft.ProductID);
+        const rows = kids.slice().sort((a, b) => String(a.Name).localeCompare(String(b.Name))).map(k => {
+          const c = productCosts(savedLines(k), k.Margin, k.Currency || data.base);
+          return h('li', { onclick: () => select(k.ProductID) },
+            h('span.li-main', h('strong', k.Name), h('span.muted', `${k.SKU || 'No SKU'} · ${optionsLabel(k) || 'no options set'}${packOf(k.PackQty) > 1 ? ` · pack of ${packOf(k.PackQty)}` : ''} · ${c.ssp === null ? 'price incomplete' : 'sells at ' + T.formatMoney(c.ssp, 2, k.Currency || data.base)}`)));
+        });
+        return h('section.card',
+          h('h3', 'Variants'),
+          h('p.hint', 'Variants are versions of this product with their own SKU, such as sizes, finishes or packs. Each is costed from this product’s elements, with its own changes, so a change here flows to them all.'),
+          h('div.grid3', ...names),
+          h('span.field-error', { 'data-e': 'optionNames' }),
+          rows.length ? h('ul.list.variant-list', rows) : h('p.empty.small', 'No variants yet.'),
+          h('button.small', { 'data-write': '', disabled: isNew, title: isNew ? 'Save the product first' : null,
+            onclick: () => addVariant(p) }, '+ Add variant'));
       }
 
       /** SKU input with a "Next code" button: the next free number after the typed prefix (or one from the name) */
       function skuField() {
         const box = input(draft, 'SKU', 'SKU', { maxlength: 30, placeholder: 'e.g. FLW-0001', autocapitalize: 'characters', spellcheck: 'false' });
+        box.addEventListener('input', () => { draft.skuAuto = false; });
         box.addEventListener('blur', () => { const v = T.normSku(draft.SKU); if (v !== draft.SKU) { draft.SKU = v; box.value = v; changed(); } });
         const next = h('button.small', { type: 'button', title: 'The next free code after the letters typed, or from the product name',
           onclick: () => {
             const prefix = T.skuPrefix(draft.SKU) || T.skuPrefixFromName(draft.Name);
             const others = data.Products.rows.filter(p => p.ProductID !== draft.ProductID).map(p => p.SKU).filter(Boolean);
-            draft.SKU = T.nextSku(others, prefix); box.value = draft.SKU; changed();
+            draft.SKU = T.nextSku(others, prefix); draft.skuAuto = false; box.value = draft.SKU; changed();
           } }, 'Next code');
-        const f = field('SKU *', box, { id: 'p_sku', hint: 'Your product code: shown on orders, imports and reports. Can be changed at any time.' });
+        const f = field('SKU *', box, { id: 'p_sku', hint: draft.ParentID ? 'Made from the parent’s SKU and the options until you change it.' : 'Your product code: shown on orders, imports and reports. Can be changed at any time.' });
         f.insertBefore(h('div.input-row', box, next), f.querySelector('.hint'));
         return f;
       }
@@ -309,28 +402,47 @@ T.screens = T.screens || {};
           validate(); renderDetail();
         });
 
+        const parentEls = new Set(draft.ParentID ? (data.linesByProduct.get(draft.ParentID) || []).map(r => r.ElementID) : []);
         const rows = draft.lines.map((l, i) => {
           const e = data.elementById.get(l.ElementID) || {};
           const c = lineCost(l.ElementID, l.qty, draft.currency);
+          const role = draft.ParentID ? (parentEls.has(l.ElementID) ? (T.num(l.qty) === 0 ? 'Left out of this variant' : 'Replaces the parent’s') : 'Added for this variant') : null;
           return h('div.bom-row',
             h('span.li-main', h('strong', e.Name || l.ElementID),
-              h('span.muted', c.src ? `${e.Type || ''} · ${supplierName(c.src.SupplierID)} · ${T.formatMoney(c.unit, 4, draft.currency)} each` : `${e.Type || ''} · no active source, so no cost`)),
+              h('span.muted', [role, c.src ? `${e.Type || ''} · ${supplierName(c.src.SupplierID)} · ${T.formatMoney(c.unit, 4, draft.currency)} each` : `${e.Type || ''} · no active source, so no cost`].filter(Boolean).join(' · '))),
             h('div.input-wrap.bom-qty', h('input', { value: l.qty, 'aria-label': 'Quantity per product of ' + (e.Name || ''), inputmode: 'decimal', 'data-k': 'qty' + i,
               oninput: ev => { l.qty = ev.target.value; changed(); } }), h('span.affix', '×')),
             h('span.bom-cost', { 'data-line': i }, c.line === null ? '—' : T.formatMoney(c.line, 4, draft.currency)),
-            h('button.icon', { 'aria-label': 'Remove ' + (e.Name || 'element'), title: 'Remove', onclick: () => { draft.lines.splice(i, 1); validate(); renderDetail(); } }, '×'),
+            h('button.icon', { 'aria-label': 'Remove ' + (e.Name || 'element'), title: draft.ParentID && parentEls.has(l.ElementID) ? 'Remove: use the parent’s again' : 'Remove',
+              onclick: () => { draft.lines.splice(i, 1); validate(); renderDetail(); } }, '×'),
             h('span.field-error.row-error', { 'data-e': 'qty' + i }));
         });
+        // a variant: the parent's elements it inherits, read-only, each with "Change" (its own row for that element)
+        const inh = inheritedLines(draft).map((l, j) => {
+          const e = data.elementById.get(l.ElementID) || {};
+          const c = lineCost(l.ElementID, l.qty, draft.currency);
+          return h('div.bom-row.inherited',
+            h('span.li-main', h('strong', e.Name || l.ElementID),
+              h('span.muted', `From the parent: ${l.parentQty} per unit, times the pack size${c.src ? ` · ${supplierName(c.src.SupplierID)}` : ' · no active source, so no cost'}`)),
+            h('span.bom-qty.ro', { 'data-inh-qty': j }, `${+l.qty.toFixed(6)} ×`),
+            h('span.bom-cost', { 'data-inh': j }, c.line === null ? '—' : T.formatMoney(c.line, 4, draft.currency)),
+            h('button.small', { 'data-write': '', title: 'Give this variant its own quantity of this element (0 leaves it out)',
+              onclick: () => { draft.lines.push({ ProductElementID: null, ElementID: l.ElementID, qty: String(+l.qty.toFixed(6)) }); validate(); renderDetail(); } }, 'Change'));
+        });
         return h('section.card',
-          h('h3', 'Elements (bill of materials)'),
-          rows.length ? h('div.bom', rows) : h('p.empty.small', 'No elements yet. A product’s cost is the sum of its elements.'),
+          h('h3', draft.ParentID ? 'Elements' : 'Elements (bill of materials)'),
+          draft.ParentID ? h('h4.small', 'This variant’s own') : null,
+          rows.length ? h('div.bom', rows) : h('p.empty.small', draft.ParentID ? 'None: it uses the parent’s elements as they are.' : 'No elements yet. A product’s cost is the sum of its elements.'),
           h('div.add-term', picker),
           h('span.field-error', { 'data-e': 'lines' }),
-          h('p.hint', `Each element is costed at its most expensive active source (break 1 cost), converted into the product's currency (${draft.currency}) at the current rates. Change sources under Elements.`));
+          draft.ParentID ? h('h4.small', 'From the parent') : null,
+          draft.ParentID ? (inh.length ? h('div.bom', inh) : h('p.empty.small', 'Nothing inherited.')) : null,
+          h('p.hint', `Each element is costed at its most expensive active source (break 1 cost), converted into the product's currency (${draft.currency}) at the current rates. Change sources under Elements.` +
+            (draft.ParentID ? ' The parent’s quantities are multiplied by the pack size; this variant’s own quantities are per variant.' : '')));
       }
 
       function costCard() {
-        const c = productCosts(draft.lines, T.num(draft.margin) === null ? null : T.num(draft.margin) / 100, draft.currency);
+        const c = productCosts(draftLines(draft), T.num(draft.margin) === null ? null : T.num(draft.margin) / 100, draft.currency);
         const money = (v, dp) => T.formatMoney(v, dp, draft.currency);
         const gp = c.ssp === null ? null : c.ssp - c.base;
         const stat = (label, value, note) => h('div.stat', h('span.stat-label', label), h('strong.stat-value', value), note ? h('span.hint', note) : null);
@@ -350,6 +462,11 @@ T.screens = T.screens || {};
           const el = detail.querySelector(`[data-line="${i}"]`); if (!el) return;
           const c = lineCost(l.ElementID, l.qty, draft.currency);
           el.textContent = c.line === null ? '—' : T.formatMoney(c.line, 4, draft.currency);
+        });
+        inheritedLines(draft).forEach((l, j) => {
+          const c = lineCost(l.ElementID, l.qty, draft.currency);
+          const a = detail.querySelector(`[data-inh="${j}"]`); if (a) a.textContent = c.line === null ? '—' : T.formatMoney(c.line, 4, draft.currency);
+          const q = detail.querySelector(`[data-inh-qty="${j}"]`); if (q) q.textContent = `${+l.qty.toFixed(6)} ×`;
         });
       }
 
@@ -441,10 +558,32 @@ T.screens = T.screens || {};
           else if (m < 0 || m >= 100) errors.margin = 'From 0 to less than 100%';
           const st = T.num(draft.OpeningStock);
           if (draft.OpeningStock.trim() !== '' && (st === null || st < 0 || !Number.isInteger(st))) errors.OpeningStock = 'Whole units, 0 or more';
+          const parentEls = new Set(draft.ParentID ? (data.linesByProduct.get(draft.ParentID) || []).map(r => r.ElementID) : []);
           draft.lines.forEach((l, i) => {
             const q = T.num(l.qty);
-            if (q === null || q <= 0) errors['qty' + i] = 'Quantity must be more than 0';
+            if (parentEls.has(l.ElementID)) { if (q === null || q < 0) errors['qty' + i] = '0 or more (0 leaves the parent’s out)'; }
+            else if (q === null || q <= 0) errors['qty' + i] = 'Quantity must be more than 0';
           });
+          const parent = parentOf(draft);
+          if (parent) {
+            const names = optionNames(parent);
+            names.forEach((n, i) => {
+              const v = String(draft.optionValues[i] || '').trim();
+              if (!v) errors['ov' + i] = `Enter the ${n.toLowerCase()}`;
+              else if (/,/.test(v)) errors['ov' + i] = 'No commas';
+            });
+            const pk = String(draft.packQty).trim();
+            if (pk !== '' && (!Number.isInteger(T.num(pk)) || T.num(pk) < 1)) errors.packQty = 'A whole number, 1 or more';
+            const key = p => JSON.stringify([...T.splitOptions(p.OptionValues).map(x => x.toLowerCase()), packOf(p.PackQty)]);
+            const mine = JSON.stringify([...draft.optionValues.slice(0, names.length).map(x => String(x).trim().toLowerCase()), packOf(draft.packQty)]);
+            const twin = (data.variantsOf.get(parent.ProductID) || []).find(p => p.ProductID !== draft.ProductID && key(p) === mine);
+            if (twin) errors.options = `${twin.Name} already has these options`;
+            if (!names.length && packOf(draft.packQty) === 1) errors.options = 'Give the parent option names (such as Size), or give this variant a pack size';
+          } else {
+            const ns = draft.optionNames.map(s => String(s).trim()).filter(Boolean);
+            if (draft.optionNames.some(s => /,/.test(s))) errors.optionNames = 'No commas in option names';
+            else if (new Set(ns.map(s => s.toLowerCase())).size !== ns.length) errors.optionNames = 'Each option needs a different name';
+          }
         } else {
           if (!draft.Type) errors.Type = 'Choose a type';
           draft.sources.forEach((s, i) => {
@@ -501,19 +640,30 @@ T.screens = T.screens || {};
 
       async function saveProduct() {
         const isNew = !draft.ProductID;
-        const fields = {
+        // variant columns: a parent keeps its option names; a variant its parent, option values and pack size
+        const variantFields = d => {
+          const par = d.ParentID || null, names = optionNames(parentOf(d));
+          const joined = a => { const t = a.map(s => String(s).trim()); while (t.length && !t[t.length - 1]) t.pop(); return t.length ? t.join(', ') : null; };
+          return { ParentID: par, OptionNames: par ? null : joined(d.optionNames), OptionValues: par ? joined(d.optionValues.slice(0, names.length)) : null,
+            PackQty: par && String(d.packQty).trim() !== '' ? T.num(d.packQty) : null };
+        };
+        const fields = Object.assign({
           SKU: T.normSku(draft.SKU), Name: draft.Name.trim(), Description: draft.Description.trim() || null,
           Margin: +(T.num(draft.margin) / 100).toFixed(8), OpeningStock: numOrNull(draft.OpeningStock) ?? 0, Status: draft.Status || null,
           Currency: draft.currency || null
-        };
-        const origFields = isNew ? {} : { SKU: T.normSku(original.SKU), Name: original.Name.trim(), Description: original.Description.trim() || null,
-          Margin: T.num(original.margin) === null ? null : +(T.num(original.margin) / 100).toFixed(8), OpeningStock: numOrNull(original.OpeningStock) ?? 0, Status: original.Status || null, Currency: original.currency || null };
+        }, variantFields(draft));
+        const origFields = isNew ? {} : Object.assign({ SKU: T.normSku(original.SKU), Name: original.Name.trim(), Description: original.Description.trim() || null,
+          Margin: T.num(original.margin) === null ? null : +(T.num(original.margin) / 100).toFixed(8), OpeningStock: numOrNull(original.OpeningStock) ?? 0, Status: original.Status || null, Currency: original.currency || null },
+          variantFields(original));
         if (isNew) {
           draft.ProductID = T.nextId(data.Products.rows.map(p => p.ProductID), T.IDS.product.prefix, T.IDS.product.width);
           await store.addRows('Products', [Object.assign({ ProductID: draft.ProductID }, fields)]);
         } else {
           const ch = changedFields(fields, origFields);
           if (Object.keys(ch).length) await store.updateRows('Products', 'ProductID', [{ key: draft.ProductID, values: ch }]);
+          // a variant is in its parent's currency
+          const kids = data.variantsOf.get(draft.ProductID) || [];
+          if ('Currency' in ch && kids.length) await store.updateRows('Products', 'ProductID', kids.map(k => ({ key: k.ProductID, values: { Currency: fields.Currency } })));
         }
         const before = isNew ? [] : original.lines;
         const kept = new Set(draft.lines.map(l => l.ProductElementID).filter(Boolean));
@@ -584,9 +734,26 @@ T.screens = T.screens || {};
         }
       }
 
-      try { await store.ensureColumns('Products', ['SKU', 'Currency']); } catch (e) { console.warn('SKU or Currency column not added', e); }   // workbooks from before SKUs and currencies
+      try { await store.ensureColumns('Products', ['SKU', 'Currency', ...T.VARIANT_COLUMNS]); } catch (e) { console.warn('SKU, Currency or variant columns not added', e); }   // workbooks from before SKUs, currencies and variants
       await load();
       renderMaster(); renderDetail();
+      // workbooks from before variants still have the old cost formulas: offer to update them (as Workbook set-up would)
+      try {
+        const spec = T.TEMPLATE && T.TEMPLATE.tables.find(t => t.name === 'Products');
+        const r = spec && store.inspectTables ? (await store.inspectTables([spec]))[0] : null;
+        const gaps = r ? r.gaps : [];
+        if (gaps.length) {
+          const box = h('div.notice.small', { 'data-write': '' }, 'This workbook’s product cost calculation is from before variants, so variants would cost only their own elements. ',
+            h('button.link', { onclick: async () => {
+              try {
+                const failed = await store.repairTable('Products', { formulas: gaps });
+                if (failed && failed.length) throw new Error(failed.join('; '));
+                T.toast('Product cost calculation updated'); box.remove(); await load(); renderList();
+              } catch (e) { T.toast('Couldn’t update it: ' + (e.message || e), 'bad'); }
+            } }, 'Update it now'));
+          skuNote.before(box);
+        }
+      } catch (e) { console.warn('Products formula check skipped', e); }
       return { isDirty };
     }
   };

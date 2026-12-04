@@ -9,7 +9,9 @@ T.screens = T.screens || {};
   'use strict';
   const { h } = T;
   const GRAINS = [['total', 'Total'], ['month', 'Month'], ['quarter', 'Quarter'], ['year', 'Year']];
-  const FILTER_DIMS = ['CustomerType', 'Customer', 'Product', 'Supplier', 'Status', 'Section', 'Line', 'Account', 'Source', 'Term'];
+  const BASE_FILTER_DIMS = ['CustomerType', 'Customer', 'Product', 'Family', 'Supplier', 'Status', 'Section', 'Line', 'Account', 'Source', 'Term'];
+  /** the fields a report can filter on: the fixed ones, then any variant options (Size, Finish…) */
+  const filterDims = () => BASE_FILTER_DIMS.concat(Object.keys(T.DIMENSIONS).filter(k => k.startsWith(T.OPTION_DIM)));
 
   const isoMonth = s => (s ? T.serialToIso(s).slice(0, 7) : '');
   const fromIsoMonth = v => (v ? T.isoToSerial(v + '-01') : null);
@@ -20,6 +22,7 @@ T.screens = T.screens || {};
     try { ledger = (await store.loadTables(['Ledger'])).Ledger.rows; } catch (e) { ledger = null; }
     // without Payroll access, pay is shown by line (Salaries, Pension…) and not by employee
     if (ledger && T.can && !T.can('payroll')) ledger = ledger.map(r => (r.Source === 'Payroll' ? Object.assign({}, r, { Account: r.Line, SourceID: null }) : r));
+    if (ledger) T.expandOptions(ledger);   // variant options (Size, Finish…) become fields to break down by
     const values = await store.readValues(['_PlanStart', 'Plan_End', 'OPENING_BANK', 'ReportingCurrency']);
     values.ReportingCurrency = values.ReportingCurrency || 'GBP';
     // FX rates, for showing a report in any currency (the Ledger keeps each amount in its own)
@@ -72,12 +75,12 @@ T.screens = T.screens || {};
       const filterChips = Object.entries(f).filter(([k, v]) => Array.isArray(v) && v.length)
         .flatMap(([k, vs]) => vs.map(v => h('span.chip.on', `${T.DIMENSIONS[k]}: ${v} `,
           h('button.icon', { title: 'Remove', 'aria-label': 'Remove filter', onclick: () => { f[k] = f[k].filter(x => x !== v); changed(true); } }, '×'))));
-      let fDim = FILTER_DIMS.find(k => dimValues[k].length) || 'Section';
+      let fDim = filterDims().find(k => (dimValues[k] || []).length) || 'Section';
       const fVal = h('select', { 'aria-label': 'Filter value' });
       const fillVals = () => T.clear(fVal).append(h('option', { value: '' }, 'Choose…'), ...dimValues[fDim].map(v => h('option', { value: v }, v)));
       fillVals();
       const fDimSel = h('select', { 'aria-label': 'Filter field', onchange: ev => { fDim = ev.target.value; fillVals(); } },
-        FILTER_DIMS.filter(k => dimValues[k].length).map(k => h('option', { value: k, selected: k === fDim }, T.DIMENSIONS[k])));
+        filterDims().filter(k => dimValues[k] && dimValues[k].length).map(k => h('option', { value: k, selected: k === fDim }, T.DIMENSIONS[k])));
       fVal.addEventListener('change', () => { if (!fVal.value) return; f[fDim] = [...new Set([...(f[fDim] || []), fVal.value])]; changed(true); });
 
       const dataCard = h('section.card',

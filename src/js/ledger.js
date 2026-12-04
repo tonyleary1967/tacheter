@@ -16,7 +16,7 @@ window.T = window.T || {};
 
   // The detail columns come last: Ledger tables built before 28/11/2026 have only the first 13, and get the rest added.
   T.LEDGER_COLUMNS = ['Scenario', 'Version', 'Source', 'SourceID', 'Section', 'Line', 'Account', 'Period', 'Amount', 'VAT', 'CashPeriod', 'Cash', 'Balance',
-    'Case', 'Customer', 'CustomerType', 'Product', 'Quantity', 'Supplier', 'Status', 'SKU', 'Currency', 'Term'];
+    'Case', 'Customer', 'CustomerType', 'Product', 'Quantity', 'Supplier', 'Status', 'SKU', 'Currency', 'Term', 'Family', 'Options'];
   T.BASE_CASE = 'Base';
   T.SECTIONS_PL = ['Revenue', 'Cost of sales', 'Payroll', 'Overheads', 'Finance', 'Other income'];
 
@@ -79,14 +79,19 @@ window.T = window.T || {};
     /** [{ unit cost, currency, supplier id and name }] for one unit of a product; null when it has no costed elements */
     // one part per supplier and currency (a product's elements from the same supplier make one Ledger row per order)
     const partsCache = new Map();
+    const prodById = new Map((tb.Products ? tb.Products.rows : []).map(p => [p.ProductID, p]));
+    // variants: the family (the parent's name, or the product's own) and the options, for reports
+    const familyOf = pid => { const p = prodById.get(pid); if (!p) return null; const par = p.ParentID ? prodById.get(p.ParentID) : null; return { Family: (par || p).Name || null, Options: par ? T.optionsText(T.variantOptions(par, p)) || null : null }; };
     const costParts = productId => {
       if (partsCache.has(productId)) return partsCache.get(productId);
       const bySup = new Map();
-      for (const pe of linesOf.get(productId) || []) {
+      // a variant is costed from its own element rows plus its parent's (times the pack size), as Products[BaseCost] is
+      const prod = prodById.get(productId) || { ProductID: productId };
+      for (const { row: pe, weight } of T.effectiveLines(prod, prodById.get(prod.ParentID), id => linesOf.get(id))) {
         const s = srcById.get(pe.SourceID);
         if (!s) continue;
         const sup = entById.get(s.SupplierID) || {};
-        const p = { unit: n(s.CostQ1) * n(pe.QtyPerProduct), cur: curOf(s.Currency), supplierId: s.SupplierID || null, supplier: sup.Name || s.Supplier || null, days: n(sup.PaymentDays) };
+        const p = { unit: n(s.CostQ1) * n(pe.QtyPerProduct) * weight, cur: curOf(s.Currency), supplierId: s.SupplierID || null, supplier: sup.Name || s.Supplier || null, days: n(sup.PaymentDays) };
         const k = `${p.supplierId || p.supplier}|${p.cur}`;
         if (bySup.has(k)) bySup.get(k).unit += p.unit; else bySup.set(k, p);
       }
@@ -102,7 +107,7 @@ window.T = window.T || {};
         CashPeriod: r.CashPeriod === null || r.CashPeriod === undefined ? null : T.monthStart(r.CashPeriod), Cash: round2(r.Cash || 0), Balance: r.Balance,
         Case: caseName, Customer: r.Customer || null, CustomerType: r.CustomerType || null, Product: r.Product || null,
         Quantity: r.Quantity ? Math.round(r.Quantity * 1000) / 1000 : null, Supplier: r.Supplier || null, Status: r.Status || null, SKU: r.SKU || null,
-        Currency: curOf(r.Currency), Term: r.Term || null
+        Currency: curOf(r.Currency), Term: r.Term || null, Family: r.Family || null, Options: r.Options || null
       };
       if (row.Period === null) row.Period = row.CashPeriod;
       if (row.CashPeriod === null) row.CashPeriod = row.Period;
@@ -182,6 +187,7 @@ window.T = window.T || {};
         const base = { Scenario: sc, Version: o.Version, Source: 'Order', SourceID: times > 1 ? `${o.ID}/${k + 1}` : o.ID,
           Customer: o.Customer, CustomerType: o['Cust Type'], Product: o['Product Ordered'], SKU: skuOf.get(o['Product ID']) || null, Status: o.Status,
           Currency: curOf(o.Currency) };
+        Object.assign(base, familyOf(o['Product ID']) || { Family: o['Product Ordered'] || null });
         // Sales, invoiced on shipment (at the list value; a trade discount from the terms is its own line)
         const gross = Vn * (1 + vatRate);
         add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: sh, Amount: V, VAT: V * vatRate, Balance: 'Debtors', Cash: 0, Quantity: n(o.Quantity) * (o.Type === 'Return' ? -1 : 1) }));

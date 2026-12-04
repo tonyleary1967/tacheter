@@ -54,7 +54,25 @@ window.T = window.T || {};
   T.DIMENSIONS = {
     CustomerType: 'Customer type', Customer: 'Customer', Product: 'Product', SKU: 'Product SKU', Supplier: 'Supplier', Status: 'Order status',
     Section: 'P&L section', Line: 'Line / account group', Account: 'Account', Source: 'Source', Scenario: 'Scenario', Version: 'Version', Case: 'Case',
-    Term: 'Contract term'
+    Term: 'Contract term', Family: 'Product family'
+  };
+
+  /** Variant options: a Ledger row's Options ("Size=Large; Finish=Gold") become fields "Opt:Size" and "Opt:Finish",
+   *  added to T.DIMENSIONS so reports can break down and filter by them across every product */
+  T.OPTION_DIM = 'Opt:';
+  T.expandOptions = function (rows) {
+    for (const r of rows) {
+      if (!r.Options) continue;
+      for (const part of String(r.Options).split(';')) {
+        const i = part.indexOf('='); if (i < 1) continue;
+        const name = part.slice(0, i).trim(), value = part.slice(i + 1).trim();
+        if (!name) continue;
+        const k = T.OPTION_DIM + name;
+        if (!T.DIMENSIONS[k]) T.DIMENSIONS[k] = name;
+        r[k] = value;
+      }
+    }
+    return rows;
   };
 
   // ---------- periods ----------

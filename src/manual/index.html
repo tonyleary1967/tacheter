@@ -114,7 +114,7 @@
     <header class="cover">
       <h1>Antic</h1>
       <div class="tagline">Business modelling and forecasting in Excel: user manual</div>
-      <div class="meta">Edition 1.9 · December 2026 · Covers the panel version of 4 December 2026</div>
+      <div class="meta">Edition 2.0 · December 2026 · Covers the panel version of 4 December 2026</div>
     </header>
 
     <div id="print-contents"><h2 style="page-break-before:auto">Contents</h2><ol></ol></div>
@@ -325,6 +325,17 @@
         <li>Changing an SKU is safe: orders and costings link to the product itself (its hidden ID), not to the SKU.</li>
       </ul>
       <div class="box tip"><b class="lbl">Tip</b>If your products already have codes in QuickBooks, Shopify or on their labels, use the same codes here, so imports match them automatically.</div>
+      <h4 id="variants">Variants (sizes, finishes and packs)</h4>
+      <p>A <b>variant</b> is a version of a product with its own SKU: a large size, a gold-foil finish, a pack of 6. The product it comes from is its <b>parent</b>. The parent is an ordinary product that you can still sell; together they make a <b>product family</b>.</p>
+      <ol class="steps">
+        <li>Open the parent product. Under <b>Variants</b>, give up to three <b>options</b>, such as <i>Size</i> and <i>Finish</i>, and save.</li>
+        <li>Click <span class="ui">+ Add variant</span>. Enter a value for each option (for example <i>Large</i> and <i>Gold foil</i>) and, for a pack, the <b>pack size</b>.</li>
+        <li>The name (<i>Flat card (Large, Gold foil)</i>) and SKU (<code>FLT-0012-LAR-GOL</code>) are made from the parent's and follow the options until you type your own. The margin starts as the parent's; the currency is always the parent's.</li>
+        <li>Under <b>Elements</b>, the variant shows what it takes <i>from the parent</i>. Click <span class="ui">Change</span> on one to give the variant its own quantity (0 leaves it out), or add elements of its own, such as a bigger card or a gift box. Save.</li>
+      </ol>
+      <div class="box note"><b class="lbl">How a variant is costed</b>Its own elements, plus each of the parent's elements it hasn't changed, times the pack size. A pack of 6 with its own box costs 6 × the parent's elements + the box. Because the parent's elements are used live, a cost change on the parent flows to every variant.</div>
+      <p>Variants appear under their parent in the product list, and the parent lists its variants. Orders, imports and prices treat a variant like any other product. A parent that has variants can't be deleted until they are. Reports can show figures by <b>product family</b> and by each option, for example revenue by <i>Size</i> across every product.</p>
+      <p>In a workbook from before December 2026, the Products screen may say the cost calculation is from before variants. Click <span class="ui">Update it now</span> (or run Workbook set-up) once, so Excel costs variants the same way.</p>
       <div class="box note"><b class="lbl">How cost and price are worked out</b>
         <ul>
           <li>Each element is costed at its <b>most expensive active source</b>, using the break 1 unit cost converted into the product's currency at the current rates.</li>
@@ -446,7 +457,7 @@
       <table>
         <tr><th>Card</th><th>Choices</th></tr>
         <tr><td>Show</td><td>Any of: revenue, sales (at list price, before returns and discounts), returns, discounts and rebates, cost of sales, gross profit and margin, payroll, overheads, finance costs, other income, net profit and margin, units sold, average selling price, orders, cash in, cash out, net cash flow, closing bank, lowest bank, funding needed</td></tr>
-        <tr><td>Data</td><td>Case, scenario and version · <i>Break down by</i> customer type, customer, product, supplier, order status, P&amp;L section, line, account, source, scenario, version, case or <b>contract term</b> (what each term costs: returns, fees, discounts, settlement discounts and rebates) · <i>Only include</i> filters · <i>Show in</i>: the currency of the figures</td></tr>
+        <tr><td>Data</td><td>Case, scenario and version · <i>Break down by</i> customer type, customer, product, supplier, order status, P&amp;L section, line, account, source, scenario, version, case, <b>product family</b>, each variant <b>option</b> (such as Size) or <b>contract term</b> (what each term costs: returns, fees, discounts, settlement discounts and rebates) · <i>Only include</i> filters · <i>Show in</i>: the currency of the figures</td></tr>
         <tr><td>Period and comparison</td><td>The whole plan, a year or your own months · figures as a total, or by month, quarter or year · <i>Compare with</i> another case, scenario or version</td></tr>
         <tr><td>Present as</td><td>Key figures (tiles), a written summary, charts (with a choice of type) and a table</td></tr>
       </table>
@@ -573,6 +584,7 @@
         <tr><td>1.7</td><td>04/12/2026</td><td>Tacheter is renamed <b>Antic</b> (Angie n Tony Intelligent Comparison), with a new icon. Nothing else changes: workbooks, sign-ins and saved settings carry on as before.</td></tr>
         <tr><td>1.8</td><td>04/12/2026</td><td>Deposit and Factoring terms: deposits for customers and suppliers, and factoring per customer, with the Dashboard values as the default.</td></tr>
         <tr><td>1.9</td><td>04/12/2026</td><td>Royalty, Marketing contribution and late payment (Interest) terms; royalties in the order summary's Licence and royalties line.</td></tr>
+        <tr><td>2.0</td><td>04/12/2026</td><td>SKU variants: options, Add variant, pack sizes, elements inherited from the parent; reports by product family and option.</td></tr>
       </table>
       <p class="muted">To make a PDF, click <b>Print or save as PDF</b> at the top of the page and choose <i>Save as PDF</i> (or <i>Microsoft Print to PDF</i>) as the printer.</p>
     </section>

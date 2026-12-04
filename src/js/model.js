@@ -149,6 +149,42 @@ window.T = window.T || {};
     return m;
   };
 
+  // ---------- variants: a product with a ParentID is a variant of that product (one level only) ----------
+  T.VARIANT_COLUMNS = ['ParentID', 'OptionNames', 'OptionValues', 'PackQty'];
+  T.MAX_OPTIONS = 3;
+  /** "Size, Finish" → ['Size', 'Finish'] (also for values) */
+  T.splitOptions = s => (String(s ?? '').trim() === '' ? [] : String(s).split(',').map(x => x.trim()).slice(0, T.MAX_OPTIONS));
+  /** [[name, value]] of a variant, from its parent's option names and its own values */
+  T.variantOptions = (parent, variant) => {
+    const names = T.splitOptions(parent && parent.OptionNames), vals = T.splitOptions(variant && variant.OptionValues);
+    return names.map((n, i) => [n, vals[i] || '']).filter(([n, v]) => n && v);
+  };
+  /** "Size=Large; Finish=Gold" (the Ledger's Options column) */
+  T.optionsText = pairs => pairs.map(([n, v]) => `${n}=${v}`).join('; ');
+  /** "Flat card (Large, Gold)" */
+  T.variantName = (parentName, values) => { const v = values.filter(Boolean); return v.length ? `${parentName} (${v.join(', ')})` : String(parentName || ''); };
+  /** A suggested variant SKU: the parent's SKU plus a short code for each value, e.g. FLT-0012-LAR-GOL */
+  T.variantSku = (parentSku, values, taken) => {
+    const part = v => { const s = String(v).toUpperCase().replace(/[^A-Z0-9]/g, ''); return /^\d+$/.test(s) ? s : s.slice(0, 3); };
+    const base = [T.normSku(parentSku) || 'SKU', ...values.filter(Boolean).map(part).filter(Boolean)].join('-').slice(0, 30);
+    let sku = base, i = 2;
+    while (taken && taken.has(sku)) sku = `${base.slice(0, 27)}-${i++}`;
+    return sku;
+  };
+  /**
+   * The element rows a product is costed from, as the workbook works it out (Products[BaseCost]):
+   * its own rows, plus - for a variant - its parent's rows times the pack size, except those for an element the
+   * variant lists itself (its own row replaces the parent's).
+   * linesOf(productId) → that product's ProductElements rows. Returns [{ row, weight, inherited }].
+   */
+  T.effectiveLines = function (product, parent, linesOf) {
+    const own = (linesOf(product.ProductID) || []).map(row => ({ row, weight: 1, inherited: false }));
+    if (!product.ParentID || !parent) return own;
+    const mine = new Set(own.map(l => l.row.ElementID));
+    const k = Number(product.PackQty) || 1;
+    return own.concat((linesOf(parent.ProductID) || []).filter(r => !mine.has(r.ElementID)).map(row => ({ row, weight: k, inherited: true })));
+  };
+
   /** Parameters the workbook reads by name (Entities[Currency] and Entities[PaymentDays] use TERMVALUE),
    *  so terms of these types must have them: [name, unit] */
   T.REQUIRED_TERM_PARAMS = {
