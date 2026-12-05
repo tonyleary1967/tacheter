@@ -162,7 +162,7 @@
     <header class="cover">
       <h1>Antic</h1>
       <div class="tagline">Business modelling and forecasting in Excel: user manual</div>
-      <div class="meta">Edition 2.1 · December 2026 · Covers the panel version of 4 December 2026</div>
+      <div class="meta">Edition 2.3 · December 2026 · Covers the panel version of 5 December 2026</div>
     </header>
 
     <div id="print-contents"><h2 style="page-break-before:auto">Contents</h2><ol></ol></div>
@@ -204,7 +204,25 @@
       <p>The home screen shows the version of the panel at the bottom (for example <i>Version 2026-12-01 10:16</i>). If you report a problem, include this. The panel updates itself when a new version is published; you just reopen it.</p>
 
       <h3 id="install">Installing Antic on a computer</h3>
-      <p>Antic has to be added to Excel once on each computer. Excel needs a small file called the <b>manifest</b> (<code>manifest.xml</code>), which tells it where the panel lives. It holds no business data. Whoever looks after Antic has it: it is <code>publish\manifest.xml</code> in the Antic project folder. Updates to Antic arrive by themselves; the manifest only needs installing again if Antic's web address changes.</p>
+      <p>Excel finds Antic through a small file called the <b>manifest</b> (<code>manifest.xml</code>), which tells it where the panel lives. It holds no business data. It is published with Antic at <code class="antic-address">https://tonyleary1967.github.io/tacheter/manifest.xml</code>. Updates to Antic arrive by themselves; the manifest only needs installing again if Antic's web address changes.</p>
+      <p>In a business that uses Microsoft 365, the simplest way is for its administrator to add Antic for everyone at once: see <a href="#install-admin">For Microsoft 365 administrators</a>. Otherwise it is added once on each computer, as below.</p>
+      <h4 id="install-admin">For Microsoft 365 administrators</h4>
+      <p>An administrator who can manage <b>Integrated apps</b> (for example a Global administrator) can deploy Antic to the whole organisation, or to chosen people, so it appears in their Excel without any set-up on each computer.</p>
+      <ol class="steps">
+        <li>Sign in to the <b>Microsoft 365 admin centre</b> and go to <span class="ui">Settings → Integrated apps</span>.</li>
+        <li>Choose <span class="ui">Upload custom apps</span>. For the app type choose <b>Office Add-in</b>.</li>
+        <li>Choose <span class="ui">Provide link to the manifest file</span> and enter <code class="antic-address">https://tonyleary1967.github.io/tacheter/manifest.xml</code>, then <span class="ui">Validate</span>. (You can upload the <code>manifest.xml</code> file instead, but then a later change to it has to be uploaded again.)</li>
+        <li>Choose who gets it: just you to try it first, the entire organisation, or specific users or groups.</li>
+        <li>Review the permission it asks for: <i>read and make changes to the open workbook</i>. Accept and finish the deployment.</li>
+        <li>It can take up to a day to appear. Then <b>Antic</b> is on the <span class="ui">Home</span> tab in Excel for Windows, Excel for Mac and Excel on the web for the people chosen.</li>
+      </ol>
+      <div class="box note"><b class="lbl">What Antic does with your data</b>Antic is a panel inside Excel. Everything it records is kept in your own workbook, in your OneDrive or SharePoint, and nowhere else. The panel's code is loaded from the Antic address and from Microsoft's own Office library; it sends nothing to any other service. The only thing kept outside the workbook is the <i>Keep me signed in</i> choice, in the browser storage of that computer.</div>
+      <h4 id="install-share">Sharing the workbook</h4>
+      <ol class="steps">
+        <li>Keep the Antic workbook in <b>OneDrive</b> or a <b>SharePoint</b> document library, and share it with the people who will use it (they need permission to edit).</li>
+        <li>The first person to open Antic in a new workbook sets it up (see <a href="#new-workbook">Setting up a new workbook</a>) and becomes its System admin, who then adds the others under <a href="#users">Users &amp; roles</a>.</li>
+        <li>Several people can have the workbook open at once. Let one person at a time run <span class="ui">Build model</span>, because it rewrites the Ledger and the report sheets.</li>
+      </ol>
       <h4 id="install-mac">Excel for Mac</h4>
       <ol class="steps">
         <li>Copy <code>manifest.xml</code> to the Mac (by email, OneDrive or a USB stick), then quit Excel (Cmd+Q).</li>
@@ -216,7 +234,7 @@
       <h4 id="install-web">Excel on the web</h4>
       <p>Open the workbook, choose <span class="ui">Insert → Add-ins → Upload My Add-in</span> and choose <code>manifest.xml</code>.</p>
       <h4 id="install-windows">Excel for Windows</h4>
-      <p>Antic is added from a shared folder (a "trusted add-in catalog") that holds the manifest. Set it up once under <span class="ui">File → Options → Trust Center → Trust Center Settings → Trusted Add-in Catalogs</span>, then restart Excel and choose <span class="ui">Home → Add-ins → More Add-ins → Shared Folder → Antic</span>. For many users, a Microsoft 365 administrator can instead deploy the manifest to everyone from the Microsoft 365 admin centre (Integrated apps).</p>
+      <p>Antic is added from a shared folder (a "trusted add-in catalog") that holds the manifest. Set it up once under <span class="ui">File → Options → Trust Center → Trust Center Settings → Trusted Add-in Catalogs</span>, then restart Excel and choose <span class="ui">Home → Add-ins → More Add-ins → Shared Folder → Antic</span>. For many users, a Microsoft 365 administrator can instead deploy Antic to everyone (see <a href="#install-admin">For Microsoft 365 administrators</a>).</p>
       <div class="box note"><b class="lbl">If Antic doesn't appear</b>Check the file is named <code>manifest.xml</code> and sits directly in the <code>wef</code> folder (Mac), then quit Excel completely and reopen it.</div>
 
       <h3 id="new-workbook">Setting up a new workbook</h3>
@@ -247,9 +265,10 @@
         <tr><td>Costs &amp; funding</td><td>Overheads · Payroll · Funding</td></tr>
         <tr><td>Modelling</td><td>Business parameters · Parameter cases</td></tr>
         <tr><td>Reports &amp; dashboards</td><td>Build model &amp; financial reports · Analysis · Dashboards</td></tr>
-        <tr><td>Administration</td><td>Users &amp; roles · Accounts &amp; groups · Workbook set-up</td></tr>
+        <tr><td>Administration</td><td>Users &amp; roles · Accounts &amp; groups · Feedback · Workbook set-up</td></tr>
       </table>
       <p>If the workbook is missing something or needs a repair, administrators see a notice at the top of the home screen with a link to Workbook set-up.</p>
+      <div class="box tip"><b class="lbl">Noticed something?</b>Click the <b>💬</b> button at the top right of any screen, or press <b>Ctrl+Shift+F</b>, to note a bug, an idea or an observation. See <a href="#feedback">Feedback</a>.</div>
 
       <h3 id="screens">How the entry screens work</h3>
       <p>Most entry screens share the same layout:</p>
@@ -765,6 +784,18 @@
       <h3 id="accounts">Accounts &amp; groups</h3>
       <p>The chart of accounts used for overheads. <b>Groups</b> (such as Premises or Professional fees) each belong to a P&amp;L section (Cost of sales, Payroll, Overheads, Finance or Other income). <b>Accounts</b> each belong to a group. Reports total by section, group and account.</p>
 
+      <h3 id="feedback">Feedback</h3>
+      <p>Anyone signed in can note a <b>bug</b>, an <b>improvement</b>, a <b>new feature</b>, a <b>question</b> or an <b>observation</b> in a few seconds, from whatever screen they are on.</p>
+      <ol class="steps">
+        <li>Click <b>💬</b> at the top right of the panel, or press <b>Ctrl+Shift+F</b>.</li>
+        <li>Choose the kind and write a note. For a bug, say what you did and what happened.</li>
+        <li>Antic attaches where you are: the screen, the record open on it (such as the order or product), the panel version, your name and the time. For a bug it also attaches the last error message the panel showed, if any. Untick <i>Attach where I am</i> to leave these out.</li>
+        <li>Click <span class="ui">Save</span> (or press Ctrl+Enter). You stay where you were; the note gets a reference such as <code>FB-7K3Q2M</code>.</li>
+      </ol>
+      <p>Notes are kept in the <b>Feedback</b> table on the Feedback sheet of the workbook. <span class="ui">Administration → Feedback</span> lists them, newest first, filtered by status and kind. Click one to read it in full and change its <b>status</b>: Open, Planned, Done or Won't do. <span class="ui">Copy as text</span> copies the items listed, ready to paste into an email to whoever looks after Antic.</p>
+      <p><b>When a new version arrives,</b> the items it deals with are marked <i>Done</i>, with the version, the next time the panel opens. Nothing is deleted: done items simply drop out of the <i>Open and planned</i> list.</p>
+      <div class="box note"><b class="lbl">Who can do what</b>Everyone signed in can add feedback, even with view-only access. Changing an item's status needs Edit on Feedback, and deleting needs Manage.</div>
+
       <h3 id="setup">Workbook set-up</h3>
       <p>Workbook set-up checks that the workbook has every Antic table and name, and that each table still has all its calculations and readable headings.</p>
       <ul>
@@ -845,6 +876,9 @@
         <tr><td>1.8</td><td>04/12/2026</td><td>Deposit and Factoring terms: deposits for customers and suppliers, and factoring per customer, with the Dashboard values as the default.</td></tr>
         <tr><td>1.9</td><td>04/12/2026</td><td>Royalty, Marketing contribution and late payment (Interest) terms; royalties in the order summary's Licence and royalties line.</td></tr>
         <tr><td>2.0</td><td>04/12/2026</td><td>SKU variants: options, Add variant, pack sizes, elements inherited from the parent; reports by product family and option.</td></tr>
+        <tr><td>2.1</td><td>04/12/2026</td><td>Workflow charts for the main tasks, each step linked to its section.</td></tr>
+        <tr><td>2.2</td><td>05/12/2026</td><td>For Microsoft 365 administrators: deploying Antic to an organisation from its manifest address, what Antic does with your data, and sharing the workbook on OneDrive or SharePoint.</td></tr>
+        <tr><td>2.3</td><td>05/12/2026</td><td>Feedback: the 💬 button and Ctrl+Shift+F, the Feedback screen, and items marked done when a new version arrives.</td></tr>
       </table>
       <p class="muted">To make a PDF, click <b>Print or save as PDF</b> at the top of the page and choose <i>Save as PDF</i> (or <i>Microsoft Print to PDF</i>) as the printer.</p>
     </section>

@@ -246,6 +246,15 @@ window.T = window.T || {};
       });
     }
 
+    /** Sets number formats on whole table columns: { column: 'dd/mm/yyyy hh:mm' } */
+    async formatColumns(tableName, formats) {
+      return Excel.run(async ctx => {
+        const t = ctx.workbook.tables.getItem(tableName);
+        for (const [col, fmt] of Object.entries(formats)) t.columns.getItem(col).getDataBodyRange().numberFormat = fmt;   // one value fills the range; new rows follow the column
+        await ctx.sync();
+      });
+    }
+
     /** Adds workbook names (e.g. LAMBDA helpers) that don't exist yet: { name: '=formula' } */
     async ensureNames(map) {
       return Excel.run(async ctx => {
@@ -618,6 +627,7 @@ window.T = window.T || {};
     async repairTable() { return []; }
     async writeCells(cells) { for (const c of cells) if (!String(c.v).startsWith('=')) this.values[`'${c.s}'!${c.a}`] = c.v; }
     async setWidths() {}
+    async formatColumns() {}
     async readSelection() { throw new Error('Reading the Excel selection only works inside Excel - in the preview, choose a file or paste instead'); }
     async writeValues(map) { Object.assign(this.values, map); }
     async addRows(name, records) {

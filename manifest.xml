@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Antic Excel add-in manifest.
+  Set for the local test server (https://tonyleary1967.github.io/tacheter). tools/build-publish.ps1 -Channel live|test makes the
+  hosted manifests from it: the address, ID and name come from tools/hosting.json (see docs/hosting.md).
+-->
+<OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
+           xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
+           xsi:type="TaskPaneApp">
+  <Id>80e166db-71b4-4215-bcfb-c1dae6ab2b50</Id>
+  <Version>1.2.0.0</Version>
+  <ProviderName>Antic</ProviderName>
+  <DefaultLocale>en-GB</DefaultLocale>
+  <DisplayName DefaultValue="Antic"/>
+  <Description DefaultValue="Business forecasting and scenario modelling in Excel: customers, suppliers, contract terms, products, orders, costs and funding, with P&amp;L, cash flow and balance sheet reports."/>
+  <IconUrl DefaultValue="https://tonyleary1967.github.io/tacheter/assets/antic-32.png"/>
+  <HighResolutionIconUrl DefaultValue="https://tonyleary1967.github.io/tacheter/assets/antic-64.png"/>
+  <SupportUrl DefaultValue="https://tonyleary1967.github.io/tacheter/src/manual/index.html"/>
+  <AppDomains>
+    <AppDomain>https://tonyleary1967.github.io</AppDomain>
+  </AppDomains>
+  <Hosts>
+    <Host Name="Workbook"/>
+  </Hosts>
+  <Requirements>
+    <Sets DefaultMinVersion="1.1">
+      <Set Name="ExcelApi" MinVersion="1.4"/>
+    </Sets>
+  </Requirements>
+  <DefaultSettings>
+    <SourceLocation DefaultValue="https://tonyleary1967.github.io/tacheter/src/taskpane.html"/>
+  </DefaultSettings>
+  <Permissions>ReadWriteDocument</Permissions>
+
+  <VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="VersionOverridesV1_0">
+    <Hosts>
+      <Host xsi:type="Workbook">
+        <DesktopFormFactor>
+          <GetStarted>
+            <Title resid="GetStarted.Title"/>
+            <Description resid="GetStarted.Description"/>
+            <LearnMoreUrl resid="Support.Url"/>
+          </GetStarted>
+          <ExtensionPoint xsi:type="PrimaryCommandSurface">
+            <OfficeTab id="TabHome">
+              <Group id="Tacheter.Group">
+                <Label resid="Group.Label"/>
+                <Icon>
+                  <bt:Image size="16" resid="Icon.16"/>
+                  <bt:Image size="32" resid="Icon.32"/>
+                  <bt:Image size="80" resid="Icon.80"/>
+                </Icon>
+                <Control xsi:type="Button" id="Tacheter.Open">
+                  <Label resid="Open.Label"/>
+                  <Supertip>
+                    <Title resid="Open.Label"/>
+                    <Description resid="Open.Tooltip"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Icon.16"/>
+                    <bt:Image size="32" resid="Icon.32"/>
+                    <bt:Image size="80" resid="Icon.80"/>
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <TaskpaneId>Tacheter.Taskpane</TaskpaneId>
+                    <SourceLocation resid="Taskpane.Url"/>
+                  </Action>
+                </Control>
+              </Group>
+            </OfficeTab>
+          </ExtensionPoint>
+        </DesktopFormFactor>
+      </Host>
+    </Hosts>
+    <Resources>
+      <bt:Images>
+        <bt:Image id="Icon.16" DefaultValue="https://tonyleary1967.github.io/tacheter/assets/antic-16.png"/>
+        <bt:Image id="Icon.32" DefaultValue="https://tonyleary1967.github.io/tacheter/assets/antic-32.png"/>
+        <bt:Image id="Icon.80" DefaultValue="https://tonyleary1967.github.io/tacheter/assets/antic-80.png"/>
+      </bt:Images>
+      <bt:Urls>
+        <bt:Url id="Taskpane.Url" DefaultValue="https://tonyleary1967.github.io/tacheter/src/taskpane.html"/>
+        <bt:Url id="Support.Url" DefaultValue="https://tonyleary1967.github.io/tacheter/src/manual/index.html"/>
+      </bt:Urls>
+      <bt:ShortStrings>
+        <bt:String id="GetStarted.Title" DefaultValue="Antic is ready"/>
+        <bt:String id="Group.Label" DefaultValue="Antic"/>
+        <bt:String id="Open.Label" DefaultValue="Antic"/>
+      </bt:ShortStrings>
+      <bt:LongStrings>
+        <bt:String id="GetStarted.Description" DefaultValue="Open Antic from the Home tab to enter parameters, customers, suppliers, products and orders."/>
+        <bt:String id="Open.Tooltip" DefaultValue="Open the Antic data entry panel"/>
+      </bt:LongStrings>
+    </Resources>
+  </VersionOverrides>
+</OfficeApp>

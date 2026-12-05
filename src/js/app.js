@@ -83,7 +83,7 @@ window.T = window.T || {};
         h('button.link', { onclick: () => T.go('setup') }, 'Open Workbook set-up')) : null,
       ...(groups.length ? groups : [h('p.empty', 'Your role doesn’t include any screens yet - ask your Antic administrator.')]),
       h('p.hint.version', h('a', { href: 'manual/index.html', target: '_blank', rel: 'noopener' }, 'User manual'),
-        document.body.dataset.version ? ' · Version ' + document.body.dataset.version : null)
+        document.body.dataset.version ? ' · Version ' + document.body.dataset.version + (document.body.dataset.channel === 'test' ? ' (test site)' : '') : null)
     ].filter(Boolean));
   }
 
@@ -91,6 +91,8 @@ window.T = window.T || {};
   function renderUser() {
     const host = document.getElementById('user');
     T.clear(host);
+    const fb = document.getElementById('fb');
+    if (fb) fb.hidden = !T.session;
     if (!T.session) return;
     const menu = h('div.user-menu', { hidden: true },
       h('p.small.muted', T.session.role ? T.session.role.Name : 'No role'),
@@ -126,6 +128,8 @@ window.T = window.T || {};
     await T.signIn(main, T.store);
     renderUser();
     T.go('home');
+    // feedback dealt with in this version (src/fixes.json): marked done, in the background
+    if (T.applyFeedbackFixes) T.applyFeedbackFixes(T.store).catch(e => console.warn('Feedback fixes skipped', e));
   }
   T.reenter = enter;
 
@@ -141,6 +145,7 @@ window.T = window.T || {};
     mode.title = inExcel ? 'Connected to this workbook' : 'Browser preview using sample data - nothing is saved to Excel';
     mode.className = 'mode ' + (inExcel ? 'live' : 'sample');
     document.getElementById('back').addEventListener('click', () => T.go('home'));
+    document.getElementById('fb').addEventListener('click', () => T.openFeedback());
     document.addEventListener('click', ev => {
       const host = document.getElementById('user'), menu = host.querySelector('.user-menu');
       if (menu && !host.contains(ev.target)) menu.hidden = true;

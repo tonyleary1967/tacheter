@@ -38,6 +38,7 @@ window.T = window.T || {};
     { id: 'dashboards', group: 'output', title: 'Dashboards', text: 'Saved reports together on one page', icon: '📈' },
     { id: 'users', group: 'admin', form: true, title: 'Users & roles', text: 'Who can use Antic and what each role may do', icon: '🔐' },
     { id: 'accounts', group: 'admin', form: true, title: 'Accounts & groups', text: 'The chart of accounts and its P&L sections', icon: '🗂' },
+    { id: 'feedback', group: 'admin', title: 'Feedback', text: 'Bugs, ideas and observations noted with the 💬 button', icon: '💬' },
     { id: 'setup', group: 'admin', title: 'Workbook set-up', text: 'Check this workbook has every Antic table, and add any that are missing', icon: '🧱' }
   ];
   T.LEVELS = ['None', 'View', 'Edit', 'Manage'];
@@ -50,7 +51,8 @@ window.T = window.T || {};
     dashboards: 'Edit or Manage: can create and change dashboards', users: 'Only for administrators',
     import: 'Edit or Manage: can import (also needs Edit on the screen of what is imported, and on Customers and suppliers to create them)',
     setup: 'Edit or Manage: can add missing tables to the workbook',
-    payroll: 'None also hides individual employees in Analysis'
+    payroll: 'None also hides individual employees in Analysis',
+    feedback: 'Anyone signed in can add feedback with the 💬 button. Edit: can change its status; Manage: can also delete it'
   };
 
   T.ACCESS_TABLES = {
@@ -260,8 +262,14 @@ window.T = window.T || {};
   let unguarded = false;
   /** Refuses writes the signed-in user's role doesn't allow on the screen on show. Table set-up
    *  (ensureTable, ensureColumns) is always allowed: it only creates what's missing. */
+  /** Runs fn with the write guard off: only for writes anyone signed in may make whatever screen is on show
+   *  (adding feedback, marking feedback done from the published list) */
+  T.unguarded = async function (fn) {
+    unguarded = true;
+    try { return await fn(); } finally { unguarded = false; }
+  };
   T.guardStore = function (store) {
-    const writes = ['addRows', 'updateRows', 'deleteRows', 'writeValues', 'replaceRows', 'writeSheet', 'setNames', 'ensureNames', 'buildTable', 'finishTable', 'writeCells', 'setWidths', 'repairTable', 'removeOldParts'];
+    const writes = ['addRows', 'updateRows', 'deleteRows', 'writeValues', 'replaceRows', 'writeSheet', 'setNames', 'ensureNames', 'buildTable', 'finishTable', 'writeCells', 'setWidths', 'repairTable', 'removeOldParts', 'formatColumns'];
     for (const m of writes) {
       if (!store[m]) continue;
       const orig = store[m].bind(store);
