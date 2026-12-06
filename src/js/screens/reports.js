@@ -155,9 +155,18 @@ T.screens = T.screens || {};
         const unbalanced = bal.filter(b => Math.abs(b.check) > 0.05);
         const stat = (label, value, note, bad) => h('div.stat', h('span.stat-label', label), h('span.stat-value' + (bad ? '.neg' : ''), value), note ? h('span.hint', note) : null);
         const pct = (a, b) => (b ? T.formatPct(a / b) : '—');
+        const heading = `${caseName !== T.BASE_CASE ? caseName + ' · ' : ''}${scenario}${version ? ' · ' + version : ''}: ${T.formatDate(months[0]).slice(3)} to ${T.formatDate(monthEnds[monthEnds.length - 1]).slice(3)}, in ${cur}`;
+        // print: the figures below as key-figure tiles
+        const printDoc = () => ({
+          title: 'Headline figures', subtitle: heading, meta: [built && built.when ? `Model built ${built.when}` : ''].filter(Boolean),
+          blocks: [{ type: 'tiles', heading: '', items: [...summary.querySelectorAll('.stat')].map(s => ({
+            label: s.querySelector('.stat-label').textContent, value: s.querySelector('.stat-value').textContent,
+            neg: s.querySelector('.stat-value').classList.contains('neg'), note: (s.querySelector('.hint') || {}).textContent || '' })) },
+          { type: 'note', text: summary.querySelector('p.small').textContent }]
+        });
         T.withCurrency(cur, () => summary.append(
           h('section.card',
-            h('h3', `${caseName !== T.BASE_CASE ? caseName + ' · ' : ''}${scenario}${version ? ' · ' + version : ''}: ${T.formatDate(months[0]).slice(3)} to ${T.formatDate(monthEnds[monthEnds.length - 1]).slice(3)}, in ${cur}`),
+            h('div.detail-head', h('h3', heading), h('span.spacer'), T.outputButton(printDoc, { icon: true })),
             h('div.stats',
               stat('Revenue', T.formatMoney(revenue, 0)),
               stat('Gross profit', T.formatMoney(gp, 0), `${pct(gp, revenue)} margin`, gp < 0),

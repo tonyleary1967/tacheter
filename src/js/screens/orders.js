@@ -140,7 +140,7 @@ T.screens = T.screens || {};
       const detail = h('div.detail');
       const layout = h('div.master-detail',
         h('div.master',
-          h('div.toolbar', search, h('button.primary.small', { onclick: () => select(null) }, '+ New')),
+          h('div.toolbar', search, h('button.primary.small', { onclick: () => select(null) }, '+ New'), T.outputButton(() => printDoc(), { icon: true, title: 'Print, save as PDF or make a PowerPoint of this list' })),
           scenarioSeg, versionSel, count, resetBox, list),
         detail);
       root.replaceChildren(layout);
@@ -152,14 +152,36 @@ T.screens = T.screens || {};
           ...data.versions.map(v => h('option', { value: v, selected: v === version }, v)));
       }
 
-      function renderList() {
-        for (const b of scenarioSeg.children) b.classList.toggle('on', b.dataset.v === scenario);
-        const rows = data.Orders.rows.filter(o =>
+      /** the orders the list shows (scenario, version and search), newest first */
+      const listRows = () => data.Orders.rows.filter(o =>
           (scenario === 'All' || data.repType.get(o.Status) === scenario) &&
           (!version || String(o.Version ?? '') === version) &&
           (!query || [o.ID, o.Customer, o['Product Ordered'], o.Description, (data.entityById.get(o['Customer ID']) || {}).Name, (data.productById.get(o['Product ID']) || {}).SKU]
             .some(v => v && String(v).toLowerCase().includes(query))))
           .sort((a, b) => (T.num(b['Order Date']) || 0) - (T.num(a['Order Date']) || 0) || String(b.ID).localeCompare(String(a.ID)));
+      /** print: every order the list shows, not just the first MAX_LIST */
+      function printDoc() {
+        const rows = listRows();
+        const prodOf = o => data.productById.get(o['Product ID']) || {};
+        const curOf = o => o.Currency || prodOf(o).Currency || data.base;
+        const totals = new Map();
+        for (const o of rows) { const v = T.num(o['Order Value']); if (v !== null) totals.set(curOf(o), (totals.get(curOf(o)) || 0) + v); }
+        return {
+          title: 'Orders',
+          subtitle: [scenario === 'All' ? 'All scenarios' : scenario, version || 'all versions', query ? `matching "${query}"` : ''].filter(Boolean).join(' · '),
+          meta: [`${rows.length} order${rows.length === 1 ? '' : 's'}` + (totals.size ? `, value ${[...totals].map(([c, v]) => T.formatMoney(v, 0, c)).join(' + ')}` : '')],
+          blocks: [T.listBlock(rows, [
+            ['ID', o => o.ID], ['Date', o => T.formatDate(o['Order Date'])],
+            ['Customer', o => (data.entityById.get(o['Customer ID']) || {}).Name || o.Customer || o['Customer ID']],
+            ['Product', o => T.productLabel(data.productById.get(o['Product ID'])) || o['Product ID']],
+            ['Qty', o => T.num(o.Quantity) ?? ''], ['Status', o => (o.Type === 'Return' ? 'Return · ' : '') + (o.Status || '')], ['Version', o => o.Version || ''],
+            ['Value', o => { const v = T.num(o['Order Value']); return v === null ? '' : T.formatMoney(v, 2, curOf(o)); }]])]
+        };
+      }
+
+      function renderList() {
+        for (const b of scenarioSeg.children) b.classList.toggle('on', b.dataset.v === scenario);
+        const rows = listRows();
         count.textContent = rows.length > MAX_LIST ? `Showing ${MAX_LIST} of ${rows.length} - refine the search` : `${rows.length} order${rows.length === 1 ? '' : 's'}`;
         // Budget and Forecast orders with their own returns or fee values (copied from the terms before 03/12/2026)
         const own = rows.filter(o => ['Budget', 'Forecast'].includes(data.repType.get(o.Status)) && (OWN_COLS.some(c => !blankCell(o[c])) || zeroDiscount(o)));

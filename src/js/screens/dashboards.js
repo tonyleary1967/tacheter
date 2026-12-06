@@ -21,6 +21,16 @@ T.screens = T.screens || {};
       root.replaceChildren(top, body);
 
       const reportById = id => saved.reports.find(r => r.id === id);
+      let shown = [];                // [{ name, res }] of the dashboard on screen, for printing
+
+      /** The dashboard as one print document: each report a section */
+      function dashDoc() {
+        const d = saved.dashboards.find(x => x.id === currentId);
+        if (!d || !shown.length) return null;
+        const blocks = [];
+        for (const s of shown) blocks.push({ type: 'section', text: s.name, note: T.reportText(s.res)[0] }, ...T.reportBlocks(s.res, s.res.def.view));
+        return { title: d.name, subtitle: d.description || '', meta: [`Dashboard of ${shown.length} report${shown.length === 1 ? '' : 's'}`], blocks };
+      }
 
       function render() {
         // ---------- top bar ----------
@@ -31,7 +41,8 @@ T.screens = T.screens || {};
           editing ? null : h('button.primary.small', { onclick: () => edit(null) }, '+ New dashboard'),
           editing || !currentId ? null : h('button.small', { onclick: () => edit(currentId), 'data-write': '' }, 'Edit'),
           editing || !T.can('analysis') ? null : h('button.small', { onclick: () => T.go('analysis') }, 'Reports in Analysis'),
-          editing ? null : h('button.small', { onclick: addStandard, 'data-write': '', title: 'Adds ready-made reports and an Overview dashboard (existing ones are kept)' }, 'Add ready-made reports')
+          editing ? null : h('button.small', { onclick: addStandard, 'data-write': '', title: 'Adds ready-made reports and an Overview dashboard (existing ones are kept)' }, 'Add ready-made reports'),
+          editing || !currentId ? null : T.outputButton(dashDoc)
         ].filter(Boolean));
 
         T.clear(body);
@@ -45,6 +56,7 @@ T.screens = T.screens || {};
           return;
         }
         if (d.description) body.append(h('p.lead', d.description));
+        shown = [];
         const grid = h('div.dash-grid');
         for (const item of d.items) {
           const r = reportById(item.report);
@@ -52,7 +64,7 @@ T.screens = T.screens || {};
           if (!r) { cell.append(h('p.empty', 'This report has been deleted.')); grid.append(cell); continue; }
           const out = h('div');
           cell.append(h('div.dash-head', h('h3', r.name), !T.can('analysis') ? null : h('button.link.small', { onclick: () => { T.pendingReport = r.id; T.go('analysis'); } }, 'Open in Analysis')), out);
-          try { T.showReport(out, Object.assign(T.defaultReportDef(data.values, data.dimValues), r.def), data); }
+          try { const res = T.showReport(out, Object.assign(T.defaultReportDef(data.values, data.dimValues), r.def), data); if (res) shown.push({ name: r.name, res }); }
           catch (e) { out.append(h('p.status.bad', 'Couldn’t draw this report: ' + (e.message || e))); }
           grid.append(cell);
         }

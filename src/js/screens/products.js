@@ -114,7 +114,7 @@ T.screens = T.screens || {};
       const detail = h('div.detail');
       const layout = h('div.master-detail',
         h('div.master', viewSwitch,
-          h('div.toolbar', search, h('button.primary.small', { onclick: () => select(null) }, '+ New')),
+          h('div.toolbar', search, h('button.primary.small', { onclick: () => select(null) }, '+ New'), T.outputButton(() => printDoc(), { icon: true, title: 'Print, save as PDF or make a PowerPoint of this list' })),
           typeSel, skuNote, count, list),
         detail);
       root.replaceChildren(layout);
@@ -161,13 +161,41 @@ T.screens = T.screens || {};
         } catch (e) { T.toast('Couldn’t assign them: ' + (e.message || e), 'bad'); }
       }
 
+      // variants are listed under their parent (a search shows any that match)
+      const familyName = p => String((p.ParentID && data.productById.get(p.ParentID) || p).Name || '');
+      const productRows = () => data.Products.rows.filter(p => !query || [p.Name, p.SKU, p.ProductID, p.OptionValues].some(v => v && String(v).toLowerCase().includes(query)))
+        .sort((a, b) => familyName(a).localeCompare(familyName(b)) || (a.ParentID ? 1 : 0) - (b.ParentID ? 1 : 0) || String(a.Name).localeCompare(String(b.Name)));
+      const elementRows = () => data.Elements.rows.filter(e => (!typeFilter || e.Type === typeFilter) &&
+        (!query || String(e.Name).toLowerCase().includes(query) || String(e.ElementID).toLowerCase().includes(query)))
+        .sort((a, b) => String(a.Type).localeCompare(String(b.Type)) || String(a.Name).localeCompare(String(b.Name)));
+      /** print: every product (with cost, price and margin) or element the list shows */
+      function printDoc() {
+        if (mode === 'products') {
+          const rows = productRows();
+          const cost = p => productCosts(savedLines(p), p.Margin, p.Currency || data.base);
+          return {
+            title: 'Products', subtitle: query ? `Matching "${query}"` : '', meta: [`${rows.length} product${rows.length === 1 ? '' : 's'}`],
+            blocks: [T.listBlock(rows, [['SKU', p => p.SKU || ''], ['Name', p => (p.ParentID ? '  ↳ ' : '') + (p.Name || '')],
+              ['Options', p => (p.ParentID ? optionsLabel(p) + (packOf(p.PackQty) > 1 ? ` · pack of ${packOf(p.PackQty)}` : '') : '')],
+              ['Status', p => p.Status || ''], ['Currency', p => p.Currency || data.base],
+              ['Cost', p => { const c = cost(p); return c.complete ? T.formatMoney(c.base, 2, p.Currency || data.base) : 'incomplete'; }],
+              ['Margin', p => (T.num(p.Margin) === null ? '' : T.formatPct(p.Margin))],
+              ['Price', p => { const c = cost(p); return c.ssp === null ? '' : T.formatMoney(c.ssp, 2, p.Currency || data.base); }]])]
+          };
+        }
+        const rows = elementRows();
+        return {
+          title: 'Elements', subtitle: [typeFilter, query ? `matching "${query}"` : ''].filter(Boolean).join(' · '), meta: [`${rows.length} element${rows.length === 1 ? '' : 's'}`],
+          blocks: [T.listBlock(rows, [['ID', e => e.ElementID], ['Name', e => e.Name], ['Type', e => e.Type || ''],
+            ['Active sources', e => (data.sourcesByElement.get(e.ElementID) || []).filter(s => s.Status === 'Active').map(s => supplierName(s.SupplierID)).join(', ')],
+            ['Used in', e => (data.linesByElement.get(e.ElementID) || []).length]])]
+        };
+      }
+
       function renderList() {
         T.clear(list);
         if (mode === 'products') {
-          // variants are listed under their parent (a search shows any that match)
-          const familyName = p => String((p.ParentID && data.productById.get(p.ParentID) || p).Name || '');
-          const rows = data.Products.rows.filter(p => !query || [p.Name, p.SKU, p.ProductID, p.OptionValues].some(v => v && String(v).toLowerCase().includes(query)))
-            .sort((a, b) => familyName(a).localeCompare(familyName(b)) || (a.ParentID ? 1 : 0) - (b.ParentID ? 1 : 0) || String(a.Name).localeCompare(String(b.Name)));
+          const rows = productRows();
           count.textContent = rows.length > MAX_LIST ? `Showing ${MAX_LIST} of ${rows.length} - refine the search` : `${rows.length} product${rows.length === 1 ? '' : 's'}`;
           for (const p of rows.slice(0, MAX_LIST)) {
             const lines = savedLines(p);
@@ -183,9 +211,7 @@ T.screens = T.screens || {};
               p.Status && p.Status !== 'Active' ? h('span.badge.type', p.Status) : (c.complete ? null : h('span.badge.warn', 'Check'))));
           }
         } else {
-          const rows = data.Elements.rows.filter(e => (!typeFilter || e.Type === typeFilter) &&
-            (!query || String(e.Name).toLowerCase().includes(query) || String(e.ElementID).toLowerCase().includes(query)))
-            .sort((a, b) => String(a.Type).localeCompare(String(b.Type)) || String(a.Name).localeCompare(String(b.Name)));
+          const rows = elementRows();
           count.textContent = `${rows.length} element${rows.length === 1 ? '' : 's'}`;
           for (const e of rows.slice(0, MAX_LIST)) {
             const srcs = (data.sourcesByElement.get(e.ElementID) || []).filter(s => s.Status === 'Active').length;

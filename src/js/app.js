@@ -134,6 +134,7 @@ window.T = window.T || {};
   T.reenter = enter;
 
   function start(inExcel) {
+    T.inExcel = inExcel;   // output.js: print in an Office dialog
     try {
       T.store = T.guardStore(T.createStore(inExcel));
     } catch (err) {

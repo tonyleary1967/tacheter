@@ -149,7 +149,8 @@ T.screens = T.screens || {};
       const formHost = h('div');
       const output = h('div.analysis-out');
       root.replaceChildren(bar, h('div.analysis', formHost, output));
-      const run = () => { T.showReport(output, def, data); renderBar(); };
+      let lastRes = null;            // the report as drawn, for printing
+      const run = () => { lastRes = T.showReport(output, def, data); renderBar(); };
       const renderForm = () => formHost.replaceChildren(T.reportBuilder(def, data, run));
 
       function renderBar() {
@@ -162,6 +163,7 @@ T.screens = T.screens || {};
           current ? h('button.small', { onclick: saveAs, 'data-write': '' }, 'Save as…') : null,
           current ? h('button.small.danger', { onclick: remove }, 'Delete') : null,
           h('button.small', { onclick: send, 'data-write': '', title: 'Write this report, with Excel charts, to its own worksheet' }, 'Send to sheet'),
+          lastRes ? T.outputButton(() => T.reportDoc(lastRes, lastRes.def.view, current ? current.name : 'Analysis')) : null,
           h('span.status', current ? (isDirty() ? `${current.name}: unsaved changes` : current.name) : '')].filter(Boolean));
       }
       async function open(id) {

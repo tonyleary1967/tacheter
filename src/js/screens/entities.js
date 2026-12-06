@@ -68,17 +68,31 @@ T.screens = T.screens || {};
       const detail = h('div.detail');
       const layout = h('div.master-detail',
         h('div.master',
-          h('div.toolbar', search, h('button.primary.small', { onclick: () => select(null) }, '+ New')),
+          h('div.toolbar', search, h('button.primary.small', { onclick: () => select(null) }, '+ New'), T.outputButton(() => printDoc(), { icon: true, title: 'Print, save as PDF or make a PowerPoint of this list' })),
           filters, count, list),
         detail);
       root.replaceChildren(layout);
       search.addEventListener('input', () => { query = search.value.trim().toLowerCase(); renderList(); });
 
+      const listRows = () => data.Entities.rows.filter(e =>
+        (show === 'All' || e.Relationship === show) &&
+        (!query || String(e.Name).toLowerCase().includes(query) || String(e.EntityID).toLowerCase().includes(query)));
+      /** print: the listed customers and suppliers with their contract terms */
+      function printDoc() {
+        const rows = listRows().slice().sort((a, b) => String(a.Relationship).localeCompare(String(b.Relationship)) || String(a.Name).localeCompare(String(b.Name)));
+        const terms = e => entityTerms(e.EntityID).filter(l => !isCurrencyTerm(l.termId)).map(l => (data.termById.get(l.termId) || {}).Name || l.termId).join('; ');
+        return {
+          title: show === 'All' ? 'Customers and suppliers' : show + 's',
+          subtitle: query ? `Matching "${query}"` : '',
+          meta: [`${rows.length} record${rows.length === 1 ? '' : 's'}`],
+          blocks: [T.listBlock(rows, [['ID', e => e.EntityID], ['Name', e => e.Name], ['Relationship', e => e.Relationship], ['Type', e => e.Type || ''],
+            ['Status', e => e.Status || ''], ['Currency', e => currencyOf(entityTerms(e.EntityID))], ['Contract terms', terms]])]
+        };
+      }
+
       function renderList() {
         for (const b of filters.children) b.classList.toggle('on', b.dataset.v === show);
-        const rows = data.Entities.rows.filter(e =>
-          (show === 'All' || e.Relationship === show) &&
-          (!query || String(e.Name).toLowerCase().includes(query) || String(e.EntityID).toLowerCase().includes(query)));
+        const rows = listRows();
         count.textContent = rows.length > MAX_LIST ? `Showing ${MAX_LIST} of ${rows.length} - refine the search` : `${rows.length} found`;
         T.clear(list);
         for (const e of rows.slice(0, MAX_LIST)) {

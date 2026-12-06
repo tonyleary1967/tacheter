@@ -1,0 +1,66 @@
+/* Antic: the print page (output.html). On screen it looks like sheets of paper; printed it's A4. */
+:root { --text: #24231f; --muted: #6b6963; --border: #dedbd3; --soft: #f6f5f2; --accent: #1f5f8b; --bad: #b3261e; --good: #2e7d32;
+  --font: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; }
+* { box-sizing: border-box; }
+html { background: #e9e7e2; }
+body { margin: 0; font-family: var(--font); color: var(--text); font-size: 13px; line-height: 1.4; }
+
+.bar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 16px; background: #fff; border-bottom: 1px solid var(--border); }
+.bar button { font: inherit; padding: 6px 12px; border: 1px solid #c9c5bb; border-radius: 6px; background: #fff; color: var(--text); cursor: pointer; }
+.bar button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.bar button:disabled { opacity: .5; cursor: default; }
+.bar .check { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); }
+.msg { color: var(--muted); }
+.msg.bad { color: var(--bad); }
+.hint { margin: 8px 16px 0; color: var(--muted); font-size: 12px; }
+.hint:empty { display: none; }
+
+main { width: 210mm; max-width: calc(100% - 24px); margin: 16px auto 40px; background: #fff; padding: 14mm 14mm 18mm; box-shadow: 0 2px 12px rgba(0, 0, 0, .12); }
+body.landscape main { width: 297mm; }
+.loading { color: var(--muted); }
+
+.doc-head { border-top: 5px solid var(--accent); padding-top: 8px; margin-bottom: 14px; }
+.doc-head .brand { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; display: flex; justify-content: space-between; }
+.doc-head h1 { margin: 4px 0 2px; font-size: 22px; color: var(--accent); }
+.doc-head .sub { margin: 0 0 4px; font-size: 14px; }
+.doc-head .meta { margin: 0; color: var(--muted); font-size: 12px; }
+
+h2.section { font-size: 17px; color: var(--accent); margin: 22px 0 8px; padding-bottom: 3px; border-bottom: 1px solid var(--border); break-after: avoid; }
+p.meta { margin: 0 0 6px; color: var(--muted); font-size: 12px; }
+h3 { font-size: 14px; margin: 16px 0 6px; break-after: avoid; }
+.block { break-inside: avoid; }
+
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 6px 0 10px; }
+body.landscape .tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.tile { border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; break-inside: avoid; }
+.tile .l { display: block; font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+.tile .v { display: block; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tile .v.neg { color: var(--bad); }
+.tile .n { display: block; font-size: 10.5px; color: var(--muted); }
+.tile .d { display: block; font-size: 10.5px; color: var(--good); }
+.tile .d.down { color: var(--bad); }
+
+.text p { margin: 0 0 6px; }
+.chart img { display: block; width: 100%; max-width: 170mm; height: auto; margin: 0 auto; }
+body.landscape .chart img { width: auto; max-width: 100%; height: 100mm; }
+
+table { width: 100%; border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; margin: 4px 0 10px; }
+table.small { font-size: 9.5px; }
+th, td { padding: 3px 6px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+thead th { background: var(--accent); color: #fff; font-weight: 600; }
+thead { display: table-header-group; }
+tr { break-inside: avoid; }
+td.num, th.num { text-align: right; white-space: nowrap; }
+td.neg { color: var(--bad); }
+tr.total td, tr.total th { font-weight: 700; background: var(--soft); }
+tbody th { font-weight: 600; }
+.note { color: var(--muted); font-style: italic; font-size: 11px; }
+.foot { margin-top: 18px; padding-top: 6px; border-top: 1px solid var(--border); color: var(--muted); font-size: 10px; display: flex; justify-content: space-between; }
+
+@media print {
+  html, body { background: #fff; }
+  .bar, .hint { display: none !important; }
+  main { width: auto; max-width: none; margin: 0; padding: 0; box-shadow: none; }
+  body.landscape main { width: auto; }
+  thead th, tr.total td, tr.total th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

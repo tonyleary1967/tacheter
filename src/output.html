@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Antic - print</title>
+  <!-- Office.js: only used when this page is an Office dialog opened from the panel -->
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <link rel="stylesheet" href="output.css?v=202612060127">
+</head>
+<body>
+  <div class="bar" id="bar">
+    <button class="primary" id="print" disabled>Print or save as PDF</button>
+    <button id="pptx" disabled>PowerPoint (.pptx)</button>
+    <label class="check"><input type="checkbox" id="landscape"> Landscape</label>
+    <button id="browser" hidden>Open in my browser</button>
+    <button id="close" hidden>Close</button>
+    <span id="msg" class="msg"></span>
+  </div>
+  <p class="hint" id="hint"></p>
+  <main id="page"><p class="loading">Getting the report…</p></main>
+  <script src="js/pptx.js?v=202612060127"></script>
+  <script src="js/output-view.js?v=202612060127"></script>
+</body>
+</html>
