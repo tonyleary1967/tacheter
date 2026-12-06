@@ -78,6 +78,21 @@ input, select { font: inherit; color: var(--text); background: var(--surface); b
 input.invalid, select.invalid { border-color: var(--bad); background: var(--bad-soft); }
 select:disabled { opacity: .7; }
 
+/* T.pickList: a drop-down drawn in the panel (long lists) */
+.pick { position: relative; width: 100%; min-width: 0; }
+.pick-btn { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; font: inherit; color: var(--text);
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); padding: 6px 8px; cursor: pointer; }
+.pick-btn:disabled { opacity: .7; cursor: default; }
+.pick-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-caret { font-size: 11px; color: var(--muted, #666); }
+.pick-list { position: absolute; left: 0; right: 0; top: calc(100% + 2px); z-index: 20; margin: 0; padding: 4px 0; list-style: none;
+  overflow-y: auto; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .15); }
+.pick.up .pick-list { top: auto; bottom: calc(100% + 2px); }
+.pick-list li { padding: 5px 10px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pick-list li.sel { font-weight: 600; }
+.pick-list li.active, .pick-list li:hover { background: var(--accent-soft, #e6eef5); }
+
 /* ---------- cards and fields ---------- */
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; }
 .card h2 { margin-bottom: 10px; }

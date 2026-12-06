@@ -58,8 +58,9 @@ T.screens = T.screens || {};
     const form = h('div');
     const changed = rerender => { if (rerender) render(); onChange(); };
     function render() {
+      // long lists (Break down by, filters) are drawn in the panel: see T.pickList
       const sel = (label, value, options, set, rerender) => h('div.field', h('label', label),
-        h('select', { onchange: ev => { set(ev.target.value); changed(rerender); } }, options.map(o => h('option', { value: o[0], selected: String(value ?? '') === String(o[0]) }, o[1]))));
+        T.choiceList(options, value, v => { set(v); changed(rerender); }, { label }));
       const f = def.filters;
       const scen = [['', 'All scenarios'], ...dimValues.Scenario.map(s => [s, s])];
       const vers = [['', 'No version'], ...dimValues.Version.map(v => [v, v])];
@@ -76,12 +77,10 @@ T.screens = T.screens || {};
         .flatMap(([k, vs]) => vs.map(v => h('span.chip.on', `${T.DIMENSIONS[k]}: ${v} `,
           h('button.icon', { title: 'Remove', 'aria-label': 'Remove filter', onclick: () => { f[k] = f[k].filter(x => x !== v); changed(true); } }, '×'))));
       let fDim = filterDims().find(k => (dimValues[k] || []).length) || 'Section';
-      const fVal = h('select', { 'aria-label': 'Filter value' });
-      const fillVals = () => T.clear(fVal).append(h('option', { value: '' }, 'Choose…'), ...dimValues[fDim].map(v => h('option', { value: v }, v)));
-      fillVals();
-      const fDimSel = h('select', { 'aria-label': 'Filter field', onchange: ev => { fDim = ev.target.value; fillVals(); } },
-        filterDims().filter(k => dimValues[k] && dimValues[k].length).map(k => h('option', { value: k, selected: k === fDim }, T.DIMENSIONS[k])));
-      fVal.addEventListener('change', () => { if (!fVal.value) return; f[fDim] = [...new Set([...(f[fDim] || []), fVal.value])]; changed(true); });
+      const valOptions = () => [['', 'Choose…'], ...dimValues[fDim].map(v => [String(v), String(v)])];
+      const fVal = T.pickList(valOptions(), '', v => { if (!v) return; f[fDim] = [...new Set([...(f[fDim] || []), v])]; changed(true); }, { label: 'Filter value' });
+      const fDimSel = T.choiceList(filterDims().filter(k => dimValues[k] && dimValues[k].length).map(k => [k, T.DIMENSIONS[k]]), fDim,
+        v => { fDim = v; fVal.setOptions(valOptions(), ''); }, { label: 'Filter field' });
 
       const dataCard = h('section.card',
         h('h3', 'Data'),

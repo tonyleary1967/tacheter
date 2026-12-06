@@ -114,6 +114,84 @@ window.T = window.T || {};
 
   T.clear = function (el) { while (el.firstChild) el.removeChild(el.firstChild); return el; };
 
+  /** A drop-down list drawn in the panel, for long lists. In Excel's narrow panel a native <select>
+   *  with many options has no room above or below, so its list opens over the box and the release of
+   *  the opening click picks an item and shuts it at once. This one scrolls inside the panel instead.
+   *  options: [[value, label], ...]. Returns the element, with .value and .setOptions(options, value). */
+  T.pickList = function (options, value, onChange, opts = {}) {
+    const h = T.h;
+    let opts_ = options, cur = value == null ? '' : String(value), active = -1;
+    const text = h('span.pick-text');
+    const btn = h('button.pick-btn', { type: 'button', 'aria-haspopup': 'listbox', 'aria-expanded': 'false', 'aria-label': opts.label || null });
+    btn.append(text, h('span.pick-caret', { 'aria-hidden': 'true' }, '▾'));
+    const list = h('ul.pick-list', { role: 'listbox', hidden: true, tabindex: '-1' });
+    const box = h('div.pick', btn, list);
+    const labelOf = v => { const o = opts_.find(x => String(x[0]) === v); return o ? o[1] : ''; };
+    const show = () => { text.textContent = labelOf(cur) || (opts_[0] ? opts_[0][1] : ''); };
+    const mark = i => {
+      active = i;
+      [...list.children].forEach((li, n) => li.classList.toggle('active', n === i));
+      if (list.children[i]) list.children[i].scrollIntoView({ block: 'nearest' });
+    };
+    const outside = ev => { if (!box.contains(ev.target)) close(); };
+    function close() {
+      if (list.hidden) return;
+      list.hidden = true; btn.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('mousedown', outside, true);
+    }
+    function pick(v) {
+      close(); btn.focus();
+      if (v === cur) return;
+      cur = v; show();
+      if (onChange) onChange(v);
+    }
+    function open() {
+      T.clear(list).append(...opts_.map(([v, l]) => h('li', { role: 'option', 'aria-selected': String(String(v) === cur),
+        class: String(v) === cur ? 'sel' : null,
+        onmousedown: ev => ev.preventDefault(),            // keep focus on the button
+        onclick: () => pick(String(v)) }, l)));
+      list.hidden = false; btn.setAttribute('aria-expanded', 'true');
+      // open upwards when there's more room above
+      const r = btn.getBoundingClientRect();
+      const below = window.innerHeight - r.bottom, above = r.top;
+      box.classList.toggle('up', below < 220 && above > below);
+      list.style.maxHeight = Math.max(120, Math.min(320, (box.classList.contains('up') ? above : below) - 12)) + 'px';
+      mark(Math.max(0, opts_.findIndex(o => String(o[0]) === cur)));
+      document.addEventListener('mousedown', outside, true);
+    }
+    btn.addEventListener('click', () => (list.hidden ? open() : close()));
+    btn.addEventListener('keydown', ev => {
+      const n = opts_.length;
+      if (list.hidden) {
+        if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(ev.key)) { ev.preventDefault(); open(); }
+        return;
+      }
+      if (ev.key === 'ArrowDown') { ev.preventDefault(); mark(Math.min(n - 1, active + 1)); }
+      else if (ev.key === 'ArrowUp') { ev.preventDefault(); mark(Math.max(0, active - 1)); }
+      else if (ev.key === 'Home') { ev.preventDefault(); mark(0); }
+      else if (ev.key === 'End') { ev.preventDefault(); mark(n - 1); }
+      else if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); if (opts_[active]) pick(String(opts_[active][0])); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close(); }
+      else if (ev.key === 'Tab') close();
+      else if (ev.key.length === 1) {                       // jump to the next item starting with the letter
+        const k = ev.key.toLowerCase();
+        for (let s = 1; s <= n; s++) { const i = (active + s) % n; if (String(opts_[i][1]).toLowerCase().startsWith(k)) { mark(i); break; } }
+      }
+    });
+    btn.addEventListener('blur', () => setTimeout(() => { if (!box.contains(document.activeElement)) close(); }, 0));
+    Object.defineProperty(box, 'value', { get: () => cur, set: v => { cur = v == null ? '' : String(v); show(); } });
+    box.setOptions = (options2, v) => { opts_ = options2; cur = v == null ? '' : String(v); close(); show(); };
+    show();
+    return box;
+  };
+
+  /** A native <select> for short lists, T.pickList for long ones (see above) */
+  T.choiceList = function (options, value, onChange, opts = {}) {
+    if (options.length > (opts.max || 8)) return T.pickList(options, value, onChange, opts);
+    return T.h('select', { 'aria-label': opts.label || null, onchange: ev => onChange(ev.target.value) },
+      options.map(o => T.h('option', { value: o[0], selected: String(value ?? '') === String(o[0]) }, o[1])));
+  };
+
   T.toast = function (message, kind = 'ok') {
     const host = document.getElementById('toast');
     const t = T.h('div.toast-item.' + kind, message);
