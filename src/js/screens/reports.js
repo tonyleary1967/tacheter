@@ -17,12 +17,18 @@ T.screens = T.screens || {};
     async mount(root, store) {
       let inputs, ledger = null, built = null, scenario = 'Budget', version = '', caseName = T.BASE_CASE;
 
-      async function readInputs() {
+      /** step(text): shows where it has got to (Build model), so a slow step can be told apart */
+      async function readInputs(step) {
+        step = step || (async () => {});
+        await step('Checking tables…');
         await T.ensureCaseTables(store);
         await T.ensureTermTables(store);
+        await step('Reading orders and products…');
         const tables = await store.loadTables(INPUT_TABLES);
         // contract terms (live): older workbooks may lack DefaultTerms
+        await step('Reading contract terms…');
         for (const n of TERM_TABLES) { try { Object.assign(tables, await store.loadTables([n])); } catch (e) { /* not there */ } }
+        await step('Reading parameters…');
         const values = await store.readValues(PARAMS);
         return { tables, values };
       }
@@ -61,18 +67,22 @@ T.screens = T.screens || {};
       }
 
       async function build() {
-        const btn = status.querySelector('#build'); btn.disabled = true; btn.textContent = 'Building…';
+        const btn = status.querySelector('#build'); btn.disabled = true;
+        // each step is shown, with a pause so the panel redraws before a long step starts
+        const step = text => { btn.textContent = text; return new Promise(r => setTimeout(r, 30)); };
         try {
-          inputs = await readInputs();
+          inputs = await readInputs(step);
           // Base (the Dashboard values) and every active case
+          await step('Modelling Base…');
           const result = T.buildLedger(inputs);
           const sets = T.caseValueSets(inputs.tables.Cases, inputs.tables.CaseValues, inputs.values);
           for (const cs of sets) {
-            btn.textContent = `Modelling ${cs.name}…`;
+            await step(`Modelling ${cs.name}…`);
             const r = T.buildLedger({ tables: inputs.tables, values: cs.values }, { caseName: cs.name, baseValues: inputs.values });
             result.rows.push(...r.rows);
           }
           result.cases = [T.BASE_CASE, ...sets.map(s => s.name)];
+          await step(`Writing ${result.rows.length.toLocaleString('en-GB')} Ledger rows…`);
           await store.ensureTable('Ledger', 'Ledger', T.LEDGER_COLUMNS, 'Ledger - every amount in the model by month',
             'Built by Antic (Reports > Build model). Do not type here: it is replaced on each build. Amount = P&L (income +, cost -); Cash = money in (+) or out (-).');
           await store.ensureColumns('Ledger', T.LEDGER_COLUMNS);   // tables built before the detail columns existed
@@ -112,7 +122,7 @@ T.screens = T.screens || {};
           renderPickers(); renderSummary();
         } catch (e) {
           console.error(e);
-          renderStatus('Couldn’t build: ' + (e.message || e), 'bad');
+          renderStatus(`Couldn’t build (at “${btn.textContent.replace(/…$/, '')}”): ` + (e.message || e), 'bad');
         }
       }
 
