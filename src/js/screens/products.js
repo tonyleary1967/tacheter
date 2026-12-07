@@ -45,6 +45,15 @@ T.screens = T.screens || {};
         data.statuses = data.TxStatus.rows.map(r => r.Status).filter(Boolean);
         data.currencies = [...new Set([data.base, ...data.Fx.rows.map(r => r.Currency).filter(Boolean)])];
         data.elementTypes = data.ElementTypes.rows.map(r => r.Type).filter(Boolean);
+        // contract terms: a supplier's Import duty adds to its sources' cost (as ElementSources[LandedQ1GBP] does)
+        data.today = T.dateToSerial(new Date());
+        data.terms = null;
+        try {
+          const tt = await store.loadTables(['CommercialTerms', 'TermParameters', 'TermTypes', 'EntityContracts']);
+          try { Object.assign(tt, await store.loadTables(['DefaultTerms'])); } catch (e) { /* older workbook: no defaults yet */ }
+          tt.Entities = data.Entities;
+          data.terms = T.termResolver(tt);
+        } catch (e) { /* no terms tables */ }
       }
 
       // ---------- costing (mirrors the workbook formulas) ----------
@@ -54,14 +63,20 @@ T.screens = T.screens || {};
         const n = r ? T.num(r.RatetoGBP) : null;
         return n === null ? 1 : n;
       }
-      const costGBP = s => (T.num(s.CostQ1) || 0) * rate(s.Currency);
-      /** a source's break 1 cost in the product's currency (blank = reporting currency), at the current rates */
+      /** a source's net, duty and landed cost per unit in GBP (the supplier's Import duty term valid today) */
+      const landed = s => T.landedCost(s, rate, data.terms, data.today);
+      const costGBP = s => landed(s).landed;
+      /** a source's break 1 landed cost in the product's currency (blank = reporting currency), at the current rates */
       const costIn = (s, cur) => costGBP(s) / rate(cur || data.base);
-      /** Most expensive active source; ties go to the lowest SourceID */
+      /** Most expensive active source on landed cost (net + import duty); ties go to the first in the list, as the workbook's MAXIFS/XLOOKUP */
       function pickSource(sources) {
-        const active = (sources || []).filter(s => s.Status === 'Active');
-        active.sort((a, b) => costGBP(b) - costGBP(a) || String(a.SourceID || '~').localeCompare(String(b.SourceID || '~')));
-        return active[0] || null;
+        let best = null, bestCost = -Infinity;
+        for (const s of sources || []) {
+          if (s.Status !== 'Active') continue;
+          const c = costGBP(s);
+          if (c > bestCost + 1e-12) { best = s; bestCost = c; }
+        }
+        return best;
       }
       function lineCost(elementId, qty, cur) {
         const src = pickSource(data.sourcesByElement.get(elementId));
@@ -517,7 +532,7 @@ T.screens = T.screens || {};
             ...draft.sources.map((s, i) => renderSource(s, i, s === chosen)),
             draft.sources.length ? null : h('p.empty.small', 'No sources yet. Without an active source the element has no cost.'),
             h('button.small', { onclick: () => { draft.sources.push({ SourceID: null, SupplierID: '', Currency: data.base, Status: 'Active', LeadTime: '', Q1: '', CostQ1: '', Q2: '', CostQ2: '', Q3: '', CostQ3: '' }); validate(); renderDetail(); } }, '+ Add source'),
-            h('p.hint', 'Costs are kept in the source’s own currency. The supplier’s currency is filled in when you choose the supplier, and can be changed. The most expensive active source (at the current rates) is the one used for cost.')),
+            h('p.hint', 'Costs are kept in the source’s own currency. The supplier’s currency is filled in when you choose the supplier, and can be changed. The most expensive active source (at the current rates, including any import duty from the supplier’s terms) is the one used for cost.')),
           actionBar(isNew, used.length ? 'Used by products - remove it from them first' : null)
         ].filter(Boolean));
       }
@@ -552,8 +567,15 @@ T.screens = T.screens || {};
         } }, [['', 'Choose…'], ...data.suppliers.map(e => [e.EntityID, e.Name])].map(o => h('option', { value: o[0], selected: str(s.SupplierID) === o[0] }, o[1])));
       }
 
-      const gbpText = s => (s.Currency && s.Currency !== 'GBP' && T.num(s.CostQ1) !== null
-        ? `= ${T.formatMoney(costGBP(s), 4)} in GBP at ${rate(s.Currency).toFixed(4)}` : '');
+      /** the GBP hint under a source's cost: the conversion and, for a supplier with import duty, the landed cost */
+      const gbpText = s => {
+        if (T.num(s.CostQ1) === null) return '';
+        const c = landed(s), gbp = v => T.formatMoney(v, 4, 'GBP');
+        const fx = s.Currency && s.Currency !== 'GBP' ? ` at ${rate(s.Currency).toFixed(4)}` : '';
+        if (!c.term || !c.duty) return fx ? `= ${gbp(c.net)} in GBP${fx}` : '';
+        const what = [c.term.pct ? `${+(c.term.pct * 100).toFixed(2)}%` : null, c.term.perUnit ? `${gbp(c.term.perUnit)}/unit` : null].filter(Boolean).join(' + ');
+        return `Landed ${gbp(c.landed)}: net ${gbp(c.net)}${fx} + duty ${what}`;
+      };
 
       /** While typing: keep the GBP hints and the "used for cost" marker current without re-rendering */
       function updateSources() {
@@ -763,17 +785,20 @@ T.screens = T.screens || {};
       try { await store.ensureColumns('Products', ['SKU', 'Currency', ...T.VARIANT_COLUMNS]); } catch (e) { console.warn('SKU, Currency or variant columns not added', e); }   // workbooks from before SKUs, currencies and variants
       await load();
       renderMaster(); renderDetail();
-      // workbooks from before variants still have the old cost formulas: offer to update them (as Workbook set-up would)
+      // workbooks from before variants or import duty still have the old cost formulas: offer to update them (as Workbook set-up would)
       try {
-        const spec = T.TEMPLATE && T.TEMPLATE.tables.find(t => t.name === 'Products');
-        const r = spec && store.inspectTables ? (await store.inspectTables([spec]))[0] : null;
-        const gaps = r ? r.gaps : [];
-        if (gaps.length) {
-          const box = h('div.notice.small', { 'data-write': '' }, 'This workbook’s product cost calculation is from before variants, so variants would cost only their own elements. ',
+        const specs = T.TEMPLATE ? T.TEMPLATE.tables.filter(t => ['Products', 'ProductElements', 'ElementSources'].includes(t.name)) : [];
+        const found = specs.length && store.inspectTables ? (await store.inspectTables(specs)).filter(r => r.gaps.length || (r.missingCols || []).length) : [];
+        if (found.length) {
+          const why = found.some(r => r.name !== 'Products') ? 'from before import duty, so a supplier’s import duty isn’t part of product cost yet' : 'from before variants, so variants would cost only their own elements';
+          const box = h('div.notice.small', { 'data-write': '' }, `This workbook’s product cost calculation is ${why}. `,
             h('button.link', { onclick: async () => {
               try {
-                const failed = await store.repairTable('Products', { formulas: gaps });
-                if (failed && failed.length) throw new Error(failed.join('; '));
+                await T.ensureTermTables(store);   // the import duty columns read DefaultTerms
+                for (const r of found) if ((r.missingCols || []).length) await store.ensureColumns(r.name, r.missingCols, r.calcCols);
+                const failed = [];
+                for (const r of found) failed.push(...((await store.repairTable(r.name, { formulas: r.gaps })) || []));
+                if (failed.length) throw new Error(failed.join('; '));
                 T.toast('Product cost calculation updated'); box.remove(); await load(); renderList();
               } catch (e) { T.toast('Couldn’t update it: ' + (e.message || e), 'bad'); }
             } }, 'Update it now'));

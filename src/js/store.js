@@ -179,7 +179,9 @@ window.T = window.T || {};
 
     /** Adds any of `columns` the table doesn't have yet: at its right-hand end, or, when another table
      *  beside it is in the way, as a whole sheet column inserted after the table's first (ID) column */
-    async ensureColumns(tableName, columns) {
+    /** Adds missing columns (headings bold, as inputs; `calc` lists the calculated ones, which stay plain) */
+    async ensureColumns(tableName, columns, calc) {
+      const plain = new Set(calc || []);
       const missing = await Excel.run(async ctx => {
         const header = ctx.workbook.tables.getItem(tableName).getHeaderRowRange().load('values');
         await ctx.sync();
@@ -209,7 +211,7 @@ window.T = window.T || {};
         const font = t.getHeaderRowRange().getCell(0, 0).format.font.load('color');
         await ctx.sync();
         // new headings look like the others (white on the dark style), bold as inputs
-        for (const c of missing) { const f = t.columns.getItem(c).getHeaderRowRange().format.font; f.color = font.color; f.bold = true; }
+        for (const c of missing) { const f = t.columns.getItem(c).getHeaderRowRange().format.font; f.color = font.color; f.bold = !plain.has(c); }
         await ctx.sync();
         return missing;
       });
@@ -519,13 +521,14 @@ window.T = window.T || {};
           const norm = f => String(f).replace(/_xlfn\.|_xlws\.|@|\s/g, '').toUpperCase();
           const gaps = x.s.columns.filter(c => c.f).filter(c => {
             const i = cols.indexOf(c.n);
-            if (i < 0) return false;
+            if (i < 0) return !!c.add;   // a calculated column added since: written once ensureColumns has made it
             if (x.body.formulas.some(r => !String(r[i]).startsWith('='))) return true;
             return !!c.upd && x.body.formulas.length > 0 && norm(x.body.formulas[0][i]) !== norm(c.f);
-          }).map(c => ({ n: c.n, f: c.f, upd: !!c.upd }));
+          }).map(c => ({ n: c.n, f: c.f, upd: !!c.upd || !!c.add, nf: c.nf }));
           const darkHeader = x.t.style === 'TableStyleMedium2' && String(x.font.color || '').toUpperCase() !== '#FFFFFF';
-          const missingCols = x.s.columns.filter(c => c.input && !cols.includes(c.n)).map(c => c.n);   // input columns added since
-          return { name: x.s.name, gaps, darkHeader, missingCols };
+          const missingCols = x.s.columns.filter(c => (c.input || c.add) && !cols.includes(c.n)).map(c => c.n);   // columns added since
+          const calcCols = x.s.columns.filter(c => c.add && !cols.includes(c.n)).map(c => c.n);
+          return { name: x.s.name, gaps, darkHeader, missingCols, calcCols };
         }).filter(r => r.gaps.length || r.darkHeader || r.missingCols.length);
       });
     }
@@ -540,7 +543,9 @@ window.T = window.T || {};
         if (fix.headers) { t.getHeaderRowRange().format.font.color = '#FFFFFF'; await ctx.sync(); }
         for (const c of fix.formulas || []) {
           try {
-            t.columns.getItem(c.n).getDataBodyRange().formulas = Array.from({ length: body.rowCount }, () => [c.f]);
+            const col = t.columns.getItem(c.n).getDataBodyRange();
+            col.formulas = Array.from({ length: body.rowCount }, () => [c.f]);
+            if (c.nf) col.numberFormat = Array.from({ length: body.rowCount }, () => [c.nf]);
             await ctx.sync();
           } catch (e) { failed.push(`${name}[${c.n}]: ${e.message || e}`); }
         }
@@ -622,7 +627,8 @@ window.T = window.T || {};
     }
     async inspectTables(specs) {
       return specs.filter(s => this.tables[s.name]).map(s => ({ name: s.name, gaps: [], darkHeader: false,
-        missingCols: s.columns.filter(c => c.input && !this.tables[s.name].columns.includes(c.n)).map(c => c.n) })).filter(r => r.missingCols.length);
+        missingCols: s.columns.filter(c => (c.input || c.add) && !this.tables[s.name].columns.includes(c.n)).map(c => c.n),
+        calcCols: s.columns.filter(c => c.add && !this.tables[s.name].columns.includes(c.n)).map(c => c.n) })).filter(r => r.missingCols.length);
     }
     async repairTable() { return []; }
     async writeCells(cells) { for (const c of cells) if (!String(c.v).startsWith('=')) this.values[`'${c.s}'!${c.a}`] = c.v; }

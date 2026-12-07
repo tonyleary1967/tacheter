@@ -198,7 +198,7 @@ T.screens = T.screens || {};
             const dateIn = (key, label) => h('input', { type: 'date', value: l[key], 'aria-label': `${label} for ${t ? t.Name : l.termId}`, class: bad ? 'invalid' : null,
               onchange: ev => { l[key] = ev.target.value; renderDetail(); } });
             return h('li',
-              h('span.term-type', t ? t.TermType : '?'),
+              h('span.term-type', t ? t.TermType || ((data.TermTypes ? data.TermTypes.rows : []).find(x => x.TermTypeID === t.TermTypeID) || {}).TermType || '?' : '?'),
               h('span.li-main', h('strong', t ? t.Name : l.termId), h('span.muted', termSummary(l.termId)),
                 h('span.term-dates', h('label', 'From ', dateIn('start', 'From')), h('label', 'to ', dateIn('end', 'To')))),
               h('button.icon', { 'aria-label': 'Remove term ' + (t ? t.Name : l.termId), title: 'Remove', onclick: () => { draft.terms = draft.terms.filter(x => x !== l); renderDetail(); } }, '×'));

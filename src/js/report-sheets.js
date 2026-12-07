@@ -26,7 +26,7 @@ window.T = window.T || {};
   const NUM = '#,##0;[Red]-#,##0;"–"', PCT = '0.0%;[Red]-0.0%;"–"';
   const LINE_ORDER = {
     Revenue: ['Sales', 'Returns'],
-    'Cost of sales': ['Product cost', 'Customer fees', 'Licence fees'],
+    'Cost of sales': ['Product cost', 'Import duty', 'Customer fees', 'Licence fees'],
     Payroll: ['Salaries', 'Employer NI', 'Employer pension', 'Bonus and benefits'],
     Funding: ['Share capital', 'Loans received', 'Loan repayments']
   };

@@ -95,6 +95,8 @@ T.screens = T.screens || {};
       say('Adding the parameter and list names…');
       await store.ensureNames(Object.fromEntries(st.missingNames.map(k => [k, tpl.names[k]])));
     }
+    // 3b. DefaultTerms and the newer term types: ElementSources' import duty columns read them
+    if (T.ensureTermTables && (todo.length || (st.repairs || []).length)) { say('Adding the default terms table…'); await T.ensureTermTables(store); }
     // 4. calculated columns and drop-downs, now everything they use exists
     n = 0;
     const failed = [];
@@ -109,7 +111,7 @@ T.screens = T.screens || {};
     for (const r of repairs) {
       if (!(r.missingCols || []).length) continue;
       say(`Adding columns to ${r.name}…`);
-      try { await store.ensureColumns(r.name, r.missingCols); } catch (e) { failed.push(`${r.name}: couldn’t add ${r.missingCols.join(', ')} (${e.message || e})`); }
+      try { await store.ensureColumns(r.name, r.missingCols, r.calcCols); } catch (e) { failed.push(`${r.name}: couldn’t add ${r.missingCols.join(', ')} (${e.message || e})`); }
     }
     for (const r of repairs) {
       say(`Repairing ${++n} of ${repairs.length}: ${r.name}…`);
@@ -245,7 +247,7 @@ T.screens = T.screens || {};
             repairs.length ? h('ul.small.muted', repairs.map(r => h('li', `${r.name}: ` + [
               (r.missingCols || []).length ? `new column${r.missingCols.length === 1 ? '' : 's'} to add: ${r.missingCols.join(', ')}` : null,
               r.gaps.some(g => !g.upd) ? `calculations missing in ${r.gaps.filter(g => !g.upd).map(g => g.n).join(', ')}` : null,
-              r.gaps.some(g => g.upd) ? `calculations to update (currencies) in ${r.gaps.filter(g => g.upd).map(g => g.n).join(', ')}` : null,
+              r.gaps.some(g => g.upd) ? `calculations to update or add (currencies, variants, import duty) in ${r.gaps.filter(g => g.upd).map(g => g.n).join(', ')}` : null,
               r.darkHeader ? 'column headings hard to read' : null].filter(Boolean).join('; ')))) : null),
           st.complete ? h('p.hint', 'To start another business or entity, create a new blank workbook in Excel, open Antic in it and it will offer to set it up.')
             : h('section.card', h('h3', repairs.length && !st.missingTables.length && !st.missingNames.length ? 'Repair' : 'Add what’s missing'), h('div', { 'data-write': '' }, setupForm(store, st, () => draw()))),

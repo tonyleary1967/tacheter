@@ -66,6 +66,7 @@ window.T = window.T || {};
     const skuOf = new Map((tb.Products ? tb.Products.rows : []).filter(p => p.SKU).map(p => [p.ProductID, String(p.SKU)]));
     // product cost per element source: each source's own cost, currency and supplier (paid on that supplier's terms)
     const srcById = new Map((tb.ElementSources ? tb.ElementSources.rows : []).map(s => [s.SourceID, s]));
+    const fx = T.fxRates(tb.AppliedFx ? tb.AppliedFx.rows : []);   // rates to GBP, for import duty (worked out on the cost in GBP)
     const linesOf = new Map();
     for (const pe of (tb.ProductElements ? tb.ProductElements.rows : [])) {
       if (!pe.ProductID) continue;
@@ -91,9 +92,11 @@ window.T = window.T || {};
         const s = srcById.get(pe.SourceID);
         if (!s) continue;
         const sup = entById.get(s.SupplierID) || {};
-        const p = { unit: n(s.CostQ1) * n(pe.QtyPerProduct) * weight, cur: curOf(s.Currency), supplierId: s.SupplierID || null, supplier: sup.Name || s.Supplier || null, days: n(sup.PaymentDays) };
+        const qty = n(pe.QtyPerProduct) * weight;
+        const p = { unit: n(s.CostQ1) * qty, cur: curOf(s.Currency), supplierId: s.SupplierID || null, supplier: sup.Name || s.Supplier || null, days: n(sup.PaymentDays),
+          gbp: n(s.CostQ1) * qty * (fx[s.Currency || base] || 1), qty };   // for import duty: the cost in GBP and the element units bought
         const k = `${p.supplierId || p.supplier}|${p.cur}`;
-        if (bySup.has(k)) bySup.get(k).unit += p.unit; else bySup.set(k, p);
+        if (bySup.has(k)) { const q = bySup.get(k); q.unit += p.unit; q.gbp += p.gbp; q.qty += p.qty; } else bySup.set(k, p);
       }
       const parts = bySup.size ? [...bySup.values()] : null;
       partsCache.set(productId, parts);
@@ -275,6 +278,14 @@ window.T = window.T || {};
             if (liveTerms && sl && n(sl.rate) && sLate && lateBase > 0) {
               const I = lateBase * n(sl.rate) * sLate / 365;
               add(Object.assign({}, base, sup, { Section: 'Finance', Line: 'Late payment interest', Period: paid, Amount: -I, CashPeriod: paid, Cash: -I, Balance: 'Bank', Term: sl.term.Name }));
+            }
+            // import duty (every scenario): the supplier's Import duty term, a % of the cost in GBP (scaled like the cost)
+            // plus a charge per element unit, paid to customs in GBP; the supplier is paid the net cost above
+            const du = terms && p.supplierId ? terms.duty(p.supplierId, od) : null;
+            if (du && (du.pct || du.perUnit)) {
+              const duty = (p.gbp * cp * n(du.pct) + p.qty * n(du.perUnit)) * units;
+              if (duty) add(Object.assign({}, base, sup, { Section: 'Cost of sales', Line: 'Import duty', Account: 'Customs', Period: sh, Amount: -duty,
+                CashPeriod: inv + n(du.days), Cash: -duty, Balance: 'Creditors', Currency: 'GBP', Term: du.term.Name }));
             }
             // supplier rebate on purchases
             if (liveTerms && p.supplierId) {

@@ -162,7 +162,7 @@
     <header class="cover">
       <h1>Antic</h1>
       <div class="tagline">Business modelling and forecasting in Excel: user manual</div>
-      <div class="meta">Edition 2.4 · December 2026 · Covers the panel version of 6 December 2026</div>
+      <div class="meta">Edition 2.5 · December 2026 · Covers the panel version of 7 December 2026</div>
     </header>
 
     <div id="print-contents"><h2 style="page-break-before:auto">Contents</h2><ol></ol></div>
@@ -547,7 +547,7 @@
       <h3 id="terms">Commercial terms</h3>
       <p>Commercial terms are a shared library of the conditions you trade on: how long customers take to pay, returns, fees, currency and so on. Each customer or supplier is then given the terms that apply to them.</p>
       <ul>
-        <li><b>Name</b> and <b>Type</b>: the type is one of Payment, Returns, Fee, Discount, Settlement discount, Rebate, Deposit, Factoring, Royalty, Marketing contribution, Interest (late payment), Currency, Penalty or Period.</li>
+        <li><b>Name</b> and <b>Type</b>: the type is one of Payment, Returns, Fee, Discount, Settlement discount, Rebate, Deposit, Factoring, Royalty, Marketing contribution, Interest (late payment), Import duty, Currency, Penalty or Period.</li>
         <li><b>Applies to</b>: customers, suppliers or all.</li>
         <li><b>Parameters</b>: the values of the term, each with a unit (%, days, £, number or text). A new term starts with the parameters its type needs, and buttons add its other parameters. The screen also says what the type does in the model.</li>
         <li><b>Used by</b> shows which customers and suppliers have the term.</li>
@@ -566,6 +566,7 @@
         <tr><td>Currency</td><td>Currency</td><td>The default currency of the customer's or supplier's entries.</td></tr>
         <tr><td>Royalty</td><td>Royalty (%) <i>or</i> Amount per unit · Products (optional) · Paid (Quarterly, Yearly or Monthly) · Days after period end (default 30)</td><td>Put it in the licensor's contract (a supplier). Budget and Forecast orders for the products listed owe the licensor a % of net sales or an amount per unit, built up month by month under Cost of sales (<i>Royalties</i>) and paid after each period. The Products parameter lists SKUs or product names separated by commas; without it, every product. An order with its own licence fee uses that instead. A licensor can have several royalty terms, for example one per range.</td></tr>
         <tr><td>Marketing contribution</td><td>Contribution (%) · Paid · Days after period end</td><td>A share of the customer's Budget and Forecast net sales that you pay towards their marketing. Shown under Overheads (<i>Marketing contributions</i>) and paid after each period.</td></tr>
+        <tr id="import-duty"><td>Import duty</td><td>Duty (%) · Charge per unit (£, optional) · Days to pay (default 0)</td><td>Put it on an overseas supplier, or as a default for a supplier type (for example all <i>Overseas</i> suppliers). Goods from that supplier cost their net price plus the duty: a % of the cost in GBP plus the charge per unit (clearance, freight). This <b>landed cost</b> decides which source is an element's most expensive, so it can raise a product's base cost and list price. In the model the supplier is still paid the net cost on its own terms, and the duty is its own <i>Import duty</i> line under Cost of sales, paid to customs in GBP the given days after the purchase. Applies to every scenario. One Import duty term per supplier at a time.</td></tr>
         <tr><td>Interest (late payment)</td><td>Days late · Interest rate (% a year, optional)</td><td>The customer or supplier usually pays this many days after the due date. Every scenario's payment dates move, including overheads from that supplier. With an interest rate, Budget and Forecast invoices that aren't factored also carry interest for those days: income from a customer, a cost to a supplier. Interest terms made before December 2026 need a <i>Days late</i> parameter to have an effect.</td></tr>
         <tr><td>Penalty, Period</td><td>Your own</td><td>Not used by the model.</td></tr>
       </table>
@@ -614,10 +615,10 @@
       </ol>
       <div class="box note" id="variant-cost"><b class="lbl">How a variant is costed</b>Its own elements, plus each of the parent's elements it hasn't changed, times the pack size. A pack of 6 with its own box costs 6 × the parent's elements + the box. Because the parent's elements are used live, a cost change on the parent flows to every variant.</div>
       <p>Variants appear under their parent in the product list, and the parent lists its variants. Orders, imports and prices treat a variant like any other product. A parent that has variants can't be deleted until they are. Reports can show figures by <b>product family</b> and by each option, for example revenue by <i>Size</i> across every product.</p>
-      <p id="variants-update">In a workbook from before December 2026, the Products screen may say the cost calculation is from before variants. Click <span class="ui">Update it now</span> (or run Workbook set-up) once, so Excel costs variants the same way.</p>
+      <p id="variants-update">In a workbook from before December 2026, the Products screen may say the cost calculation is from before variants. Click <span class="ui">Update it now</span> (or run Workbook set-up) once, so Excel costs variants the same way. The same message appears in a workbook from before import duty (December 2026); updating adds the landed cost columns (DutyPct, DutyUnit, LandedQ1GBP) to the element sources.</p>
       <div class="box note"><b class="lbl">How cost and price are worked out</b>
         <ul>
-          <li>Each element is costed at its <b>most expensive active source</b>, using the break 1 unit cost converted into the product's currency at the current rates.</li>
+          <li>Each element is costed at its <b>most expensive active source</b>, using the break 1 unit cost converted into the product's currency at the current rates. A source whose supplier has an <a href="#import-duty">Import duty</a> term counts at its <b>landed cost</b> (net + duty), shown under its cost as <i>Landed £…: net £… + duty …</i>. If two sources cost the same, the first in the list is used.</li>
           <li>Product cost = the sum of (element cost × quantity per product).</li>
           <li>List price = cost ÷ (1 − margin). So a cost of £6 at a 40% margin gives a list price of £10.</li>
           <li>The product's lead time is its longest element lead time. In the model, each supplier is paid for its own elements, in its own currency, on its own payment terms.</li>
@@ -900,6 +901,7 @@
         <tr><td>2.2</td><td>05/12/2026</td><td>For Microsoft 365 administrators: deploying Antic to an organisation from its manifest address, what Antic does with your data, and sharing the workbook on OneDrive or SharePoint.</td></tr>
         <tr><td>2.3</td><td>05/12/2026</td><td>Feedback: the 💬 button and Ctrl+Shift+F, the Feedback screen, and items marked done when a new version arrives.</td></tr>
         <tr><td>2.4</td><td>06/12/2026</td><td>Printing, PDF and PowerPoint from Analysis, Dashboards, Reports and the Orders, Customers and suppliers and Products lists.</td></tr>
+        <tr><td>2.5</td><td>07/12/2026</td><td>Import duty terms for suppliers: landed cost decides an element's most expensive source; the Import duty line in reports.</td></tr>
       </table>
       <p class="muted">To make a PDF, click <b>Print or save as PDF</b> at the top of the page and choose <i>Save as PDF</i> (or <i>Microsoft Print to PDF</i>) as the printer.</p>
     </section>

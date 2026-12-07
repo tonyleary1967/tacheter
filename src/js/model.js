@@ -185,6 +185,16 @@ window.T = window.T || {};
     return own.concat((linesOf(parent.ProductID) || []).filter(r => !mine.has(r.ElementID)).map(row => ({ row, weight: k, inherited: true })));
   };
 
+  /** An element source's cost per unit in GBP: net (CostQ1 × rate), duty (from the supplier's Import duty term on
+   *  `date`) and landed = net + duty, as ElementSources[LandedQ1GBP] works it out. The most expensive landed cost
+   *  sets the element's cost. rateOf(currency) = AppliedFx rate to GBP; terms = T.termResolver(...) or null. */
+  T.landedCost = function (s, rateOf, terms, date) {
+    const net = (T.num(s.CostQ1) || 0) * rateOf(s.Currency);
+    const du = terms && s.SupplierID ? terms.duty(s.SupplierID, date) : null;
+    const duty = du ? net * (du.pct || 0) + (du.perUnit || 0) : 0;
+    return { net, duty, landed: net + duty, term: du };
+  };
+
   /** Parameters the workbook reads by name (Entities[Currency] and Entities[PaymentDays] use TERMVALUE),
    *  so terms of these types must have them: [name, unit] */
   T.REQUIRED_TERM_PARAMS = {
@@ -193,12 +203,14 @@ window.T = window.T || {};
   };
 
   /** Term types where only one term applies at a time (several are fine if their dates don't overlap) */
-  T.SINGLE_TERM_TYPES = ['Payment', 'Currency', 'Returns', 'Fee', 'Discount', 'Settlement discount', 'Rebate', 'Deposit', 'Factoring', 'Marketing contribution', 'Interest'];
+  T.SINGLE_TERM_TYPES = ['Payment', 'Currency', 'Returns', 'Fee', 'Discount', 'Settlement discount', 'Rebate', 'Deposit', 'Factoring', 'Marketing contribution', 'Interest', 'Import duty'];
   /** Kinds that can be set as defaults for a type or for everyone (Commercial terms → Default terms).
    *  Royalty isn't: it belongs to one licensor's contract, and a licensor can have several. */
-  T.DEFAULTABLE_KINDS = ['Payment', 'Returns', 'Fee', 'Discount', 'Settlement discount', 'Rebate', 'Deposit', 'Factoring', 'Marketing contribution', 'Interest'];
-  /** Term types added to TermTypes when a workbook lacks them (steps 3 to 5) */
-  T.NEW_TERM_TYPES = ['Discount', 'Settlement discount', 'Rebate', 'Deposit', 'Factoring', 'Royalty', 'Marketing contribution'];
+  T.DEFAULTABLE_KINDS = ['Payment', 'Returns', 'Fee', 'Discount', 'Settlement discount', 'Rebate', 'Deposit', 'Factoring', 'Marketing contribution', 'Interest', 'Import duty'];
+  /** Term types added to TermTypes when a workbook lacks them (steps 3 to 5, import duty) */
+  T.NEW_TERM_TYPES = ['Discount', 'Settlement discount', 'Rebate', 'Deposit', 'Factoring', 'Royalty', 'Marketing contribution', 'Import duty'];
+  /** Import duty parameters by name: the workbook's ElementSources[DutyPct] and [DutyUnit] read them */
+  T.DUTY_PARAMS = { pct: 'Duty', perUnit: 'Charge per unit', days: 'Days to pay' };
 
   // ---------- term kinds: what each type of term means to the model (docs/contract-terms-proposal.md) ----------
   /** kind (= TermType name) -> { for, used, effect, params: [{ name, unit, required, choices, help }] }.
@@ -241,6 +253,10 @@ window.T = window.T || {};
     Interest: { for: 'All', used: true, effect: 'Late payment: invoices are paid this many days after they’re due, in every scenario. With an interest rate, Budget and Forecast invoices that aren’t factored also carry interest for those days: income from a customer, a cost to a supplier (product purchases).',
       params: [{ name: 'Days late', unit: 'days', required: true, help: 'Days after the due date that payment usually arrives' },
         { name: 'Interest rate', unit: '%', help: 'A year, charged on late payments (optional)' }] },
+    'Import duty': { for: 'Supplier', used: true, effect: 'Goods from this supplier carry import duty: a % of their cost (in GBP) plus an optional charge per unit. It’s added to the supplier’s cost when choosing an element’s most expensive source, so it raises the product’s base cost and price. In the model it’s its own Import duty line under Cost of sales, paid to customs in GBP; the supplier is still paid the net cost. Applies to every scenario.',
+      params: [{ name: 'Duty', unit: '%', required: true, help: 'Of the element’s cost, converted to GBP' },
+        { name: 'Charge per unit', unit: '£', help: 'In GBP, per unit of the element bought (clearance, freight). Optional' },
+        { name: 'Days to pay', unit: 'days', default: '0', help: 'Days after the purchase that customs is paid (0 = on import; about 45 with a duty deferment account)' }] },
     Penalty: { for: 'All', used: false, effect: 'Not used by the model.' , params: [] },
     Period: { for: 'All', used: false, effect: 'Not used by the model.', params: [] }
   };
@@ -423,6 +439,12 @@ window.T = window.T || {};
           }
         }
         return out;
+      },
+      /** import duty on goods from a supplier { pct, perUnit (GBP), days, term, source } or null */
+      duty(entityId, date) {
+        const f = find(entityId, 'Import duty', date); if (!f) return null;
+        const p = byName(f.params, T.DUTY_PARAMS.pct) || byUnit(f.params, '%'), u = byName(f.params, T.DUTY_PARAMS.perUnit), d = byName(f.params, T.DUTY_PARAMS.days);
+        return { pct: p ? num(p.ParameterValue) || 0 : 0, perUnit: u ? num(u.ParameterValue) || 0 : 0, days: d ? num(d.ParameterValue) || 0 : 0, term: f.term, source: f.source };
       },
       /** factoring { advance, fee, term, source } or null (no term: the Dashboard values apply) */
       factoring(entityId, date) {
