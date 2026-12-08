@@ -7,8 +7,12 @@
  *   CashPeriod (1st of the month the cash moves), Cash (in +, out -),
  *   Balance: which balance sheet line holds the timing difference -
  *     Debtors / Creditors (Amount+VAT accrued at Period, settled by Cash at CashPeriod),
- *     Bank (paid at once: Cash = Amount+VAT), VAT (payments to HMRC), Loans, Equity.
- * By construction: Bank + Debtors - Creditors - VAT owed - Loans = Opening bank + Share capital + Retained profit. */
+ *     Bank (paid at once: Cash = Amount+VAT), VAT (payments to HMRC), Loans, Equity,
+ *     Stock (Amount into stock +, out of stock -: Section Stock rows put it in, cost of sales from stock takes it out).
+ * Section Stock isn't in the P&L: a purchase into stock books -cost (owed to the supplier) and +cost (into stock), so
+ * its Amounts net to 0; Opening stock (+) is an opening balance, shown with equity, not retained profit.
+ * By construction: Bank + Debtors + Stock - Creditors - VAT owed - Loans
+ *   = Opening bank + Opening stock + Share capital + Retained profit. */
 window.T = window.T || {};
 
 (function (T) {
@@ -83,24 +87,41 @@ window.T = window.T || {};
     const prodById = new Map((tb.Products ? tb.Products.rows : []).map(p => [p.ProductID, p]));
     // variants: the family (the parent's name, or the product's own) and the options, for reports
     const familyOf = pid => { const p = prodById.get(pid); if (!p) return null; const par = p.ParentID ? prodById.get(p.ParentID) : null; return { Family: (par || p).Name || null, Options: par ? T.optionsText(T.variantOptions(par, p)) || null : null }; };
-    const costParts = productId => {
+    // price breaks (SourcePrices, or a source's Q1–Q3): a purchase is costed at the break its quantity reaches
+    const breaks = T.priceBreaks ? T.priceBreaks(tb.ElementSources ? tb.ElementSources.rows : [], tb.SourcePrices ? tb.SourcePrices.rows : []) : new Map();   // stock.js
+    const rateOf = c => fx[c || base] || 1;
+    const unitAt = (s, q) => { const b = T.breakFor ? T.breakFor(breaks.get(s.SourceID), q) : null; return b ? b.Cost : n(s.CostQ1); };
+    /** What one unit of a product needs: [{ elementId, qty, src }], one entry per element. A variant uses its own element
+     *  rows plus its parent's (times the pack size), as Products[BaseCost] does; src is the element's worst-case source. */
+    const needsOf = productId => {
       if (partsCache.has(productId)) return partsCache.get(productId);
-      const bySup = new Map();
-      // a variant is costed from its own element rows plus its parent's (times the pack size), as Products[BaseCost] is
+      const byEl = new Map();
       const prod = prodById.get(productId) || { ProductID: productId };
       for (const { row: pe, weight } of T.effectiveLines(prod, prodById.get(prod.ParentID), id => linesOf.get(id))) {
         const s = srcById.get(pe.SourceID);
         if (!s) continue;
-        const sup = entById.get(s.SupplierID) || {};
-        const qty = n(pe.QtyPerProduct) * weight;
-        const p = { unit: n(s.CostQ1) * qty, cur: curOf(s.Currency), supplierId: s.SupplierID || null, supplier: sup.Name || s.Supplier || null, days: n(sup.PaymentDays),
-          gbp: n(s.CostQ1) * qty * (fx[s.Currency || base] || 1), qty };   // for import duty: the cost in GBP and the element units bought
-        const k = `${p.supplierId || p.supplier}|${p.cur}`;
-        if (bySup.has(k)) { const q = bySup.get(k); q.unit += p.unit; q.gbp += p.gbp; q.qty += p.qty; } else bySup.set(k, p);
+        const q = n(pe.QtyPerProduct) * weight;
+        if (byEl.has(pe.ElementID)) byEl.get(pe.ElementID).qty += q; else byEl.set(pe.ElementID, { elementId: pe.ElementID, qty: q, src: s });
       }
-      const parts = bySup.size ? [...bySup.values()] : null;
-      partsCache.set(productId, parts);
-      return parts;
+      const list = byEl.size ? [...byEl.values()] : null;
+      partsCache.set(productId, list);
+      return list;
+    };
+    /** The elements bought for one order: one part per supplier and currency, each element at the price break its
+     *  quantity reaches. buy(elementId, need) = the units to buy (all of them, or what stock didn't cover). */
+    const orderParts = (needs, absUnits, buy) => {
+      const bySup = new Map();
+      for (const nd of needs) {
+        const q = buy ? buy(nd.elementId, nd.qty * absUnits) : nd.qty * absUnits;
+        if (!(q > 0)) continue;
+        const s = nd.src, sup = entById.get(s.SupplierID) || {};
+        const amount = unitAt(s, q) * q;
+        const p = { amount, cur: curOf(s.Currency), supplierId: s.SupplierID || null, supplier: sup.Name || s.Supplier || null, days: n(sup.PaymentDays),
+          gbp: amount * rateOf(s.Currency), qty: q };   // for import duty: the cost in GBP and the element units bought
+        const k = `${p.supplierId || p.supplier}|${p.cur}`;
+        if (bySup.has(k)) { const x = bySup.get(k); x.amount += p.amount; x.gbp += p.gbp; x.qty += p.qty; } else bySup.set(k, p);
+      }
+      return [...bySup.values()];
     };
 
     function add(r) {
@@ -134,6 +155,126 @@ window.T = window.T || {};
           Customer: cust ? b.Customer : null, CustomerType: cust ? b.CustomerType : null, Supplier: cust ? null : b.Supplier, Currency: b.Currency, Term: rb.term.Name }, extra || {}) });
       const g = periodic.get(key), m = T.monthStart(month);
       g.months.set(m, (g.months.get(m) || 0) + amount);
+    }
+
+    /**
+     * A purchase from a supplier: the cost (amt, in the supplier's currency, input VAT on top) owed from `period` and
+     * paid on their terms - deposit (from the order date od), payment term from the invoice date inv (end of month,
+     * creditor delay, days late), settlement discount and late payment interest (plans) - and counted towards their rebate.
+     * section/line: 'Cost of sales'/'Product cost' for an order's own purchase, 'Stock'/'Stock purchases' into stock.
+     */
+    function bookSupplier(b, p, amt, od, inv, period, section, line, live) {
+      const sp_ = terms && p.supplierId ? terms.payment(p.supplierId, od) : null;
+      const sl = terms && p.supplierId ? terms.late(p.supplierId, od) : null, sLate = sl ? Math.max(0, n(sl.days)) : 0;
+      const paid = (sp_ ? T.payDate(inv, sp_) : inv + p.days) + n(v._CreditorDelay) + sLate;
+      const sup = { Supplier: p.supplier, Currency: p.cur };
+      const row = x => add(Object.assign({}, b, sup, { Section: section, Line: line }, x));
+      // supplier deposit (every scenario): part paid around the order date, the rest on their terms
+      const dps = terms && p.supplierId && amt > 0 ? terms.deposit(p.supplierId, od) : null;
+      const dS = dps && n(dps.pct) > 0 ? Math.min(1, n(dps.pct)) : 0, rS = 1 - dS;
+      if (dS) row({ Period: period, CashPeriod: od + n(dps.days), Cash: -amt * (1 + vatRate) * dS, Balance: 'Creditors', Term: dps.term.Name });
+      // supplier settlement discount (plans): the share paid early, less the discount (finance income)
+      const ss = live && p.supplierId && amt > 0 && rS > 0 ? terms.settlement(p.supplierId, od) : null;
+      const early = ss && ss.pct && ss.takeUp ? Math.min(paid, inv + n(ss.days)) : null;
+      row({ Period: period, Amount: -amt, VAT: -amt * vatRate, CashPeriod: early === null ? paid : early,
+        Cash: -amt * (1 + vatRate) * rS * (early === null ? 1 : ss.takeUp), Balance: 'Creditors' });
+      if (early !== null) {
+        const X = amt * rS * ss.takeUp * n(ss.pct);
+        if (ss.takeUp < 1) row({ Period: period, CashPeriod: paid, Cash: -amt * (1 + vatRate) * rS * (1 - ss.takeUp), Balance: 'Creditors' });
+        add(Object.assign({}, b, sup, { Section: 'Finance', Line: 'Settlement discounts received', Period: early, Amount: X, VAT: X * vatRate, CashPeriod: early, Cash: X * (1 + vatRate), Balance: 'Creditors', Term: ss.term.Name }));
+      }
+      // late payment interest to the supplier (plans): on what's paid late, for the days late
+      const lateBase = amt * (1 + vatRate) * rS * (early === null ? 1 : 1 - ss.takeUp);
+      if (live && sl && n(sl.rate) && sLate && lateBase > 0) {
+        const I = lateBase * n(sl.rate) * sLate / 365;
+        add(Object.assign({}, b, sup, { Section: 'Finance', Line: 'Late payment interest', Period: paid, Amount: -I, CashPeriod: paid, Cash: -I, Balance: 'Bank', Term: sl.term.Name }));
+      }
+      // supplier rebate on purchases
+      if (live && p.supplierId) {
+        const rb = terms.rebate(p.supplierId, od);
+        if (rb && rb.pct) rebateBase(rb, 'Supplier', Object.assign({}, b, sup, { Customer: null, CustomerType: null, Product: null, SKU: null, Status: null, SourceID: p.supplierId }), period, amt, p.supplierId);
+      }
+    }
+
+    // ================================================================== stock (docs/stock-proposal.md)
+    // Stock is held per element, in lots: opening stock, then purchases by delivery date. Orders take it oldest first
+    // (FIFO), each lot at its landed cost in GBP (net × the cost adjustment, plus import duty), per scenario and version.
+    const blankV = x => x === null || x === undefined || x === '';
+    const purchases = (tb.StockPurchases ? tb.StockPurchases.rows : []).filter(p => p.PurchaseID && p.ElementID && n(p.Qty) > 0 && n(p.OrderDate) && srcById.get(p.SourceID));
+    const openings = (tb.OpeningStock ? tb.OpeningStock.rows : []).filter(o => o.ElementID && n(o.Qty) > 0);
+    const elName = new Map((tb.Elements ? tb.Elements.rows : []).map(e => [e.ElementID, e.Name]));
+    const elementSources = new Map();
+    for (const s of srcById.values()) { if (!elementSources.has(s.ElementID)) elementSources.set(s.ElementID, []); elementSources.get(s.ElementID).push(s); }
+    /** a purchase's cost: unit (its own, or the break its quantity reaches), delivery date, supplier and import duty */
+    const purchaseInfo = p => {
+      const s = srcById.get(p.SourceID), q = n(p.Qty);
+      const unit = blankV(p.UnitCost) ? unitAt(s, q) : n(p.UnitCost);
+      const sup = entById.get(s.SupplierID) || {};
+      const du = terms && s.SupplierID ? terms.duty(s.SupplierID, n(p.OrderDate)) : null;
+      return { s, q, unit, od: n(p.OrderDate), delivery: n(p.DeliveryDate) || n(p.OrderDate) + n(s.LeadTime), du,
+        part: { supplierId: s.SupplierID || null, supplier: sup.Name || s.Supplier || null, cur: curOf(s.Currency), days: n(sup.PaymentDays) } };
+    };
+    const purchaseScenarios = p => (!p.Scenario || p.Scenario === 'All' ? scenarios : [p.Scenario]);
+    /** opening stock's value per unit in GBP: its own cost, else the element's worst-case landed cost at the plan start */
+    const openingUnit = o => {
+      if (!blankV(o.UnitCost)) return n(o.UnitCost) * rateOf(o.Currency || base);
+      let worst = 0;
+      for (const s of elementSources.get(o.ElementID) || []) {
+        if (s.Status !== 'Active') continue;
+        const c = T.landedCost(s, rateOf, terms, planStart, unitAt(s, 0)).landed;
+        if (c > worst) worst = c;
+      }
+      return worst;
+    };
+    const pools = new Map();   // scenario|version -> element -> lots [{ date, left, unit (GBP), supplier }]
+    const poolOf = (sc, ver) => {
+      const key = sc + '|' + ver;
+      if (pools.has(key)) return pools.get(key);
+      const m = new Map();
+      const put = (el, lot) => { if (!m.has(el)) m.set(el, []); m.get(el).push(lot); };
+      for (const o of openings) put(o.ElementID, { date: -Infinity, left: n(o.Qty), unit: openingUnit(o), supplier: null });
+      const cpS = adjusted(sc) ? 1 + CP : 1;
+      for (const p of purchases) {
+        if (!purchaseScenarios(p).includes(sc) || !(ver === '' || blankV(p.Version) || p.Version === ver)) continue;
+        const pi = purchaseInfo(p);
+        const net = pi.unit * rateOf(pi.s.Currency) * cpS;
+        put(p.ElementID, { date: pi.delivery, left: pi.q, unit: net * (1 + (pi.du ? n(pi.du.pct) : 0)) + (pi.du ? n(pi.du.perUnit) : 0), supplier: pi.part.supplier });
+      }
+      for (const l of m.values()) l.sort((a, b) => a.date - b.date);
+      pools.set(key, m);
+      return m;
+    };
+    // what each order takes from stock: orders in shipment-date order, each element from the oldest lots delivered by then
+    const alloc = new Map();   // orderID|repeat -> { bySupplier: Map(supplier -> GBP), short: Map(element -> units still to buy) }
+    if (purchases.length || openings.length) {
+      const demands = [];
+      for (const o of tb.Orders.rows) {
+        if (!o.ID || (o['Entry Status'] && o['Entry Status'] !== 'Active') || !o.RepCat || !n(o['Shipment Date'])) continue;
+        if (o.Type === 'Return' || String(o.Fulfil || '').trim().toLowerCase() === 'order') continue;   // returns, and orders bought for themselves
+        const needs = needsOf(o['Product ID']);
+        if (!needs || !(n(o.Quantity) > 0)) continue;
+        const step = stepOf(o['Order Freq']);
+        const times = step ? Math.max(1, Math.round(n(o.Repeats)) || 1) : 1;
+        for (let k = 0; k < times; k++) demands.push({ key: `${o.ID}|${k}`, sc: o.RepCat, ver: o.Version || '', sh: T.addMonths(o['Shipment Date'], k * step), needs, units: n(o.Quantity) });
+      }
+      demands.sort((a, b) => a.sh - b.sh || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+      for (const d of demands) {
+        const pool = poolOf(d.sc, d.ver);
+        const bySupplier = new Map(), short = new Map();
+        let took = 0;
+        for (const nd of d.needs) {
+          let need = nd.qty * d.units;
+          for (const lot of pool.get(nd.elementId) || []) {
+            if (need <= 1e-9) break;
+            if (lot.date > d.sh || lot.left <= 1e-9) continue;
+            const q = Math.min(lot.left, need);
+            lot.left -= q; need -= q; took += q;
+            bySupplier.set(lot.supplier, (bySupplier.get(lot.supplier) || 0) + q * lot.unit);
+          }
+          short.set(nd.elementId, Math.max(0, need));
+        }
+        if (took > 0) alloc.set(d.key, { bySupplier, short });
+      }
     }
 
     // ================================================================== orders
@@ -246,57 +387,62 @@ window.T = window.T || {};
             if (amt) rebateBase(ry, 'Royalty', Object.assign({}, base, { Supplier: (entById.get(ry.entityId) || {}).Name || ry.entityId }), sh, amt, ry.entityId);
           }
         }
-        // Product cost: taken when the order ships (no stock held). Each element source is booked in its own currency,
-        // against its supplier, and paid on that supplier's payment term (plus the creditor delay) from the purchase invoice.
-        const parts = costParts(o['Product ID']);
-        if (parts) {
-          const units = qty * sign;
+        // Product cost, when the order ships. What stock covers (allocated above, oldest lots first) is cost of sales at
+        // the landed cost paid for it, out of stock. The rest is bought for the order: each element at the price break its
+        // quantity reaches, in its source's currency, against its supplier and paid on their terms from the purchase invoice.
+        const needs = needsOf(o['Product ID']);
+        if (needs) {
+          const units = qty * sign, absU = Math.abs(units);
           const inv = n(o['Purchase Inv date']) ? T.addMonths(o['Purchase Inv date'], k * step) : sh;
-          for (const p of parts) {
-            const amt = p.unit * units * cp;
+          const al = alloc.get(`${o.ID}|${k}`);
+          if (al) for (const [supName, gbp] of al.bySupplier) {
+            if (gbp) add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Product cost', Account: 'From stock', Period: sh, Amount: -gbp, Cash: 0, Balance: 'Stock', Currency: 'GBP', Supplier: supName || null }));
+          }
+          for (const p of orderParts(needs, absU, al ? (el, need) => (al.short.has(el) ? al.short.get(el) : need) : null)) {
+            const amt = p.amount * sign * cp;
             if (!amt) continue;
-            const sp_ = terms && p.supplierId ? terms.payment(p.supplierId, od) : null;
-            const sl = terms && p.supplierId ? terms.late(p.supplierId, od) : null, sLate = sl ? Math.max(0, n(sl.days)) : 0;
-            const paid = (sp_ ? T.payDate(inv, sp_) : inv + p.days) + n(v._CreditorDelay) + sLate;
-            const sup = { Supplier: p.supplier, Currency: p.cur };
-            // supplier deposit (every scenario): part paid around the order date, the rest on their terms
-            const dps = terms && p.supplierId && amt > 0 ? terms.deposit(p.supplierId, od) : null;
-            const dS = dps && n(dps.pct) > 0 ? Math.min(1, n(dps.pct)) : 0, rS = 1 - dS;
-            if (dS) add(Object.assign({}, base, sup, { Section: 'Cost of sales', Line: 'Product cost', Period: sh, CashPeriod: od + n(dps.days), Cash: -amt * (1 + vatRate) * dS, Balance: 'Creditors', Term: dps.term.Name }));
-            // supplier settlement discount (plans): the share paid early, less the discount (finance income)
-            const ss = liveTerms && p.supplierId && amt > 0 && rS > 0 ? terms.settlement(p.supplierId, od) : null;
-            const early = ss && ss.pct && ss.takeUp ? Math.min(paid, inv + n(ss.days)) : null;
-            add(Object.assign({}, base, sup, { Section: 'Cost of sales', Line: 'Product cost', Period: sh, Amount: -amt, VAT: -amt * vatRate, CashPeriod: early === null ? paid : early,
-              Cash: -amt * (1 + vatRate) * rS * (early === null ? 1 : ss.takeUp), Balance: 'Creditors' }));
-            if (early !== null) {
-              const X = amt * rS * ss.takeUp * n(ss.pct);
-              if (ss.takeUp < 1) add(Object.assign({}, base, sup, { Section: 'Cost of sales', Line: 'Product cost', Period: sh, CashPeriod: paid, Cash: -amt * (1 + vatRate) * rS * (1 - ss.takeUp), Balance: 'Creditors' }));
-              add(Object.assign({}, base, sup, { Section: 'Finance', Line: 'Settlement discounts received', Period: early, Amount: X, VAT: X * vatRate, CashPeriod: early, Cash: X * (1 + vatRate), Balance: 'Creditors', Term: ss.term.Name }));
-            }
-            // late payment interest to the supplier (plans): on what's paid late, for the days late
-            const lateBase = amt * (1 + vatRate) * rS * (early === null ? 1 : 1 - ss.takeUp);
-            if (liveTerms && sl && n(sl.rate) && sLate && lateBase > 0) {
-              const I = lateBase * n(sl.rate) * sLate / 365;
-              add(Object.assign({}, base, sup, { Section: 'Finance', Line: 'Late payment interest', Period: paid, Amount: -I, CashPeriod: paid, Cash: -I, Balance: 'Bank', Term: sl.term.Name }));
-            }
+            bookSupplier(base, p, amt, od, inv, sh, 'Cost of sales', 'Product cost', liveTerms);
             // import duty (every scenario): the supplier's Import duty term, a % of the cost in GBP (scaled like the cost)
             // plus a charge per element unit, paid to customs in GBP; the supplier is paid the net cost above
             const du = terms && p.supplierId ? terms.duty(p.supplierId, od) : null;
             if (du && (du.pct || du.perUnit)) {
-              const duty = (p.gbp * cp * n(du.pct) + p.qty * n(du.perUnit)) * units;
-              if (duty) add(Object.assign({}, base, sup, { Section: 'Cost of sales', Line: 'Import duty', Account: 'Customs', Period: sh, Amount: -duty,
+              const duty = (p.gbp * cp * n(du.pct) + p.qty * n(du.perUnit)) * sign;
+              if (duty) add(Object.assign({}, base, { Supplier: p.supplier }, { Section: 'Cost of sales', Line: 'Import duty', Account: 'Customs', Period: sh, Amount: -duty,
                 CashPeriod: inv + n(du.days), Cash: -duty, Balance: 'Creditors', Currency: 'GBP', Term: du.term.Name }));
-            }
-            // supplier rebate on purchases
-            if (liveTerms && p.supplierId) {
-              const rb = terms.rebate(p.supplierId, od);
-              if (rb && rb.pct) rebateBase(rb, 'Supplier', Object.assign({}, base, sup, { Customer: null, CustomerType: null, Product: null, SKU: null, Status: null, SourceID: p.supplierId }), sh, amt, p.supplierId);
             }
           }
         } else if (C) add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Product cost', Period: sh, Amount: -C, VAT: -C * vatRate, CashPeriod: paySupp, Cash: -C * (1 + vatRate), Balance: 'Creditors' }));
         // Licence fees: paid to the licensor after the creditor delay
         if (L) add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Licence fees', Period: sh, Amount: -L, CashPeriod: sh + n(v._CreditorDelay), Cash: -L, Balance: 'Creditors' }));
       }
+    }
+
+    // Stock purchases: the supplier is owed the cost from delivery and paid on their terms (Section Stock, line Stock
+    // purchases, Balance Creditors); the same cost goes into stock (Balance Stock), so there's no profit or loss until
+    // it's sold. Import duty is paid to customs and is part of the stock's cost. Each scenario the purchase is in.
+    for (const p of purchases) {
+      const pi = purchaseInfo(p);
+      const name = elName.get(p.ElementID) || p.ElementID;
+      for (const sc of purchaseScenarios(p)) {
+        const cpS = adjusted(sc) ? 1 + CP : 1, X = pi.unit * pi.q * cpS;
+        const b = { Scenario: sc, Version: p.Version, Source: 'Stock', SourceID: p.PurchaseID, Account: name, Quantity: pi.q, Status: p.Status || 'Ordered',
+          Product: p.ProductID ? (prodById.get(p.ProductID) || {}).Name || null : null, SKU: p.ProductID ? skuOf.get(p.ProductID) || null : null };
+        bookSupplier(b, pi.part, X, pi.od, pi.delivery, pi.delivery, 'Stock', 'Stock purchases', adjusted(sc) && !!terms);
+        add(Object.assign({}, b, { Supplier: pi.part.supplier, Currency: pi.part.cur, Section: 'Stock', Line: 'Stock purchases', Period: pi.delivery, Amount: X, Cash: 0, Balance: 'Stock', Quantity: null }));
+        if (pi.du && (pi.du.pct || pi.du.perUnit)) {
+          const D = X * rateOf(pi.s.Currency) * n(pi.du.pct) + pi.q * n(pi.du.perUnit);
+          if (D) {
+            const d = Object.assign({}, b, { Supplier: pi.part.supplier, Currency: 'GBP', Section: 'Stock', Line: 'Import duty', Period: pi.delivery, Term: pi.du.term.Name, Quantity: null });
+            add(Object.assign({}, d, { Account: 'Customs', Amount: -D, CashPeriod: pi.delivery + n(pi.du.days), Cash: -D, Balance: 'Creditors' }));
+            add(Object.assign({}, d, { Amount: D, Cash: 0, Balance: 'Stock' }));
+          }
+        }
+      }
+    }
+    // Opening stock: in stock at the plan start in every scenario, matched by an opening balance (equity), not profit
+    for (const o of openings) for (const sc of scenarios) {
+      add({ Scenario: sc, Source: 'Stock', SourceID: o.OpeningID || o.ElementID, Section: 'Stock', Line: 'Opening stock', Account: elName.get(o.ElementID) || o.ElementID,
+        Period: planStart, Amount: n(o.Qty) * openingUnit(o), Cash: 0, Balance: 'Stock', Currency: 'GBP' });
     }
 
     // Periodic terms by period, counted from the plan start: accrued in each month, paid the given days after the period ends
@@ -455,23 +601,27 @@ window.T = window.T || {};
     return byCur.get(key);
   };
 
+  /** Opening stock comes in as an opening balance (equity), not as profit */
+  T.isOpeningStock = r => r.Section === 'Stock' && r.Line === 'Opening stock';
+
   /** Month-end balances for one scenario/version from ledger rows (also used to check the ledger balances) */
   T.ledgerBalances = function (rows, scenario, version, monthEnds, openingBank, caseName) {
     const cs = caseName || T.BASE_CASE;
     const pick = rows.filter(r => (r.Case || T.BASE_CASE) === cs && r.Scenario === scenario && (!r.Version || r.Version === (version || null) || (version && r.Version === version)));
     return monthEnds.map(m => {
-      const b = { month: m, Bank: openingBank, Debtors: 0, Creditors: 0, VAT: 0, Loans: 0, Equity: 0, Retained: 0 };
+      const b = { month: m, Bank: openingBank, Debtors: 0, Stock: 0, Creditors: 0, VAT: 0, Loans: 0, Equity: 0, OpeningStock: 0, Retained: 0 };
       for (const r of pick) {
         const acc = r.Period <= m, cash = r.CashPeriod <= m;
         if (cash) b.Bank += r.Cash;
-        if (acc) { b.Retained += r.Amount; b.VAT += r.VAT; }
+        if (acc) { if (T.isOpeningStock(r)) b.OpeningStock += r.Amount; else b.Retained += r.Amount; b.VAT += r.VAT; }
         if (r.Balance === 'Debtors') b.Debtors += (acc ? r.Amount + r.VAT : 0) - (cash ? r.Cash : 0);
+        if (r.Balance === 'Stock') b.Stock += (acc ? r.Amount + r.VAT : 0) - (cash ? r.Cash : 0);
         if (r.Balance === 'Creditors') b.Creditors -= (acc ? r.Amount + r.VAT : 0) - (cash ? r.Cash : 0);
         if (r.Balance === 'VAT' && cash) b.VAT += r.Cash;
         if (r.Balance === 'Loans' && cash) b.Loans += r.Cash;
         if (r.Balance === 'Equity' && cash) b.Equity += r.Cash;
       }
-      b.check = round2(b.Bank + b.Debtors - b.Creditors - b.VAT - b.Loans - (openingBank + b.Equity + b.Retained));
+      b.check = round2(b.Bank + b.Debtors + b.Stock - b.Creditors - b.VAT - b.Loans - (openingBank + b.OpeningStock + b.Equity + b.Retained));
       return b;
     });
   };

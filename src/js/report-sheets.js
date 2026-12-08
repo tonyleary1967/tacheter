@@ -173,13 +173,13 @@ window.T = window.T || {};
     // ------------------------------------------------------------ cash flow
     function cashLayout() {
       const lines = linesBySection(ledger, 'Cash');
-      const titles = { Revenue: 'Receipts from customers', 'Cost of sales': 'Paid for cost of sales', Payroll: 'Payroll paid', Overheads: 'Overheads paid', Finance: 'Finance costs paid', 'Other income': 'Other income received', VAT: 'VAT (to) / from HMRC', Funding: 'Funding' };
+      const titles = { Revenue: 'Receipts from customers', 'Cost of sales': 'Paid for cost of sales', Stock: 'Paid for stock', Payroll: 'Payroll paid', Overheads: 'Overheads paid', Finance: 'Finance costs paid', 'Other income': 'Other income received', VAT: 'VAT (to) / from HMRC', Funding: 'Funding' };
       const layout = [];
       const opening = (c, a) => `=${OB}+LSUM(Ledger[Cash],Ledger[CashPeriod],${a.k},${a.s},${a.v},"","","",0,${a.from}-1,${a.c})`;
       layout.push({ kind: 'total', key: 'OPEN', label: 'Opening bank', f: (c, a) => (c.kind === 'month' ? `=${OB}+LSUM(Ledger[Cash],Ledger[CashPeriod],${a.k},${a.s},${a.v},"","","",0,${a.from}-1,${a.c})` : opening(c, a)) });
       layout.push({ kind: 'blank' });
       const sectionTotals = [];
-      for (const sec of ['Revenue', 'Cost of sales', 'Payroll', 'Overheads', 'Finance', 'Other income', 'VAT', 'Funding']) {
+      for (const sec of ['Revenue', 'Cost of sales', 'Stock', 'Payroll', 'Overheads', 'Finance', 'Other income', 'VAT', 'Funding']) {
         const ls = sortLines(sec, [...(lines.get(sec) || [])]);
         if (!ls.length) continue;
         layout.push({ kind: 'section', label: titles[sec] });
@@ -201,11 +201,16 @@ window.T = window.T || {};
         const acc = `LBAL(Ledger[Amount]+Ledger[VAT],Ledger[Period],${a.k},${a.s},${a.v},"${b}",${a.to},${a.c})`, cash = `LBAL(Ledger[Cash],Ledger[CashPeriod],${a.k},${a.s},${a.v},"${b}",${a.to},${a.c})`;
         return kind === 'asset' ? `=${acc}-${cash}` : `=-(${acc}-${cash})`;
       };
+      // stock (since 08/12/2026): only when the Ledger has any, so other workbooks' sheets look as before
+      const hasStock = ledger.some(r => r.Balance === 'Stock');
+      const hasOpening = ledger.some(r => T.isOpeningStock(r));
+      const openStock = a => `LSUM(Ledger[Amount],Ledger[Period],${a.k},${a.s},${a.v},"Stock","Opening stock","",0,${a.to},${a.c})`;
       return [
         { kind: 'section', label: 'Assets' },
         { kind: 'line', key: 'BANK', label: 'Bank', f: (c, a) => `=${OB}+LSUM(Ledger[Cash],Ledger[CashPeriod],${a.k},${a.s},${a.v},"","","",0,${a.to},${a.c})` },
         { kind: 'line', key: 'DEBT', label: 'Debtors (owed by customers)', f: (c, a) => bal('Debtors', a, 'asset') },
-        { kind: 'total', key: 'TA', label: 'Total assets', f: (c, a, r) => `=${c.letter}${r.BANK}+${c.letter}${r.DEBT}` },
+        hasStock ? { kind: 'line', key: 'STOCK', label: 'Stock (at cost)', f: (c, a) => bal('Stock', a, 'asset') } : null,
+        { kind: 'total', key: 'TA', label: 'Total assets', f: (c, a, r) => `=${c.letter}${r.BANK}+${c.letter}${r.DEBT}` + (hasStock ? `+${c.letter}${r.STOCK}` : '') },
         { kind: 'blank' },
         { kind: 'section', label: 'Liabilities' },
         { kind: 'line', key: 'CRED', label: 'Creditors (owed to suppliers)', f: (c, a) => bal('Creditors', a, 'liability') },
@@ -217,11 +222,12 @@ window.T = window.T || {};
         { kind: 'blank' },
         { kind: 'section', label: 'Equity' },
         { kind: 'line', key: 'OB', label: 'Opening funds (opening bank)', f: () => '=' + OB },
+        hasOpening ? { kind: 'line', key: 'OS', label: 'Opening stock', f: (c, a) => '=' + openStock(a) } : null,
         { kind: 'line', key: 'SC', label: 'Share capital', f: (c, a) => `=LBAL(Ledger[Cash],Ledger[CashPeriod],${a.k},${a.s},${a.v},"Equity",${a.to},${a.c})` },
-        { kind: 'line', key: 'RP', label: 'Retained profit', f: (c, a) => `=LSUM(Ledger[Amount],Ledger[Period],${a.k},${a.s},${a.v},"","","",0,${a.to},${a.c})` },
-        { kind: 'grand', key: 'TE', label: 'Total equity', f: (c, a, r) => `=${c.letter}${r.OB}+${c.letter}${r.SC}+${c.letter}${r.RP}` },
+        { kind: 'line', key: 'RP', label: 'Retained profit', f: (c, a) => `=LSUM(Ledger[Amount],Ledger[Period],${a.k},${a.s},${a.v},"","","",0,${a.to},${a.c})` + (hasOpening ? '-' + openStock(a) : '') },
+        { kind: 'grand', key: 'TE', label: 'Total equity', f: (c, a, r) => `=${c.letter}${r.OB}+${c.letter}${r.SC}+${c.letter}${r.RP}` + (hasOpening ? `+${c.letter}${r.OS}` : '') },
         { kind: 'check', label: 'Check (net assets less equity, should be 0)', f: (c, a, r) => `=ROUND(${c.letter}${r.NA}-${c.letter}${r.TE},2)` }
-      ];
+      ].filter(Boolean);
     }
 
     const sheets = [

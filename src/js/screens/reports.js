@@ -6,8 +6,8 @@ T.screens = T.screens || {};
 (function (T) {
   'use strict';
   const { h } = T;
-  const INPUT_TABLES = ['Orders', 'Overheads', 'Accounts', 'AccountGroups', 'Employees', 'Funding', 'Scenarios', 'Entities', 'AppliedFx', 'Cases', 'CaseValues', 'Products', 'ProductElements', 'ElementSources'];
-  const TERM_TABLES = ['CommercialTerms', 'TermParameters', 'TermTypes', 'EntityContracts', 'DefaultTerms'];
+  const INPUT_TABLES = ['Orders', 'Overheads', 'Accounts', 'AccountGroups', 'Employees', 'Funding', 'Scenarios', 'Entities', 'AppliedFx', 'Cases', 'CaseValues', 'Products', 'ProductElements', 'ElementSources', 'Elements'];
+  const TERM_TABLES = ['CommercialTerms', 'TermParameters', 'TermTypes', 'EntityContracts', 'DefaultTerms', 'StockPurchases', 'OpeningStock', 'SourcePrices'];   // optional: older workbooks may lack them
   const PARAMS = ['_PlanStart', 'Plan_End', 'OPENING_BANK', 'VatRate', 'SP_Adjust', 'CP_Adjust', 'OOC_Adjust', 'Mktg_Adjust',
     '_DebtorDelay', '_CreditorDelay', 'Factor_OnDelivery', 'Factor_OnSettlement', 'MarketingSpendPct', 'Pay_Adjust', '_NIEmployer', '_NIEmployerRate', 'ReportingCurrency'];
   const BUILT = "'Ledger'!F2", PRINT = "'Ledger'!F3";
@@ -23,6 +23,7 @@ T.screens = T.screens || {};
         await step('Checking tables…');
         await T.ensureCaseTables(store);
         await T.ensureTermTables(store);
+        try { await T.ensureStockTables(store); } catch (e) { console.warn('Stock tables not added', e); }
         await step('Reading orders and products…');
         const tables = await store.loadTables(INPUT_TABLES);
         // contract terms (live): older workbooks may lack DefaultTerms
@@ -185,10 +186,11 @@ T.screens = T.screens || {};
               stat('Net profit', T.formatMoney(net, 0), pct(net, revenue) + ' of revenue', net < 0),
               stat('Closing bank', T.formatMoney(last.Bank, 0), null, last.Bank < 0),
               stat('Lowest bank', T.formatMoney(low.Bank, 0), 'end of ' + T.formatDate(low.month).slice(3), low.Bank < 0),
-              stat('Funding needed', T.formatMoney(Math.max(0, -low.Bank), 0), low.Bank < 0 ? 'to keep the bank above zero' : 'none'))),
+              stat('Funding needed', T.formatMoney(Math.max(0, -low.Bank), 0), low.Bank < 0 ? 'to keep the bank above zero' : 'none'),
+              bal.some(b => Math.abs(b.Stock) > 0.5) ? stat('Closing stock', T.formatMoney(Math.abs(last.Stock) < 0.5 ? 0 : last.Stock, 0), `at cost; highest ${T.formatMoney(Math.max(...bal.map(b => b.Stock)), 0)}`) : null)),
           h('p.small' + (unbalanced.length ? '.status.bad' : '.muted'),
             unbalanced.length ? `Balance sheet check failed in ${unbalanced.length} months (first: ${T.formatDate(unbalanced[0].month)}, difference ${T.formatMoney(unbalanced[0].check)}).`
-              : 'Balance sheet check: assets less liabilities equal opening bank, capital and retained profit in every month.')));
+              : 'Balance sheet check: assets less liabilities equal opening bank' + (bal.some(b => b.OpeningStock) ? ' and stock' : '') + ', capital and retained profit in every month.')));
       }
 
       inputs = await readInputs();

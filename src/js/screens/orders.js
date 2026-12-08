@@ -226,7 +226,7 @@ T.screens = T.screens || {};
           feeMode: blankCell(o['Unit Fee']) && blankCell(o['Unit Fee Basis']) ? 'terms' : 'own',
           unitFee: o['Unit Fee Basis'] === '%' ? pct(o['Unit Fee']) : str(o['Unit Fee']), unitFeeBasis: str(o['Unit Fee Basis']) || '£/unit',
           licence: o['Licence Basis'] === '£/unit' ? str(o['Licence Fee']) : pct(o['Licence Fee']), licenceBasis: str(o['Licence Basis']) || '%',
-          EntryStatus: str(o['Entry Status']) || 'Active'
+          EntryStatus: str(o['Entry Status']) || 'Active', fulfil: str(o.Fulfil)
         };
       }
 
@@ -237,7 +237,7 @@ T.screens = T.screens || {};
           Status: scenario === 'Budget' ? 'Budget' : scenario === 'Actual' ? 'Firm' : 'Ordered', Version: version,
           OrderFreq: 'Lump-Sum', Repeats: '1', Description: '', CustomerID: '', customerName: '', ProductID: '', productName: '',
           Quantity: '', Currency: data.base, listPrice: '', discount: '', discountMode: 'terms', SPOverride: false, ORSellPrice: '', DelOverride: false, orDelDate: '', ShipmentOffset: '0',
-          returnsMode: 'terms', returnsPct: '', returnsDays: '', feeMode: 'terms', unitFee: '', unitFeeBasis: '£/unit', licence: '0', licenceBasis: '%', EntryStatus: 'Active'
+          returnsMode: 'terms', returnsPct: '', returnsDays: '', feeMode: 'terms', unitFee: '', unitFeeBasis: '£/unit', licence: '0', licenceBasis: '%', EntryStatus: 'Active', fulfil: ''
         };
       }
 
@@ -351,7 +351,11 @@ T.screens = T.screens || {};
               field('Quantity *', input('Quantity', null, { inputmode: 'decimal' }), { affix: 'units' }),
               field('Currency', h('select', { 'data-k': 'Currency', onchange: ev => { draft.Currency = ev.target.value; fillListPrice(); validate(); renderDetail(); } },
                 [...new Set([orderCur(draft), data.base, ...data.Fx.rows.map(r => r.Currency).filter(Boolean)])].map(c => h('option', { value: c, selected: orderCur(draft) === c }, c))),
-                { hint: 'From the customer’s terms; the order is kept in this currency' }))),
+                { hint: 'From the customer’s terms; the order is kept in this currency' }),
+              field('Supply', choose('fulfil', [['', 'From stock first, then buy the rest'], ['Order', 'Bought for this order']], { onchange: ev => { draft.fulfil = ev.target.value; validate(); renderDetail(); } }),
+                { span: true, hint: draft.Type === 'Return' ? 'A return doesn’t go back into stock' : draft.fulfil === 'Order'
+                  ? 'The elements are bought for this order, at the price break its quantity reaches, and paid on the suppliers’ terms'
+                  : 'Build model takes each element from stock delivered by the shipment date (oldest first, at the cost paid). What stock can’t cover is bought for this order.' }))),
           // 3. Pricing
           h('section.card',
             h('h3', 'Pricing'),
@@ -563,7 +567,9 @@ T.screens = T.screens || {};
           'Unit Fee': d.feeMode === 'own' ? (d.unitFeeBasis === '%' ? frac(d.unitFee) ?? 0 : numOrNull(d.unitFee) ?? 0) : null,
           'Unit Fee Basis': d.feeMode === 'own' ? d.unitFeeBasis || null : null,
           'Licence Fee': d.licenceBasis === '%' ? frac(d.licence) ?? 0 : numOrNull(d.licence) ?? 0, 'Licence Basis': d.licenceBasis || null,
-          'Entry Status': d.EntryStatus || 'Active'
+          'Entry Status': d.EntryStatus || 'Active',
+          // blank = from stock while there is some, the rest bought for the order; "Order" = always bought for the order
+          Fulfil: d.fulfil || null
         };
       }
 
@@ -620,7 +626,7 @@ T.screens = T.screens || {};
         }
       }
 
-      try { await store.ensureColumns('Orders', ['List Price']); } catch (e) { console.warn('List Price column not added', e); }   // workbooks from before currencies
+      try { await store.ensureColumns('Orders', ['List Price', 'Fulfil']); } catch (e) { console.warn('List Price or Fulfil column not added', e); }   // workbooks from before currencies, stock
       await load();
       renderVersions(); renderList(); renderDetail();
       return { isDirty };
