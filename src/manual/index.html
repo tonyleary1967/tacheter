@@ -162,7 +162,7 @@
     <header class="cover">
       <h1>Antic</h1>
       <div class="tagline">Business modelling and forecasting in Excel: user manual</div>
-      <div class="meta">Edition 2.5 · December 2026 · Covers the panel version of 7 December 2026</div>
+      <div class="meta">Edition 2.6 · December 2026 · Covers the panel version of 8 December 2026</div>
     </header>
 
     <div id="print-contents"><h2 style="page-break-before:auto">Contents</h2><ol></ol></div>
@@ -549,7 +549,9 @@
       <ul>
         <li><b>Name</b> and <b>Type</b>: the type is one of Payment, Returns, Fee, Discount, Settlement discount, Rebate, Deposit, Factoring, Royalty, Marketing contribution, Interest (late payment), Import duty, Currency, Penalty or Period.</li>
         <li><b>Applies to</b>: customers, suppliers or all.</li>
-        <li><b>Parameters</b>: the values of the term, each with a unit (%, days, £, number or text). A new term starts with the parameters its type needs, and buttons add its other parameters. The screen also says what the type does in the model.</li>
+        <li><b>Parameters</b>: the values of the term. For every type in the table below, the screen shows exactly that type's parameters, with fixed names and units: fill in the values. Those marked * are needed; leave an optional one blank if it doesn't apply (a blank value isn't saved). Fee and Royalty are charged either per unit or as a share of sales: choose which under <span class="ui">Charged as</span>. Values are checked as you type (whole days, 0% to 100%, a 3-letter currency code, and Factoring's advance and fee together no more than 100%). The screen also says what the type does in the model.</li>
+        <li><b>Other parameters (not used by the model)</b>: a term saved before edition 2.6 may hold parameters its type doesn't read. They're listed under this heading, where you can remove them; nothing is removed for you.</li>
+        <li><b>Types of your own</b> (and Penalty and Period, which the model doesn't use) keep a free list: <span class="ui">+ Add parameter</span>, with a name, value and unit for each.</li>
         <li><b>Used by</b> shows which customers and suppliers have the term.</li>
       </ul>
       <p>Different values mean a different term. For example, <i>30 days</i> and <i>60 days</i> are two Payment terms.</p>
@@ -902,6 +904,7 @@
         <tr><td>2.3</td><td>05/12/2026</td><td>Feedback: the 💬 button and Ctrl+Shift+F, the Feedback screen, and items marked done when a new version arrives.</td></tr>
         <tr><td>2.4</td><td>06/12/2026</td><td>Printing, PDF and PowerPoint from Analysis, Dashboards, Reports and the Orders, Customers and suppliers and Products lists.</td></tr>
         <tr><td>2.5</td><td>07/12/2026</td><td>Import duty terms for suppliers: landed cost decides an element's most expensive source; the Import duty line in reports.</td></tr>
+        <tr><td>2.6</td><td>08/12/2026</td><td>Commercial terms: each built-in type shows a fixed set of parameters (Charged as for Fee and Royalty), with checks as you type; older extra parameters are listed separately.</td></tr>
       </table>
       <p class="muted">To make a PDF, click <b>Print or save as PDF</b> at the top of the page and choose <i>Save as PDF</i> (or <i>Microsoft Print to PDF</i>) as the printer.</p>
     </section>

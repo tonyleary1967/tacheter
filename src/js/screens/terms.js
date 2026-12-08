@@ -45,6 +45,63 @@ T.screens = T.screens || {};
       const kindOf = typeId => T.TERM_KINDS[typeName(typeId)] || null;
       const kindParam = name => { const k = draft && kindOf(draft.TermTypeID); return k ? k.params.find(p => p.name.toLowerCase() === String(name).trim().toLowerCase()) : null; };
 
+      // ---------- the fixed form: a kind the model knows shows exactly its own parameters ----------
+      // Each entry of draft.params then has key = the kind parameter's name (null for a parameter the
+      // kind doesn't use, kept from an older term). Stored names and units are never changed.
+      const norm = s => String(s || '').trim().toLowerCase();
+      const fixedKind = typeId => { const k = kindOf(typeId); return k && k.params.length ? k : null; };
+      const isAlt = (kind, kp) => !!(kind.oneOf && kp && kind.oneOf.includes(kp.unit));
+      const kpOf = (kind, p) => (p.key ? kind.params.find(k => k.name === p.key) : null);
+      const requiredNames = typeId => (T.REQUIRED_TERM_PARAMS[typeName(typeId)] || []).map(r => r[0]);
+      const needed = (kind, kp) => !!kp.required || requiredNames(draft.TermTypeID).includes(kp.name) || isAlt(kind, kp);
+      /** Shown and saved: not the other half of an either/or pair */
+      const inPlay = (kind, p) => { const kp = kpOf(kind, p); return !!kp && !(isAlt(kind, kp) && kp.unit !== draft.choice); };
+
+      function fixParams(kind, params, isNew) {
+        const used = new Set(), out = [];
+        for (const kp of kind.params) {
+          let i = params.findIndex((p, j) => !used.has(j) && norm(p.ParameterName) === norm(kp.name));
+          // an older term may name its per-unit / % parameter differently: match it by unit
+          if (i < 0 && isAlt(kind, kp)) i = params.findIndex((p, j) => !used.has(j) && p.Unit === kp.unit && !kind.params.some(k => norm(k.name) === norm(p.ParameterName)));
+          if (i >= 0) { used.add(i); out.push(Object.assign({}, params[i], { key: kp.name })); continue; }
+          const v = kp.choices ? kp.choices[0] : (isNew && !isAlt(kind, kp) ? (kp.default ?? '') : '');
+          out.push(Object.assign(blankParam(kp.name, kp.unit, v), { key: kp.name }));
+        }
+        params.forEach((p, j) => { if (!used.has(j) && (p.TermParamID || String(p.value).trim() !== '')) out.push(Object.assign({}, p, { key: null })); });
+        return out;
+      }
+      /** Puts draft.params into the fixed form for a known kind, or back to plain rows for any other type */
+      function shape(d, isNew) {
+        const kind = fixedKind(d.TermTypeID);
+        if (!kind) {
+          delete d.choice;
+          d.params = d.params.filter(p => p.TermParamID || String(p.value).trim() !== '' || !('key' in p)).map(p => { const c = Object.assign({}, p); delete c.key; return c; });
+          return d;
+        }
+        d.params = fixParams(kind, d.params, isNew);
+        if (isNew) d.params = d.params.filter(p => p.key);      // nothing stored yet: drop what belonged to another type
+        if (kind.oneOf) {
+          const hit = d.params.find(p => isAlt(kind, kpOf(kind, p)) && String(p.value).trim() !== '');
+          d.choice = hit ? kpOf(kind, hit).unit : kind.oneOf[0];
+        } else delete d.choice;
+        return d;
+      }
+      /** A fixed-form value's problem, or '' */
+      function checkValue(p, kp, req) {
+        const v = String(p.value).trim();
+        if (v === '') return req ? 'Needed' : '';
+        if (kp.name === 'Currency' && !/^[A-Za-z]{3}$/.test(v)) return 'A 3-letter code, such as GBP';
+        const unit = p.Unit || kp.unit;
+        if (!NUMERIC_UNITS.includes(unit)) return '';
+        const n = T.num(v);
+        if (n === null) return 'Enter a number';
+        if (unit === 'days' && !Number.isInteger(n)) return 'Whole days';
+        if (unit === 'days' && n < 0 && !kp.signed) return 'Whole days, 0 or more';
+        if (unit === '%' && (n < 0 || n > 100)) return 'Between 0% and 100%';
+        if (unit === '£' && n < 0) return '0 or more';
+        return '';
+      }
+
       // ---------- value display <-> storage ----------
       const toDisplay = (v, unit) => {
         if (v === null || v === undefined || v === '') return '';
@@ -60,7 +117,7 @@ T.screens = T.screens || {};
 
       // ---------- layout ----------
       const search = h('input.search', { type: 'search', placeholder: 'Search terms', 'aria-label': 'Search terms' });
-      const typeSel = h('select', { 'aria-label': 'Term type' });
+      const typeSel = h('div.type-filter');
       const count = h('p.count');
       const list = h('ul.list', { role: 'listbox', 'aria-label': 'Commercial terms' });
       const detail = h('div.detail');
@@ -72,11 +129,10 @@ T.screens = T.screens || {};
         detail);
       root.replaceChildren(layout);
       search.addEventListener('input', () => { query = search.value.trim().toLowerCase(); renderList(); });
-      typeSel.addEventListener('change', () => { typeFilter = typeSel.value; renderList(); });
 
       function renderTypeFilter() {
-        T.clear(typeSel).append(h('option', { value: '' }, 'All types'),
-          ...data.TermTypes.rows.map(t => h('option', { value: t.TermTypeID, selected: t.TermTypeID === typeFilter }, t.TermType)));
+        typeSel.replaceChildren(T.choiceList([['', 'All types'], ...data.TermTypes.rows.map(t => [t.TermTypeID, t.TermType])], typeFilter,
+          v => { typeFilter = v; renderList(); }, { label: 'Term type' }));
       }
 
       function renderList() {
@@ -105,7 +161,7 @@ T.screens = T.screens || {};
         closeDefaults();
         errors = {};
         if (seed) {
-          draft = seed;
+          draft = shape(seed, true);
         } else if (id === null) {
           draft = { TermID: null, Name: '', TermTypeID: typeFilter || '', AppliesTo: 'Customer', Description: '', params: [] };
           if (draft.TermTypeID) applyTypeTemplate();
@@ -115,6 +171,7 @@ T.screens = T.screens || {};
             TermID: t.TermID, Name: t.Name || '', TermTypeID: t.TermTypeID || '', AppliesTo: t.AppliesTo || 'All', Description: t.Description || '',
             params: (data.paramsByTerm.get(id) || []).map(p => ({ TermParamID: p.TermParamID, ParameterName: p.ParameterName || '', value: toDisplay(p.ParameterValue, p.Unit), Unit: p.Unit || '' }))
           };
+          shape(draft, false);
         }
         original = seed ? { TermID: null } : JSON.parse(JSON.stringify(draft));
         layout.classList.add('show-detail');
@@ -123,6 +180,10 @@ T.screens = T.screens || {};
 
       /** A new term starts with the parameters its type needs, or those of another term of the same type */
       function applyTypeTemplate() {
+        const fk = fixedKind(draft.TermTypeID);
+        if (fk) { shape(draft, !draft.TermID); if (fk.for !== 'All') draft.AppliesTo = fk.for; return; }
+        // from a known kind to a type of the user's own: a new term starts afresh, a saved one keeps what it stores
+        if (draft.params.some(p => 'key' in p)) { if (draft.TermID) shape(draft, false); else draft.params = []; }
         if (draft.params.some(p => p.ParameterName || p.value)) return;
         const type = typeName(draft.TermTypeID);
         const required = T.REQUIRED_TERM_PARAMS[type] || [];
@@ -208,10 +269,12 @@ T.screens = T.screens || {};
         const rowsEl = defaults.map((r, i) => h('tr',
           h('td', h('select', { 'aria-label': 'For', onchange: ev => { r.Relationship = ev.target.value; r.TypeID = ''; renderDefaults(); } },
             ['Customer', 'Supplier'].map(v => h('option', { value: v, selected: r.Relationship === v }, v + 's')))),
-          h('td', h('select', { 'aria-label': 'Type', onchange: ev => { r.TypeID = ev.target.value; renderDefaults(); } },
-            h('option', { value: '' }, 'All types'), types(r.Relationship).map(t => h('option', { value: t.TypeID, selected: r.TypeID === t.TypeID }, t.Type)))),
-          h('td', h('select', { 'aria-label': 'Term', class: defErrors[i] === 'Choose a term' ? 'invalid' : null, onchange: ev => { r.TermID = ev.target.value; renderDefaults(); } },
-            h('option', { value: '' }, 'Choose…'), termsFor(r.Relationship).map(t => h('option', { value: t.TermID, selected: r.TermID === t.TermID }, `${typeName(t.TermTypeID)}: ${t.Name}`)))),
+          h('td', T.choiceList([['', 'All types'], ...types(r.Relationship).map(t => [t.TypeID, t.Type])], r.TypeID, v => { r.TypeID = v; renderDefaults(); }, { label: 'Type' })),
+          h('td', (() => {
+            const el = T.choiceList([['', 'Choose…'], ...termsFor(r.Relationship).map(t => [t.TermID, `${typeName(t.TermTypeID)}: ${t.Name}`])], r.TermID, v => { r.TermID = v; renderDefaults(); }, { label: 'Term' });
+            if (defErrors[i] === 'Choose a term') el.classList.add('invalid');
+            return el;
+          })()),
           h('td', h('input', { type: 'date', value: r.start, 'aria-label': 'From', onchange: ev => { r.start = ev.target.value; renderDefaults(); } })),
           h('td', h('input', { type: 'date', value: r.end, 'aria-label': 'To', onchange: ev => { r.end = ev.target.value; renderDefaults(); } })),
           h('td', h('button.icon', { 'aria-label': 'Remove row ' + (i + 1), title: 'Remove', onclick: () => { defaults.splice(i, 1); renderDefaults(); } }, '×'))));
@@ -265,9 +328,12 @@ T.screens = T.screens || {};
         const required = (T.REQUIRED_TERM_PARAMS[type] || []).map(r => r[0]);
 
         const nameIn = h('input', { id: 't_name', value: draft.Name, maxlength: 120, oninput: ev => { draft.Name = ev.target.value; validate(); refresh(); } });
-        const typeIn = h('select', { id: 't_type', disabled: used.length > 0,
-          onchange: ev => { draft.TermTypeID = ev.target.value; if (isNew) applyTypeTemplate(); validate(); renderDetail(); } },
-          h('option', { value: '' }, 'Choose…'), data.TermTypes.rows.map(t => h('option', { value: t.TermTypeID, selected: draft.TermTypeID === t.TermTypeID }, t.TermType)));
+        // the panel's own list (16 or more types): Excel's native drop-down can open and shut at once in the narrow panel
+        const typeOpts = [['', 'Choose…'], ...data.TermTypes.rows.map(t => [t.TermTypeID, t.TermType])];
+        const typeIn = used.length
+          ? h('select', { disabled: true }, h('option', { value: draft.TermTypeID }, type || draft.TermTypeID))
+          : T.choiceList(typeOpts, draft.TermTypeID, v => { draft.TermTypeID = v; if (isNew) applyTypeTemplate(); else shape(draft, false); validate(); renderDetail(); }, { label: 'Type' });
+        typeIn.id = 't_type';
         const appliesIn = h('select', { id: 't_applies', onchange: ev => { draft.AppliesTo = ev.target.value; validate(); refresh(); } },
           data.applies.map(a => h('option', { value: a, selected: draft.AppliesTo === a }, a === 'All' ? 'Customers and suppliers' : a + 's only')));
         const descIn = h('input', { id: 't_desc', value: draft.Description, maxlength: 250, placeholder: 'Optional', oninput: ev => { draft.Description = ev.target.value; refresh(); } });
@@ -307,7 +373,53 @@ T.screens = T.screens || {};
         refresh();
       }
 
+      /** A known kind: one row per parameter, with fixed names and units, and no extra rows */
+      function renderFixedParams(kind) {
+        const rows = [];
+        const alts = kind.params.filter(kp => isAlt(kind, kp));
+        if (alts.length) rows.push(h('div.param-fixed',
+          h('label', { for: 't_charge' }, 'Charged as *'),
+          h('div.pe-value', h('select', { id: 't_charge', onchange: ev => {
+            draft.choice = ev.target.value;
+            draft.params.forEach(p => { const kp = kpOf(kind, p); if (isAlt(kind, kp) && kp.unit !== draft.choice) p.value = ''; });
+            validate(); renderDetail();
+            const el = detail.querySelector('.param-fixed[data-pi] input'); if (el) el.focus();
+          } }, alts.map(kp => h('option', { value: kp.unit, selected: draft.choice === kp.unit }, `${kp.name} (${kp.unit})`))))));
+        draft.params.forEach((p, i) => {
+          if (!inPlay(kind, p)) return;
+          const kp = kpOf(kind, p), id = 'tp_' + i, req = needed(kind, kp);
+          const err = (errors['p' + i] || {}).value;
+          const unit = p.Unit || kp.unit;
+          const onIn = ev => { p.value = ev.target.value; validate(); refresh(); };
+          const valIn = kp.choices
+            ? h('select', { id, class: err ? 'invalid' : null, onchange: onIn }, [...new Set([...kp.choices, p.value].filter(Boolean))].map(c => h('option', { value: c, selected: p.value === c }, c)))
+            : h('input', { id, value: p.value, class: err ? 'invalid' : null, inputmode: NUMERIC_UNITS.includes(unit) ? 'decimal' : null,
+              placeholder: req ? '' : 'Optional', maxlength: kp.name === 'Currency' ? 3 : null, oninput: onIn });
+          const affix = { '%': '%', days: 'days', '£': '£' }[unit];
+          const valWrap = affix === '£' ? h('div.input-wrap.prefix', h('span.affix', '£'), valIn)
+            : affix ? h('div.input-wrap', valIn, h('span.affix', affix)) : valIn;
+          rows.push(h('div.param-fixed', { 'data-pi': String(i) },
+            h('label', { for: id }, kp.name + (req ? ' *' : '')),
+            h('div.pe-value', valWrap),
+            kp.help ? h('span.hint', kp.help) : null,
+            err ? h('span.field-error.pe-error', err) : null));
+        });
+        const extras = draft.params.map((p, i) => [p, i]).filter(([p]) => !p.key);
+        return h('section.card',
+          h('h3', 'Parameters'),
+          ...rows,
+          extras.length ? h('div.param-extras',
+            h('h4', 'Other parameters (not used by the model)'),
+            h('p.hint', `The model doesn’t read these for ${typeName(draft.TermTypeID)} terms. They were saved with the term earlier: remove them, or keep them as notes.`),
+            ...extras.map(([p, i]) => h('div.param-extra',
+              h('span', h('strong', p.ParameterName || '(no name)'), ': ', String(p.value), p.Unit && p.Unit !== 'text' ? ' ' + p.Unit : ''),
+              h('button.icon', { 'aria-label': 'Remove ' + (p.ParameterName || 'parameter'), title: 'Remove', onclick: () => { draft.params.splice(i, 1); validate(); renderDetail(); } }, '×')))) : null,
+          errors.params ? h('p.field-error', errors.params) : null);
+      }
+
       function renderParams(required) {
+        const fk = fixedKind(draft.TermTypeID);
+        if (fk) return renderFixedParams(fk);
         const rows = draft.params.map((p, i) => {
           const locked = required.includes(p.ParameterName) && !!draft.TermID;
           const err = errors['p' + i] || {};
@@ -326,7 +438,7 @@ T.screens = T.screens || {};
             : affix ? h('div.input-wrap', valIn, h('span.affix', affix)) : valIn;
           const unitIn = h('select', { 'aria-label': 'Unit', class: err.unit ? 'invalid' : null, onchange: ev => { p.Unit = ev.target.value; validate(); renderDetail(); } },
             h('option', { value: '' }, 'Unit…'), data.units.map(u => h('option', { value: u, selected: p.Unit === u }, u)));
-          return h('div.param-edit',
+          return h('div.param-edit', { 'data-pi': String(i) },
             h('div.pe-name', nameIn),
             h('div.pe-value', valWrap),
             h('div.pe-unit', unitIn),
@@ -346,6 +458,7 @@ T.screens = T.screens || {};
               .filter(kp => !(kindOf(draft.TermTypeID).oneOf || []).includes(kp.unit) || !draft.params.some(p => (kindOf(draft.TermTypeID).oneOf || []).includes(p.Unit)))
               .map(kp => h('button.small', { title: kp.help || null, onclick: () => { draft.params.push(blankParam(kp.name, kp.unit, kp.choices ? kp.choices[0] : '')); validate(); renderDetail(); } }, '+ ' + kp.name)) : [])),
           errors.params ? h('p.field-error', errors.params) : null,
+          draft.TermTypeID && !kindOf(draft.TermTypeID) ? h('p.hint', 'A type of your own: the model doesn’t read it, so you choose its parameters.') : null,
           required.length ? h('p.hint', `${typeName(draft.TermTypeID)} terms need ${required.map(r => '“' + r + '”').join(' and ')}: the workbook reads ${required.length > 1 ? 'them' : 'it'} by name.`) : null
         );
       }
@@ -368,6 +481,21 @@ T.screens = T.screens || {};
         if (draft.TermID && draft.AppliesTo !== 'All') {
           const other = users(draft.TermID).filter(u => u.rel && u.rel !== draft.AppliesTo);
           if (other.length) errors.AppliesTo = `Linked to ${other.length} ${other[0].rel.toLowerCase()}${other.length > 1 ? 's' : ''} - remove those links first`;
+        }
+        const fk = fixedKind(draft.TermTypeID);
+        if (fk) {
+          draft.params.forEach((p, i) => {
+            if (!inPlay(fk, p)) return;
+            const msg = checkValue(p, kpOf(fk, p), needed(fk, kpOf(fk, p)));
+            if (msg) errors['p' + i] = { value: msg };
+          });
+          if (fk === T.TERM_KINDS.Factoring) {
+            const at = name => draft.params.findIndex(p => p.key === name);
+            const a = at('Advance'), f = at('Fee');
+            if (a >= 0 && f >= 0 && !errors['p' + a] && !errors['p' + f] && (T.num(draft.params[a].value) || 0) + (T.num(draft.params[f].value) || 0) > 100)
+              errors['p' + f] = { value: 'Advance and fee can’t be more than 100% together' };
+          }
+          return Object.keys(errors).length === 0;
         }
         const seen = new Set();
         draft.params.forEach((p, i) => {
@@ -409,11 +537,12 @@ T.screens = T.screens || {};
           const fe = el.closest('.field').querySelector('.field-error');
           if (fe) fe.textContent = errors[k] || '';
         }
-        detail.querySelectorAll('.param-edit').forEach((row, i) => {
-          const e = errors['p' + i] || {};
-          row.querySelector('.pe-name input').classList.toggle('invalid', !!e.name);
-          row.querySelector('.pe-value input, .pe-value select').classList.toggle('invalid', !!e.value);
-          row.querySelector('.pe-unit select').classList.toggle('invalid', !!e.unit);
+        detail.querySelectorAll('[data-pi]').forEach(row => {
+          const e = errors['p' + row.dataset.pi] || {};
+          const mark = (sel, on) => { const el = row.querySelector(sel); if (el) el.classList.toggle('invalid', on); };
+          mark('.pe-name input', !!e.name);
+          mark('.pe-value input, .pe-value select', !!e.value);
+          mark('.pe-unit select', !!e.unit);
           let fe = row.querySelector('.pe-error');
           const text = [e.name, e.value, e.unit].filter(Boolean).join(' · ');
           if (text && !fe) { fe = h('span.field-error.pe-error'); row.append(fe); }
@@ -438,13 +567,18 @@ T.screens = T.screens || {};
             const changed = Object.fromEntries(Object.entries(fields).filter(([k, v]) => String(v ?? '') !== String(original[k] ?? '')));
             if (Object.keys(changed).length) await store.updateRows('CommercialTerms', 'TermID', [{ key: draft.TermID, values: changed }]);
           }
-          // Parameters: delete dropped ones, update changed ones, add new ones
-          const before = isNew ? [] : original.params;
-          const keptIds = new Set(draft.params.map(p => p.TermParamID).filter(Boolean));
+          // Parameters: delete dropped ones, update changed ones, add new ones.
+          // In the fixed form a blank optional value (or the other half of an either/or pair) isn't stored.
+          const fk = fixedKind(draft.TermTypeID);
+          const plist = !fk ? draft.params : draft.params
+            .filter(p => !p.key || (inPlay(fk, p) && String(p.value).trim() !== ''))
+            .map(p => (p.key === 'Currency' ? Object.assign({}, p, { value: String(p.value).trim().toUpperCase() }) : p));
+          const before = isNew ? [] : original.params.filter(p => p.TermParamID);
+          const keptIds = new Set(plist.map(p => p.TermParamID).filter(Boolean));
           const dropped = before.filter(p => p.TermParamID && !keptIds.has(p.TermParamID)).map(p => p.TermParamID);
           if (dropped.length) await store.deleteRows('TermParameters', 'TermParamID', dropped);
           const updates = [];
-          for (const p of draft.params.filter(x => x.TermParamID)) {
+          for (const p of plist.filter(x => x.TermParamID)) {
             const o = before.find(x => x.TermParamID === p.TermParamID) || {};
             const values = {};
             if (p.ParameterName.trim() !== o.ParameterName) values.ParameterName = p.ParameterName.trim();
@@ -454,7 +588,7 @@ T.screens = T.screens || {};
           }
           if (updates.length) await store.updateRows('TermParameters', 'TermParamID', updates);
           const existing = data.TermParameters.rows.map(r => r.TermParamID);
-          const adds = draft.params.filter(p => !p.TermParamID).map(p => {
+          const adds = plist.filter(p => !p.TermParamID).map(p => {
             const id = T.nextId(existing, T.IDS.termParam.prefix, T.IDS.termParam.width);
             existing.push(id);
             return { TermParamID: id, TermID: draft.TermID, ParameterName: p.ParameterName.trim(), ParameterValue: toStored(p.value, p.Unit), Unit: p.Unit };
