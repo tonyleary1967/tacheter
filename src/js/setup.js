@@ -97,6 +97,8 @@ T.screens = T.screens || {};
     }
     // 3b. DefaultTerms and the newer term types: ElementSources' import duty columns read them
     if (T.ensureTermTables && (todo.length || (st.repairs || []).length)) { say('Adding the default terms table…'); await T.ensureTermTables(store); }
+    // 3c. the Stock sheet: stock purchases, opening stock and price breaks (each source's old Q1–Q3 copied in once)
+    if (T.ensureStockTables) { say('Adding the stock tables…'); try { await T.ensureStockTables(store); } catch (e) { console.warn('Stock tables not added', e); } }
     // 4. calculated columns and drop-downs, now everything they use exists
     n = 0;
     const failed = [];

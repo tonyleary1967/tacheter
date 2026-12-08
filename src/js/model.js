@@ -187,9 +187,10 @@ window.T = window.T || {};
 
   /** An element source's cost per unit in GBP: net (CostQ1 × rate), duty (from the supplier's Import duty term on
    *  `date`) and landed = net + duty, as ElementSources[LandedQ1GBP] works it out. The most expensive landed cost
-   *  sets the element's cost. rateOf(currency) = AppliedFx rate to GBP; terms = T.termResolver(...) or null. */
-  T.landedCost = function (s, rateOf, terms, date) {
-    const net = (T.num(s.CostQ1) || 0) * rateOf(s.Currency);
+   *  sets the element's cost. rateOf(currency) = AppliedFx rate to GBP; terms = T.termResolver(...) or null.
+   *  unit: a cost per unit in the source's currency to use instead of break 1 (a price break, or a purchase's own cost). */
+  T.landedCost = function (s, rateOf, terms, date, unit) {
+    const net = (T.num(unit ?? s.CostQ1) || 0) * rateOf(s.Currency);
     const du = terms && s.SupplierID ? terms.duty(s.SupplierID, date) : null;
     const duty = du ? net * (du.pct || 0) + (du.perUnit || 0) : 0;
     return { net, duty, landed: net + duty, term: du };

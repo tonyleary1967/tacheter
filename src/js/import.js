@@ -669,7 +669,9 @@ window.T = window.T || {};
   ];
   T.loadProductImportData = async function (store) {
     try { await store.ensureColumns('Products', ['SKU', 'Currency']); } catch (e) { console.warn('SKU or Currency column not added', e); }
+    try { await T.ensureStockTables(store); } catch (e) { console.warn('Stock tables not added', e); }   // price breaks (SourcePrices)
     const d = await store.loadTables(['Products', 'ProductElements', 'Elements', 'ElementSources', 'ElementTypes', 'Entities', 'EntityContracts', 'CommercialTerms', 'TxStatus', 'Fx', 'AppliedFx', 'EntityTypes']);
+    try { d.SourcePrices = (await store.loadTables(['SourcePrices'])).SourcePrices; } catch (e) { d.SourcePrices = null; }
     d.productByName = new Map();
     for (const p of d.Products.rows) if (p.Status !== 'Deleted') { d.productByName.set(norm(p.Name), p); }
     d.productBySku = new Map(d.Products.rows.filter(p => p.SKU).map(p => [T.normSku(p.SKU), p]));
@@ -778,7 +780,8 @@ window.T = window.T || {};
     const created = await createEntities(store, d, L, checked.newSuppliers, 'Supplier', def.newSupplierType);
     const pids = d.Products.rows.map(p => p.ProductID), eids = d.Elements.rows.map(e => e.ElementID), sids = d.ElementSources.rows.map(s => s.SourceID), lids = d.ProductElements.rows.map(l => l.ProductElementID);
     const next = (list, fmt) => { const id = T.nextId(list, fmt.prefix, fmt.width); list.push(id); return id; };
-    const adds = [], updates = [], elements = [], sources = [], links = [], srcUpdates = [];
+    const adds = [], updates = [], elements = [], sources = [], links = [], srcUpdates = [], priceAdds = [], priceUpdates = [];
+    const priceIds = d.SourcePrices ? d.SourcePrices.rows.map(p => p.PriceID) : [];
     for (const r of rows) {
       let pid = r.id;
       if (r.action === 'add') {
@@ -797,6 +800,11 @@ window.T = window.T || {};
         sources.push({ SourceID: sid, ElementID: eid, SupplierID: supplierId, LeadTime: r.lead ?? 0, Currency: r.currency, Q1: 1, CostQ1: r.cost, Q2: null, CostQ2: null, Q3: null, CostQ3: null, Status: 'Active' });
         links.push({ ProductElementID: lid, ProductID: pid, ElementID: eid, QtyPerProduct: 1 });
         L.log('Elements', eid, 'Added'); L.log('ElementSources', sid, 'Added'); L.log('ProductElements', lid, 'Added');
+        if (d.SourcePrices) {   // its one price break
+          const pbid = next(priceIds, T.IDS.sourcePrice);
+          priceAdds.push({ PriceID: pbid, SourceID: sid, MinQty: 1, Cost: r.cost });
+          L.log('SourcePrices', pbid, 'Added');
+        }
       }
       if (r.sourceChanges) {
         const before = d.ElementSources.rows.find(s => s.SourceID === r.sourceChanges.id);
@@ -804,12 +812,20 @@ window.T = window.T || {};
         if (r.newSupplier && !v.SupplierID) v.SupplierID = created.get(r.newSupplier);
         srcUpdates.push({ key: r.sourceChanges.id, values: v });
         L.log('ElementSources', r.sourceChanges.id, 'Updated', Object.fromEntries(Object.keys(v).map(k => [k, before[k] ?? null])));
+        // the new cost is the source's first (smallest quantity) price break
+        if ('CostQ1' in v && d.SourcePrices) {
+          const first = d.SourcePrices.rows.filter(p => p.SourceID === r.sourceChanges.id).sort((a, b) => (T.num(a.MinQty) || 0) - (T.num(b.MinQty) || 0))[0];
+          if (first) { priceUpdates.push({ key: first.PriceID, values: { Cost: v.CostQ1 } }); L.log('SourcePrices', first.PriceID, 'Updated', { Cost: first.Cost ?? null }); }
+          else { const pbid = next(priceIds, T.IDS.sourcePrice); priceAdds.push({ PriceID: pbid, SourceID: r.sourceChanges.id, MinQty: T.num(before.Q1) || 1, Cost: v.CostQ1 }); L.log('SourcePrices', pbid, 'Added'); }
+        }
       }
     }
     if (adds.length) await store.addRows('Products', adds);
     if (updates.length) await store.updateRows('Products', 'ProductID', updates);
     if (elements.length) { await store.addRows('Elements', elements); await store.addRows('ElementSources', sources); await store.addRows('ProductElements', links); }
     if (srcUpdates.length) await store.updateRows('ElementSources', 'SourceID', srcUpdates);
+    if (priceAdds.length) await store.addRows('SourcePrices', priceAdds);
+    if (priceUpdates.length) await store.updateRows('SourcePrices', 'PriceID', priceUpdates);
     return finishLog(store, L, 'Products', source, adds.length, rows.filter(r => r.action === 'update').length, created.size);
   };
 
@@ -839,7 +855,7 @@ window.T = window.T || {};
   };
 
   // key column of each table an import can change, in the order rows are removed (dependants first)
-  const UNDO_KEYS = [['Orders', 'ID'], ['ProductElements', 'ProductElementID'], ['ElementSources', 'SourceID'], ['Elements', 'ElementID'], ['Products', 'ProductID'],
+  const UNDO_KEYS = [['Orders', 'ID'], ['ProductElements', 'ProductElementID'], ['SourcePrices', 'PriceID'], ['ElementSources', 'SourceID'], ['Elements', 'ElementID'], ['Products', 'ProductID'],
     ['EntityContracts', 'ContractTermID'], ['TermParameters', 'TermParamID'], ['CommercialTerms', 'TermID'], ['Entities', 'EntityID']];
 
   /** Reverses an import: removes the rows it added, puts back what it changed or removed. Customers, suppliers and

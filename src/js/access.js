@@ -26,6 +26,7 @@ window.T = window.T || {};
     { id: 'orders', group: 'trading', form: true, title: 'Orders', text: 'Sales and returns: budget, forecast and actual', icon: '🧾' },
     { id: 'entities', group: 'trading', form: true, title: 'Customers and suppliers', text: 'Who you trade with, and the contract terms that apply', icon: '👥' },
     { id: 'products', group: 'trading', form: true, title: 'Products', text: 'Products, their elements and supplier costs', icon: '📦' },
+    { id: 'stock', group: 'trading', form: true, title: 'Stock', text: 'Stock purchases, opening stock and what’s in stock', icon: '🏷' },
     { id: 'terms', group: 'trading', form: true, title: 'Commercial terms', text: 'The library of payment, returns, fee and other terms', icon: '📄' },
     { id: 'import', group: 'trading', title: 'Import data', text: 'Bring in orders, customers, suppliers and products from QuickBooks, CSV files or Excel', icon: '📥' },
     { id: 'overheads', group: 'costs', form: true, title: 'Overheads', text: 'Operating costs by account', icon: '🏢' },
@@ -69,7 +70,7 @@ window.T = window.T || {};
   T.PRESET_ROLES = (function () {
     const all = lvl => Object.fromEntries(T.MENU.map(m => [m.id, lvl]));
     const general = Object.assign(all('View'), { payroll: 'None', users: 'None', accounts: 'None', import: 'None', setup: 'None' });
-    const enterer = Object.assign({}, general, { orders: 'Edit', entities: 'Edit', products: 'Edit', terms: 'Edit', overheads: 'Edit', funding: 'Edit', accounts: 'View', import: 'Edit' });
+    const enterer = Object.assign({}, general, { orders: 'Edit', entities: 'Edit', products: 'Edit', stock: 'Edit', terms: 'Edit', overheads: 'Edit', funding: 'Edit', accounts: 'View', import: 'Edit' });
     const power = Object.assign(all('Manage'), { users: 'None', setup: 'View' });
     return [
       { RoleID: 'RL01', Name: 'System admin', Description: 'Can change anything, including users and roles', Locked: 'Yes', levels: all('Manage') },

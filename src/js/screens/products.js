@@ -12,7 +12,8 @@ T.screens = T.screens || {};
   const { h } = T;
   const TABLES = ['Products', 'ProductElements', 'Elements', 'ElementSources', 'ElementTypes', 'TxStatus', 'Fx', 'AppliedFx', 'Entities', 'Orders'];
   const MAX_LIST = 200;
-  const SRC_NUMS = ['LeadTime', 'Q1', 'CostQ1', 'Q2', 'CostQ2', 'Q3', 'CostQ3'];
+  const SRC_NUMS = ['LeadTime'];
+  // price breaks: any number per source, in SourcePrices (stock.js); Q1–Q3 in ElementSources keep a copy of the first three
 
   T.screens.products = {
     async mount(root, store) {
@@ -23,8 +24,12 @@ T.screens = T.screens || {};
       let errors = {};
 
       // ---------- data ----------
+      let stockChecked = false;
       async function load() {
+        if (!stockChecked) { stockChecked = true; try { await T.ensureStockTables(store); } catch (e) { console.warn('Stock tables not added', e); } }
         data = await store.loadTables(TABLES);
+        try { data.SourcePrices = (await store.loadTables(['SourcePrices'])).SourcePrices; } catch (e) { data.SourcePrices = null; }
+        data.breaks = T.priceBreaks(data.ElementSources.rows, data.SourcePrices ? data.SourcePrices.rows : []);
         data.base = (await store.readValues(['ReportingCurrency'])).ReportingCurrency || 'GBP';
         data.skuTaken = new Map(data.Products.rows.filter(p => p.SKU).map(p => [T.normSku(p.SKU), p]));
         data.noSku = data.Products.rows.filter(p => !p.SKU && p.Status !== 'Deleted');
@@ -63,8 +68,15 @@ T.screens = T.screens || {};
         const n = r ? T.num(r.RatetoGBP) : null;
         return n === null ? 1 : n;
       }
-      /** a source's net, duty and landed cost per unit in GBP (the supplier's Import duty term valid today) */
-      const landed = s => T.landedCost(s, rate, data.terms, data.today);
+      /** a source's first (smallest quantity) break cost: a draft's own list, else the saved breaks */
+      const draftBreaks = s => (s.breaks || []).map(b => ({ qty: T.num(b.qty), cost: T.num(b.cost) })).filter(b => b.cost !== null).sort((a, b) => (a.qty || 0) - (b.qty || 0));
+      function unitOf(s) {
+        if (s.breaks) { const b = draftBreaks(s)[0]; return b ? b.cost : null; }
+        const b = (data.breaks.get(s.SourceID) || [])[0];
+        return b ? b.Cost : T.num(s.CostQ1);
+      }
+      /** a source's net, duty and landed cost per unit in GBP at its first break (the supplier's Import duty term valid today) */
+      const landed = s => T.landedCost(s, rate, data.terms, data.today, unitOf(s) ?? 0);
       const costGBP = s => landed(s).landed;
       /** a source's break 1 landed cost in the product's currency (blank = reporting currency), at the current rates */
       const costIn = (s, cur) => costGBP(s) / rate(cur || data.base);
@@ -271,7 +283,8 @@ T.screens = T.screens || {};
           draft = {
             ElementID: e.ElementID, Type: str(e.Type), Name: str(e.Name), Description: str(e.Description), Status: str(e.Status),
             sources: (data.sourcesByElement.get(id) || []).map(s => Object.assign({ SourceID: s.SourceID, SupplierID: str(s.SupplierID), Currency: str(s.Currency), Status: str(s.Status) },
-              Object.fromEntries(SRC_NUMS.map(k => [k, str(s[k])]))))
+              Object.fromEntries(SRC_NUMS.map(k => [k, str(s[k])])),
+              { breaks: (data.breaks.get(s.SourceID) || []).map(b => ({ PriceID: b.PriceID, qty: str(b.MinQty), cost: str(b.Cost) })) }))
           };
         }
         original = seed ? { ProductID: null } : JSON.parse(JSON.stringify(draft));
@@ -361,7 +374,7 @@ T.screens = T.screens || {};
             field('Margin *', input(draft, 'margin', 'margin', { inputmode: 'decimal' }), { id: 'p_margin', affix: '%', hint: parent ? 'Gross margin on the selling price (starts as the parent’s)' : 'Gross margin on the selling price' }),
             field('Status', choose(draft, 'Status', 'Status', data.statuses), { id: 'p_status' }),
             field('Currency', curSel, { id: 'p_cur', hint: parent ? 'A variant is in its parent’s currency' : 'The currency of its cost and price; orders in another currency convert the price' }),
-            field('Opening stock', input(draft, 'OpeningStock', 'OpeningStock', { inputmode: 'numeric' }), { id: 'p_stock', affix: 'units' }),
+            field('Opening stock', input(draft, 'OpeningStock', 'OpeningStock', { inputmode: 'numeric' }), { id: 'p_stock', affix: 'units', hint: 'Not used by the model: stock is held by element. Enter it under Stock › Opening stock (the Stock screen can copy this figure to the elements).' }),
             field('Description', input(draft, 'Description', 'Description', { maxlength: 250, placeholder: 'Optional' }), { id: 'p_desc', span: true })
           )),
           renderBom(),
@@ -478,7 +491,7 @@ T.screens = T.screens || {};
           h('span.field-error', { 'data-e': 'lines' }),
           draft.ParentID ? h('h4.small', 'From the parent') : null,
           draft.ParentID ? (inh.length ? h('div.bom', inh) : h('p.empty.small', 'Nothing inherited.')) : null,
-          h('p.hint', `Each element is costed at its most expensive active source (break 1 cost), converted into the product's currency (${draft.currency}) at the current rates. Change sources under Elements.` +
+          h('p.hint', `Each element is costed at its most expensive active source (at its first price break), converted into the product's currency (${draft.currency}) at the current rates. Change sources under Elements.` +
             (draft.ParentID ? ' The parent’s quantities are multiplied by the pack size; this variant’s own quantities are per variant.' : '')));
       }
 
@@ -531,7 +544,7 @@ T.screens = T.screens || {};
             h('h3', 'Supplier sources'),
             ...draft.sources.map((s, i) => renderSource(s, i, s === chosen)),
             draft.sources.length ? null : h('p.empty.small', 'No sources yet. Without an active source the element has no cost.'),
-            h('button.small', { onclick: () => { draft.sources.push({ SourceID: null, SupplierID: '', Currency: data.base, Status: 'Active', LeadTime: '', Q1: '', CostQ1: '', Q2: '', CostQ2: '', Q3: '', CostQ3: '' }); validate(); renderDetail(); } }, '+ Add source'),
+            h('button.small', { onclick: () => { draft.sources.push({ SourceID: null, SupplierID: '', Currency: data.base, Status: 'Active', LeadTime: '', breaks: [{ PriceID: null, qty: '1', cost: '' }] }); validate(); renderDetail(); } }, '+ Add source'),
             h('p.hint', 'Costs are kept in the source’s own currency. The supplier’s currency is filled in when you choose the supplier, and can be changed. The most expensive active source (at the current rates, including any import duty from the supplier’s terms) is the one used for cost.')),
           actionBar(isNew, used.length ? 'Used by products - remove it from them first' : null)
         ].filter(Boolean));
@@ -551,10 +564,30 @@ T.screens = T.screens || {};
             field('Status', choose(s, 'Status', k('Status'), data.statuses, {}, true), { id: `s${i}_status` }),
             field('Currency', choose(s, 'Currency', k('Currency'), data.currencies, {}, true), { id: `s${i}_cur` }),
             num('LeadTime', 'Lead time *', 'days'),
-            num('Q1', 'Break 1 qty *'), num('CostQ1', 'Break 1 unit cost *', s.Currency || ''),
-            h('span.hint.gbp', gbpText(s)),
-            num('Q2', 'Break 2 qty'), num('CostQ2', 'Break 2 unit cost', s.Currency || ''),
-            num('Q3', 'Break 3 qty'), num('CostQ3', 'Break 3 unit cost', s.Currency || '')));
+            h('span.hint.gbp', gbpText(s))),
+          renderBreaks(s, i));
+      }
+
+      /** A source's price breaks: any number of "from quantity + unit cost" rows, at least one */
+      function renderBreaks(s, i) {
+        const k = key => `s${i}.${key}`;
+        const cur = s.Currency || data.base;
+        return h('div.breaks',
+          h('div.break-row.break-head', h('span', 'From quantity'), h('span', `Unit cost (${cur})`), h('span')),
+          ...s.breaks.map((b, j) => h('div.break-row',
+            h('div.input-wrap', input(b, 'qty', k(`b${j}q`), { inputmode: 'numeric', 'aria-label': `Break ${j + 1} quantity` }), h('span.affix', '+')),
+            h('div.input-wrap', input(b, 'cost', k(`b${j}c`), { inputmode: 'decimal', 'aria-label': `Break ${j + 1} unit cost` }), h('span.affix', cur)),
+            h('button.icon', { 'aria-label': `Remove break ${j + 1}`, title: s.breaks.length > 1 ? 'Remove' : 'A source needs at least one break', disabled: s.breaks.length < 2,
+              onclick: () => { s.breaks.splice(j, 1); validate(); renderDetail(); } }, '×'),
+            h('span.field-error.row-error', { 'data-e': k(`b${j}`) }))),
+          h('button.small', { onclick: () => {
+            const qs = draftBreaks(s).map(b => b.qty || 0);
+            s.breaks.push({ PriceID: null, qty: qs.length ? String(Math.max(...qs) * 10 || 100) : '1', cost: '' });
+            validate(); renderDetail();
+            const ins = detail.querySelectorAll(`[data-src="${i}"] .break-row input`); if (ins.length) ins[ins.length - 1].focus();
+          } }, '+ Add break'),
+          h('span.field-error', { 'data-e': k('breaks') }),
+          h('p.hint', 'The smallest quantity is the supplier’s minimum order, and its cost is the worst case used for the product’s cost and price. A purchase uses the break its quantity reaches.'));
       }
 
       /** choosing a supplier fills in its default currency (its contract's Currency term); it can then be changed */
@@ -569,7 +602,7 @@ T.screens = T.screens || {};
 
       /** the GBP hint under a source's cost: the conversion and, for a supplier with import duty, the landed cost */
       const gbpText = s => {
-        if (T.num(s.CostQ1) === null) return '';
+        if (unitOf(s) === null) return '';
         const c = landed(s), gbp = v => T.formatMoney(v, 4, 'GBP');
         const fx = s.Currency && s.Currency !== 'GBP' ? ` at ${rate(s.Currency).toFixed(4)}` : '';
         if (!c.term || !c.duty) return fx ? `= ${gbp(c.net)} in GBP${fx}` : '';
@@ -640,14 +673,23 @@ T.screens = T.screens || {};
             for (const key of SRC_NUMS) {
               const v = String(s[key]).trim();
               const n = T.num(v);
-              if (v === '') { if (['LeadTime', 'Q1', 'CostQ1'].includes(key)) errors[k(key)] = 'Needed'; continue; }
+              if (v === '') { errors[k(key)] = 'Needed'; continue; }
               if (n === null || n < 0) errors[k(key)] = 'Enter a number, 0 or more';
-              else if ((key === 'LeadTime' || key.startsWith('Q')) && !Number.isInteger(n)) errors[k(key)] = 'Whole number';
+              else if (!Number.isInteger(n)) errors[k(key)] = 'Whole number';
             }
-            for (const b of ['2', '3']) {
-              const hasQ = String(s['Q' + b]).trim() !== '', hasC = String(s['CostQ' + b]).trim() !== '';
-              if (hasQ !== hasC) errors[k(hasQ ? 'CostQ' + b : 'Q' + b)] = 'Give both the quantity and the cost';
-            }
+            // price breaks: at least one; each a whole quantity and a cost; no quantity twice
+            const seenQ = new Map();
+            s.breaks.forEach((b, j) => {
+              const qs = String(b.qty).trim(), cs = String(b.cost).trim();
+              if (qs === '' && cs === '') return;                       // an empty row is left out when saving
+              const q = T.num(qs), c = T.num(cs), msg = [];
+              if (qs === '' || q === null || q < 0 || !Number.isInteger(q)) { errors[k(`b${j}q`)] = true; msg.push('quantity: a whole number, 0 or more'); }
+              if (cs === '' || c === null || c < 0) { errors[k(`b${j}c`)] = true; msg.push('cost: a number, 0 or more'); }
+              if (q !== null && seenQ.has(q)) { errors[k(`b${j}q`)] = true; msg.push(`same quantity as break ${seenQ.get(q) + 1}`); }
+              if (q !== null && !seenQ.has(q)) seenQ.set(q, j);
+              if (msg.length) errors[k(`b${j}`)] = msg.join(' · ').replace(/^./, x => x.toUpperCase());
+            });
+            if (!draftBreaks(s).length) errors[k('breaks')] = 'Give at least one price break';
           });
         }
         return Object.keys(errors).length === 0;
@@ -741,23 +783,60 @@ T.screens = T.screens || {};
           const ch = changedFields(fields, { Type: original.Type, Name: original.Name.trim(), Description: original.Description.trim() || null, Status: original.Status || null });
           if (Object.keys(ch).length) await store.updateRows('Elements', 'ElementID', [{ key: draft.ElementID, values: ch }]);
         }
+        // the breaks, smallest quantity first, without empty rows; Q1–Q3 keep a copy of the first three
+        const cleanBreaks = s => s.breaks.filter(b => String(b.qty).trim() !== '' || String(b.cost).trim() !== '')
+          .map(b => ({ PriceID: b.PriceID || null, MinQty: T.num(b.qty), Cost: T.num(b.cost) })).sort((a, b) => a.MinQty - b.MinQty);
         const srcValues = s => Object.assign({ SupplierID: s.SupplierID, Currency: s.Currency || null, Status: s.Status || null },
-          Object.fromEntries(SRC_NUMS.map(k => [k, numOrNull(s[k])])));
+          Object.fromEntries(SRC_NUMS.map(k => [k, numOrNull(s[k])])), T.mirrorBreaks(cleanBreaks(s)));
+        const savedValues = s => { const r = data.ElementSources.rows.find(x => x.SourceID === s.SourceID) || {};
+          return Object.assign({ SupplierID: r.SupplierID ?? null, Currency: r.Currency ?? null, Status: r.Status ?? null, LeadTime: r.LeadTime ?? null },
+            Object.fromEntries(['Q1', 'CostQ1', 'Q2', 'CostQ2', 'Q3', 'CostQ3'].map(q => [q, r[q] ?? null]))); };
         const before = isNew ? [] : original.sources;
         const kept = new Set(draft.sources.map(s => s.SourceID).filter(Boolean));
         const dropped = before.filter(s => !kept.has(s.SourceID)).map(s => s.SourceID);
         if (dropped.length) await store.deleteRows('ElementSources', 'SourceID', dropped);
+        const prices = data.SourcePrices;
+        if (prices && dropped.length) {
+          const gone = prices.rows.filter(p => dropped.includes(p.SourceID)).map(p => p.PriceID);
+          if (gone.length) await store.deleteRows('SourcePrices', 'PriceID', gone);
+        }
+        // compared with what's stored, so Q1–Q3 are brought back into line with the breaks if they'd been changed in Excel
         const updates = draft.sources.filter(s => s.SourceID).map(s => {
-          const ch = changedFields(srcValues(s), srcValues(before.find(x => x.SourceID === s.SourceID)));
+          const ch = changedFields(srcValues(s), savedValues(s));
           return Object.keys(ch).length ? { key: s.SourceID, values: ch } : null;
         }).filter(Boolean);
         if (updates.length) await store.updateRows('ElementSources', 'SourceID', updates);
         const existing = data.ElementSources.rows.map(r => r.SourceID);
         const adds = draft.sources.filter(s => !s.SourceID).map(s => {
           const id = T.nextId(existing, T.IDS.source.prefix, T.IDS.source.width); existing.push(id);
+          s.SourceID = id;
           return Object.assign({ SourceID: id, ElementID: draft.ElementID }, srcValues(s));
         });
         if (adds.length) await store.addRows('ElementSources', adds);
+        // SourcePrices: remove dropped breaks, update changed ones, add new ones
+        if (prices) {
+          const ids = prices.rows.map(p => p.PriceID);
+          const del = [], upd = [], add = [];
+          for (const s of draft.sources) {
+            const now = cleanBreaks(s);
+            const keep = new Set(now.map(b => b.PriceID).filter(Boolean));
+            for (const p of prices.rows.filter(p => p.SourceID === s.SourceID)) {
+              if (!keep.has(p.PriceID)) del.push(p.PriceID);
+            }
+            for (const b of now) {
+              if (b.PriceID) {
+                const p = prices.rows.find(x => x.PriceID === b.PriceID);
+                if (p && (T.num(p.MinQty) !== b.MinQty || T.num(p.Cost) !== b.Cost)) upd.push({ key: b.PriceID, values: { MinQty: b.MinQty, Cost: b.Cost } });
+              } else {
+                const id = T.nextId(ids, T.IDS.sourcePrice.prefix, T.IDS.sourcePrice.width); ids.push(id);
+                add.push({ PriceID: id, SourceID: s.SourceID, MinQty: b.MinQty, Cost: b.Cost });
+              }
+            }
+          }
+          if (del.length) await store.deleteRows('SourcePrices', 'PriceID', del);
+          if (upd.length) await store.updateRows('SourcePrices', 'PriceID', upd);
+          if (add.length) await store.addRows('SourcePrices', add);
+        }
         return draft.ElementID;
       }
 
@@ -770,7 +849,10 @@ T.screens = T.screens || {};
             await store.deleteRows('ProductElements', 'ProductElementID', (data.linesByProduct.get(draft.ProductID) || []).map(l => l.ProductElementID));
             await store.deleteRows('Products', 'ProductID', [draft.ProductID]);
           } else {
-            await store.deleteRows('ElementSources', 'SourceID', (data.sourcesByElement.get(draft.ElementID) || []).map(s => s.SourceID));
+            const sids = (data.sourcesByElement.get(draft.ElementID) || []).map(s => s.SourceID);
+            const pids = data.SourcePrices ? data.SourcePrices.rows.filter(p => sids.includes(p.SourceID)).map(p => p.PriceID) : [];
+            if (pids.length) await store.deleteRows('SourcePrices', 'PriceID', pids);
+            await store.deleteRows('ElementSources', 'SourceID', sids);
             await store.deleteRows('Elements', 'ElementID', [draft.ElementID]);
           }
           T.toast(`Deleted ${draft.Name}`);

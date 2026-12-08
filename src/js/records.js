@@ -21,6 +21,12 @@
  *   actions(rec, data, { store, reload }) -> extra buttons for a saved record
  *   afterSave(id, store)                  runs after a save, before the list reloads
  *   heading(draft) -> text
+ *   ensure(store)                         runs once before the first load (e.g. create the tables)
+ *   finalize(values, draft, data)         changes the stored values just before saving
+ *   addRecord(values, draft, data, store) -> id   saves a new record its own way (e.g. several rows)
+ * A field with virtual: true is only on the form: it isn't stored.
+ * A select with more than 8 options (and no groups) is drawn in the panel (T.pickList): Excel's own long drop-downs
+ * can open and shut at once in the narrow panel.
  */
 window.T = window.T || {};
 
@@ -62,7 +68,9 @@ window.T = window.T || {};
         const val = k => fromInput(fieldByKey[k], draft[k]);   // stored form of a draft field
 
         let columnsChecked = false;
+        let ensured = false;
         async function load() {
+          if (cfg.ensure && !ensured) { ensured = true; await cfg.ensure(store); }
           // input columns added since the workbook was made (e.g. Currency)
           if (cfg.ensureColumns && !columnsChecked) { columnsChecked = true; try { await store.ensureColumns(cfg.table, cfg.ensureColumns); } catch (e) { console.warn(`${cfg.table}: columns not added`, e); } }
           data = await store.loadTables(cfg.tables);
@@ -151,6 +159,12 @@ window.T = window.T || {};
           if (f.kind === 'select') {
             const opts = f.options(data, draft);
             const hasBlank = !f.required || draft[f.k] === '';
+            if (!ro && opts.length > 8 && !opts.some(o => o[2])) {
+              const all = [...(hasBlank ? [['', f.required ? 'Choose…' : (f.blank || '—')]] : []), ...opts.map(o => [String(o[0]), o[1]])];
+              const box = T.pickList(all, draft[f.k], v => { draft[f.k] = v; if (f.onChange) f.onChange(draft, data); f.rerender ? (validate(), renderDetail()) : changed(); }, { label: f.label });
+              box.id = id; box.dataset.k = f.k;
+              return box;
+            }
             return h('select', Object.assign(common, { onchange: ev => { draft[f.k] = ev.target.value; if (f.onChange) f.onChange(draft, data); f.rerender ? (validate(), renderDetail()) : changed(); } }),
               hasBlank ? h('option', { value: '' }, f.required ? 'Choose…' : (f.blank || '—')) : null,
               groupOptions(opts, draft[f.k]));
@@ -257,7 +271,8 @@ window.T = window.T || {};
         // ---------- save, duplicate, delete ----------
         function stored() {
           const out = {};
-          for (const f of cfg.fields) { if (f.readonly && f.readonly(draft, data) && draft[cfg.key]) continue; out[f.k] = visible(f) ? fromInput(f, draft[f.k]) : null; }
+          for (const f of cfg.fields) { if (f.virtual || (f.readonly && f.readonly(draft, data) && draft[cfg.key])) continue; out[f.k] = visible(f) ? fromInput(f, draft[f.k]) : null; }
+          if (cfg.finalize) cfg.finalize(out, draft, data);
           return out;
         }
         async function save() {
@@ -268,7 +283,9 @@ window.T = window.T || {};
             const isNew = !draft[cfg.key];
             const values = stored();
             let id = draft[cfg.key];
-            if (isNew) {
+            if (isNew && cfg.addRecord) {
+              id = await cfg.addRecord(values, draft, data, store);
+            } else if (isNew) {
               id = T.nextId(data.rows.map(r => r[cfg.key]), cfg.idFmt.prefix, cfg.idFmt.width);
               await store.addRows(cfg.table, [Object.assign({ [cfg.key]: id }, values)]);
             } else {

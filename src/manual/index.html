@@ -162,7 +162,7 @@
     <header class="cover">
       <h1>Antic</h1>
       <div class="tagline">Business modelling and forecasting in Excel: user manual</div>
-      <div class="meta">Edition 2.6 · December 2026 · Covers the panel version of 8 December 2026</div>
+      <div class="meta">Edition 2.7 · December 2026 · Covers the panel version of 8 December 2026</div>
     </header>
 
     <div id="print-contents"><h2 style="page-break-before:auto">Contents</h2><ol></ol></div>
@@ -591,10 +591,11 @@
       <h3 id="products">Products</h3>
       <p>The Products screen has two views: <span class="ui">Products</span> and <span class="ui">Elements</span>.</p>
       <h4 id="elements">Elements and sources</h4>
-      <p>An <b>element</b> is something a product is made from or costs: a material, a card, a finish, a fee. Each element has one or more <b>supplier sources</b>, each with a supplier, lead time, currency, status and up to three cost breaks (a quantity and the unit cost at that quantity). Choosing the supplier fills in its currency, which you can change; the costs are kept in that currency.</p>
+      <p>An <b>element</b> is something a product is made from or costs: a material, a card, a finish, a fee. Each element has one or more <b>supplier sources</b>, each with a supplier, lead time, currency, status and its <b>price breaks</b>. Choosing the supplier fills in its currency, which you can change; the costs are kept in that currency.</p>
+      <p id="price-breaks"><b>Price breaks</b> are "from this quantity, this unit cost" rows. A source needs at least one, and can have as many as the supplier offers: <span class="ui">+ Add break</span> adds a row, × removes one. The smallest quantity is the supplier's <b>minimum order</b>, and its cost is the worst case used for the product's cost and price. A <a href="#stock">stock purchase</a> uses the break its quantity reaches: with breaks at 1,000+ £0.80 and 5,000+ £0.60, 6,000 units cost £0.60 each. (The workbook keeps a copy of the first three breaks in the Element sources table's Q1–Q3 columns; the full list is the SourcePrices table on the Stock sheet. Edit breaks here, not in those columns.)</p>
       <h4>Products</h4>
       <ul>
-        <li><b>Name</b>, <b>SKU</b>, <b>Margin</b> (gross margin on the selling price), <b>Status</b>, <b>Currency</b> (of its cost and price), <b>Opening stock</b> and <b>Description</b>.</li>
+        <li><b>Name</b>, <b>SKU</b>, <b>Margin</b> (gross margin on the selling price), <b>Status</b>, <b>Currency</b> (of its cost and price) and <b>Description</b>. (The old <b>Opening stock</b> field isn't used by the model: stock is held by element, under <a href="#stock">Stock</a>.)</li>
         <li><b>Elements (bill of materials)</b>: the elements the product uses and how many of each per product.</li>
         <li><b>Cost and price</b> show what the workbook will calculate.</li>
       </ul>
@@ -620,13 +621,28 @@
       <p id="variants-update">In a workbook from before December 2026, the Products screen may say the cost calculation is from before variants. Click <span class="ui">Update it now</span> (or run Workbook set-up) once, so Excel costs variants the same way. The same message appears in a workbook from before import duty (December 2026); updating adds the landed cost columns (DutyPct, DutyUnit, LandedQ1GBP) to the element sources.</p>
       <div class="box note"><b class="lbl">How cost and price are worked out</b>
         <ul>
-          <li>Each element is costed at its <b>most expensive active source</b>, using the break 1 unit cost converted into the product's currency at the current rates. A source whose supplier has an <a href="#import-duty">Import duty</a> term counts at its <b>landed cost</b> (net + duty), shown under its cost as <i>Landed £…: net £… + duty …</i>. If two sources cost the same, the first in the list is used.</li>
+          <li>Each element is costed at its <b>most expensive active source</b>, using its first price break's unit cost converted into the product's currency at the current rates. A source whose supplier has an <a href="#import-duty">Import duty</a> term counts at its <b>landed cost</b> (net + duty), shown under its cost as <i>Landed £…: net £… + duty …</i>. If two sources cost the same, the first in the list is used.</li>
           <li>Product cost = the sum of (element cost × quantity per product).</li>
           <li>List price = cost ÷ (1 − margin). So a cost of £6 at a 40% margin gives a list price of £10.</li>
           <li>The product's lead time is its longest element lead time. In the model, each supplier is paid for its own elements, in its own currency, on its own payment terms.</li>
         </ul>
       </div>
       <div class="box warn"><b class="lbl">Check</b>A product with no elements, or whose elements have no active source, costs £0, so its price and every order for it show £0.</div>
+
+      <h3 id="stock">Stock</h3>
+      <p>Stock is held by <b>element</b>, because elements are what suppliers sell: an envelope used by forty cards is one stock line. A product's stock is shown as how many the elements on hand <b>can make</b>. The Stock screen has three views.</p>
+      <ul>
+        <li><b>Position</b>: choose a scenario, a version (or every version) and a date. For each element it shows the opening stock, what's been delivered by that date, what's in stock and its value at cost (landed, in GBP), and what's still on order with the next delivery date. Underneath are the products the stock can make.</li>
+        <li><b>Purchases</b>: <span class="ui">+ New</span> buys either <b>an element</b> or <b>a product</b>. A product purchase becomes one purchase per element, in the quantities that many products need (rounded up to whole units), with the product's SKU and quantity as the reference.
+          <ul>
+            <li><b>Supplier</b>: a rule (<i>Worst case: highest landed cost</i>, <i>Cheapest landed cost for this quantity</i> or <i>Shortest lead time</i>) picks the source when you save, or choose a source yourself. The list shows each source's lead time and first price break.</li>
+            <li><b>Unit cost</b>: blank uses the <a href="#price-breaks">price break</a> the quantity reaches; type a cost to override it. The card underneath shows the break used, the landed cost (with any import duty), the total, and the saving against the first break. It warns when the quantity is below the supplier's minimum order.</li>
+            <li><b>Scenario</b> (Budget, Forecast, Actual or All) and <b>Version</b> (blank = every version) say which plans the purchase belongs to. <b>Status</b> is Ordered or Received.</li>
+            <li><b>Delivery date</b>: blank = the order date + the source's lead time.</li>
+          </ul></li>
+        <li><b>Opening stock</b>: each element's stock at the plan start, with its unit cost (blank = today's worst-case landed cost). If your products had an opening stock on the Products screen, the Position view offers to copy it to their elements.</li>
+      </ul>
+      <div class="box note"><b class="lbl">Coming next</b>Sales don't draw on stock yet, and stock purchases aren't in the cash flow or balance sheet yet. The next step adds them: orders taken from stock at the cost paid (oldest first), stock on the balance sheet, and purchases paid on the supplier's terms.</div>
 
       <h3 id="orders">Orders</h3>
       <p>Orders are sales and returns, in any scenario. The screen has four cards and a live summary.</p>
@@ -849,7 +865,7 @@
       <h2 id="troubleshooting">11. Troubleshooting</h2>
       <table>
         <tr><th>What you see</th><th>What to do</th></tr>
-        <tr><td>An order's value or a product's price is £0</td><td>Check the product has elements, each with an active supplier source and a break 1 cost. If it does, run Administration → Workbook set-up and click Repair if offered.</td></tr>
+        <tr><td>An order's value or a product's price is £0</td><td>Check the product has elements, each with an active supplier source and at least one price break. If it does, run Administration → Workbook set-up and click Repair if offered.</td></tr>
         <tr><td>Reports don't show recent changes</td><td>Build model shows <i>Out of date</i>: click Rebuild model.</td></tr>
         <tr><td>A screen is missing from the home screen</td><td>Your role doesn't include it. Ask an administrator.</td></tr>
         <tr><td>Save buttons are missing</td><td>Your role can view but not change this screen.</td></tr>
@@ -877,7 +893,7 @@
         <dt>LTF</dt><dd>Latest thinking forecast: an order status reported as Forecast.</dd>
         <dt>Scenario</dt><dd>Budget, Forecast or Actual.</dd>
         <dt>SKU</dt><dd>Stock keeping unit: your own code for a product, such as CRD-0012.</dd>
-        <dt>Source (supplier source)</dt><dd>A supplier's offer for an element: lead time, currency and cost breaks.</dd>
+        <dt>Source (supplier source)</dt><dd>A supplier's offer for an element: lead time, currency and price breaks.</dd>
         <dt>Version</dt><dd>A label that tells forecasts apart, such as FC Q3-26.</dd>
       </dl>
     </section>
@@ -905,6 +921,7 @@
         <tr><td>2.4</td><td>06/12/2026</td><td>Printing, PDF and PowerPoint from Analysis, Dashboards, Reports and the Orders, Customers and suppliers and Products lists.</td></tr>
         <tr><td>2.5</td><td>07/12/2026</td><td>Import duty terms for suppliers: landed cost decides an element's most expensive source; the Import duty line in reports.</td></tr>
         <tr><td>2.6</td><td>08/12/2026</td><td>Commercial terms: each built-in type shows a fixed set of parameters (Charged as for Fee and Royalty), with checks as you type; older extra parameters are listed separately.</td></tr>
+        <tr><td>2.7</td><td>08/12/2026</td><td>Stock (step 1): the Stock screen (position, purchases of elements or products, opening stock) and any number of price breaks per supplier source.</td></tr>
       </table>
       <p class="muted">To make a PDF, click <b>Print or save as PDF</b> at the top of the page and choose <i>Save as PDF</i> (or <i>Microsoft Print to PDF</i>) as the printer.</p>
     </section>

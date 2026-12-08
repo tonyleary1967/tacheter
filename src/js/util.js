@@ -68,6 +68,11 @@ window.T = window.T || {};
     return rf / rt;
   };
   T.convertAmount = (amount, fx, from, to, base) => (amount === null || amount === undefined ? amount : amount * T.fxFactor(fx, from, to, base));
+  /** A quantity: 12,500 (up to 4 decimals when it has them) */
+  T.formatQty = function (v) {
+    const n = T.num(v);
+    return n === null ? '' : n.toLocaleString('en-GB', { maximumFractionDigits: 4 });
+  };
   T.formatPct = function (fraction, dp = 1) {
     const n = T.num(fraction);
     if (n === null) return '';

@@ -245,6 +245,20 @@ ul.list li.variant::before { content: '↳'; position: absolute; left: 10px; top
 .grid4 .wide { grid-column: 1 / -1; }
 .grid4 .gbp { grid-column: 1 / -1; margin-top: -4px; }
 .grid4 .gbp:empty { display: none; }
+/* stock */
+table.data.left-text td:not(.num) { text-align: left; }
+.stock-bar { flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.stock-bar { display: flex; }
+.stock-bar .pick, .stock-bar > select { min-width: 140px; width: auto; flex: 0 1 auto; }
+.stock-bar .spacer { flex: 1; }
+label.inline { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; }
+label.inline input { width: auto; }
+/* a source's price breaks */
+.breaks { margin-top: 8px; }
+.break-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 30px; gap: 6px; align-items: center; margin-bottom: 4px; }
+.break-head { font-size: 11px; color: var(--muted); margin-bottom: 2px; }
+.break-row .row-error { grid-column: 1 / -1; }
+.break-row .row-error:empty { display: none; }
 @media (min-width: 900px) {
   .grid4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .grid4 .wide { grid-column: span 2; }
