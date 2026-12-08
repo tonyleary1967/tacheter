@@ -54,9 +54,10 @@ T.screens = T.screens || {};
         let tt = {};
         for (const n of ['CommercialTerms', 'TermParameters', 'TermTypes']) { try { Object.assign(tt, await store.loadTables([n])); } catch (e) { /* older workbook */ } }
         const tp = T.termCaseParams(tt);
-        caseParams = T.CASE_PARAMS.concat(tp.params);
+        const sp = T.STOCK_CASE_PARAMS || [];   // switch stock buying off (stock.js)
+        caseParams = T.CASE_PARAMS.concat(tp.params, sp);
         paramByRef.clear();
-        Object.assign(base, tp.base);
+        Object.assign(base, tp.base, Object.fromEntries(sp.map(p => [p.ref, p.base])));
       }
       const valuesOf = id => data.CaseValues.rows.filter(r => r.CaseID === id);
 

@@ -76,7 +76,7 @@ window.T = window.T || {};
         maxCol = Math.max(maxCol, 2 + cols.length);
       } else {
         for (const ms of res.def.measures) {
-          headerRow([T.MEASURES[ms].label, ...res.periods.map(p => p.label), T.MEASURES[ms].type === 'balance' ? 'End' : 'Whole period', ...(res.compare ? [res.compare.label] : [])]);
+          headerRow([T.MEASURES[ms].label, ...res.periods.map(p => p.label), T.isLevelMeasure(ms) ? 'End' : 'Whole period', ...(res.compare ? [res.compare.label] : [])]);
           const n = res.periods.length + 1 + (res.compare ? 1 : 0);
           const line = (label, v, cv, strong) => {
             put(row, 2, label);

@@ -36,14 +36,28 @@ T.screens = T.screens || {};
     if (cases) for (const c of T.caseValueSets(cases.Cases, cases.CaseValues, { OPENING_BANK: values.OPENING_BANK })) values.openingBank[c.name] = Number(c.values.OPENING_BANK) || 0;
     const dimValues = {};
     for (const k of Object.keys(T.DIMENSIONS)) dimValues[k] = [...new Set((ledger || []).map(r => r[k]).filter(v => v !== null && v !== '' && v !== undefined))].sort((a, b) => String(a).localeCompare(String(b)));
+    dimValues.mainVersion = T.mainVersions(ledger || []);   // not a dimension: each scenario's usual version, for default reports
     return { ledger, values, dimValues, currencies };
+  };
+  /** Each scenario's main version: the one most of its sales rows have ('' when most have none) */
+  T.mainVersions = function (ledger) {
+    const count = new Map();
+    for (const r of ledger) {
+      if (r.Line !== 'Sales' || (r.Case && r.Case !== T.BASE_CASE)) continue;
+      const k = r.Scenario + '\u0001' + (r.Version || '');
+      count.set(k, (count.get(k) || 0) + 1);
+    }
+    const best = {};
+    for (const [k, n] of count) { const [sc, ver] = k.split('\u0001'); if (!best[sc] || n > best[sc].n) best[sc] = { ver, n }; }
+    return Object.fromEntries(Object.entries(best).map(([sc, b]) => [sc, b.ver]));
   };
 
   /** A sensible first report */
   T.defaultReportDef = function (values, dimValues) {
+    const scen = dimValues.Scenario.includes('Forecast') ? 'Forecast' : (dimValues.Scenario[0] || '');
     return {
       measures: ['revenue', 'grossProfit', 'netProfit', 'closingBank'],
-      filters: { Case: T.BASE_CASE, Scenario: dimValues.Scenario.includes('Forecast') ? 'Forecast' : (dimValues.Scenario[0] || ''), Version: '' },
+      filters: { Case: T.BASE_CASE, Scenario: scen, Version: (dimValues.mainVersion || {})[scen] || '' },
       by: null,
       window: { preset: 'plan', from: T.monthStart(values._PlanStart), to: T.monthStart(values.Plan_End), grain: 'total' },
       compare: null,
@@ -105,7 +119,7 @@ T.screens = T.screens || {};
           h('div.field.span2', h('label', 'Figures'), h('div.segmented', GRAINS.map(([g, l]) => h('button', { class: def.window.grain === g ? 'on' : null, onclick: () => { def.window.grain = g; changed(true); } }, l)))),
           sel('Compare with', cmpField, [['', 'Nothing'], ['Case', 'Another case'], ['Scenario', 'Another scenario'], ['Version', 'Another version']],
             v => { def.compare = v ? { field: v, value: v === 'Case' ? T.BASE_CASE : v === 'Scenario' ? (dimValues.Scenario.find(s => s !== f.Scenario) || '') : '' } : null; }, true),
-          def.compare ? sel(def.compare.field, def.compare.value, cmpOptions, v => { def.compare.value = v; }) : null));
+          def.compare ? sel(def.compare.field, def.compare.value, cmpOptions, v => { def.compare.value = v; delete def.compare.also; }) : null));
 
       def.view = def.view || { show: { tiles: true, text: true, chart: true, table: true }, chart: 'auto' };
       const viewCard = h('section.card',

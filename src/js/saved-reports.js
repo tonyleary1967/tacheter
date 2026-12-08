@@ -50,12 +50,13 @@ window.T = window.T || {};
   T.deleteDashboard = async function (store, id) { await store.deleteRows('Dashboards', 'DashboardID', [id]); };
 
   /** Ready-made reports (docs/universal-reports-proposal.md) and the Overview dashboard that shows them */
-  T.standardReports = function (scenarios) {
+  // mainVersion: each scenario's usual version (T.mainVersions), so the reports show its orders rather than "No version"
+  T.standardReports = function (scenarios, mainVersion = {}) {
     const has = s => scenarios.includes(s);
     const main = has('Forecast') ? 'Forecast' : (scenarios[0] || '');
     const base = has('Budget') && main !== 'Budget' ? 'Budget' : null;
     const def = (o) => Object.assign({
-      measures: [], filters: { Case: T.BASE_CASE, Scenario: main, Version: '' }, by: null,
+      measures: [], filters: { Case: T.BASE_CASE, Scenario: main, Version: mainVersion[main] || '' }, by: null,
       window: { preset: 'plan', grain: 'total' }, compare: null,
       view: { show: { tiles: false, text: true, chart: true, table: true }, chart: 'auto' }
     }, o);
@@ -63,7 +64,7 @@ window.T = window.T || {};
     return [
       { key: 'headline', name: `Headline figures${base ? `: ${main} vs ${base}` : ''}`, def: def({
         measures: ['revenue', 'grossProfit', 'grossMargin', 'netProfit', 'closingBank', 'lowestBank'],
-        compare: base ? { field: 'Scenario', value: base } : null, view: view(true, true, false, false) }) },
+        compare: base ? { field: 'Scenario', value: base, also: { Version: mainVersion[base] || '' } } : null, view: view(true, true, false, false) }) },
       { key: 'cash', name: 'Cash and funding need', def: def({
         measures: ['netCash', 'closingBank', 'lowestBank', 'fundingNeed'], window: { preset: 'plan', grain: 'month' }, view: view(true, true, true, false) }) },
       { key: 'trend', name: 'Monthly profit trend', def: def({
@@ -75,16 +76,27 @@ window.T = window.T || {};
       { key: 'overheads', name: 'Overheads by group', def: def({
         measures: ['overheads'], by: 'Line', filters: { Case: T.BASE_CASE, Scenario: main, Version: '', Section: ['Overheads'] }, view: view(false, true, true, true, 'pie') }) },
       { key: 'cases', name: 'Key figures by case', def: def({
-        measures: ['revenue', 'grossProfit', 'netProfit', 'closingBank', 'lowestBank'], by: 'Case', view: view(false, true, true, true, 'bar') }) }
+        measures: ['revenue', 'grossProfit', 'netProfit', 'closingBank', 'lowestBank'], by: 'Case', view: view(false, true, true, true, 'bar') }) },
+      // stock (08/12/2026): the Stock dashboard
+      { key: 'stockhead', name: 'Stock: key figures', stock: true, def: def({
+        measures: ['stockValue', 'capitalTied', 'volumeSaving', 'stockDays', 'shareFromStock', 'slowStock'], view: view(true, true, false, false) }) },
+      { key: 'stocktrend', name: 'Stock and capital tied up by month', stock: true, def: def({
+        measures: ['stockValue', 'capitalTied'], window: { preset: 'plan', grain: 'month' }, view: view(false, false, true, false, 'line') }) },
+      { key: 'stockelement', name: 'Stock by element', stock: true, def: def({
+        measures: ['stockValue', 'costFromStock', 'unitsFromStock', 'slowStock'], by: 'Element', view: view(false, true, true, true, 'bar') }) },
+      { key: 'stocksupplier', name: 'Stock bought and volume saving by supplier', stock: true, def: def({
+        measures: ['stockBought', 'volumeSaving', 'costBought'], by: 'Supplier', view: view(false, true, true, true, 'bar') }) },
+      { key: 'stockcase', name: 'Holding stock or buying for orders, by case', stock: true, def: def({
+        measures: ['grossProfit', 'volumeSaving', 'capitalTied', 'lowestBank'], by: 'Case', view: view(false, true, true, true, 'bar') }) }
     ];
   };
 
   /** Adds the ready-made reports that aren't there yet (by name) and an Overview dashboard. Returns counts. */
-  T.addStandardReports = async function (store, scenarios) {
+  T.addStandardReports = async function (store, scenarios, mainVersion) {
     let saved = await T.loadSaved(store);
     const ids = {};
     let added = 0;
-    for (const s of T.standardReports(scenarios)) {
+    for (const s of T.standardReports(scenarios, mainVersion || {})) {
       const existing = saved.reports.find(r => r.name.toLowerCase() === s.name.toLowerCase());
       if (existing) { ids[s.key] = existing.id; continue; }
       ids[s.key] = await T.saveReport(store, saved, null, s.name, s.def);
@@ -96,6 +108,13 @@ window.T = window.T || {};
       await T.saveDashboard(store, saved, { id: null, name: 'Overview', description: 'Ready-made: headline figures, cash, profit trend, customers, overheads and cases. Edit to change.',
         items: [{ report: ids.headline, size: 'wide' }, { report: ids.cash, size: 'wide' }, { report: ids.trend, size: 'normal' }, { report: ids.custtype, size: 'normal' },
           { report: ids.overheads, size: 'normal' }, { report: ids.cases, size: 'normal' }] });
+      dashboard = true;
+    }
+    if (!saved.dashboards.some(d => d.name.toLowerCase() === 'stock')) {
+      saved = await T.loadSaved(store);
+      await T.saveDashboard(store, saved, { id: null, name: 'Stock', description: 'Ready-made: stock value, capital tied up, volume saving, days of cover, slow-moving stock, by element, supplier and case. Edit to change.',
+        items: [{ report: ids.stockhead, size: 'wide' }, { report: ids.stocktrend, size: 'wide' }, { report: ids.stockelement, size: 'normal' },
+          { report: ids.stocksupplier, size: 'normal' }, { report: ids.stockcase, size: 'wide' }] });
       dashboard = true;
     }
     return { added, dashboard };

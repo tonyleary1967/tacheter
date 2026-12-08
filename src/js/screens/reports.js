@@ -11,7 +11,7 @@ T.screens = T.screens || {};
   const PARAMS = ['_PlanStart', 'Plan_End', 'OPENING_BANK', 'VatRate', 'SP_Adjust', 'CP_Adjust', 'OOC_Adjust', 'Mktg_Adjust',
     '_DebtorDelay', '_CreditorDelay', 'Factor_OnDelivery', 'Factor_OnSettlement', 'MarketingSpendPct', 'Pay_Adjust', '_NIEmployer', '_NIEmployerRate', 'ReportingCurrency'];
   const BUILT = "'Ledger'!F2", PRINT = "'Ledger'!F3";
-  const FORMATS = { Period: 'mmm yyyy', CashPeriod: 'mmm yyyy', Amount: '#,##0.00;[Red]-#,##0.00', VAT: '#,##0.00;[Red]-#,##0.00', Cash: '#,##0.00;[Red]-#,##0.00' };
+  const FORMATS = { Period: 'mmm yyyy', CashPeriod: 'mmm yyyy', Amount: '#,##0.00;[Red]-#,##0.00', VAT: '#,##0.00;[Red]-#,##0.00', Cash: '#,##0.00;[Red]-#,##0.00', Saving: '#,##0.00;[Red]-#,##0.00' };
 
   /** Everything Build model reads: { tables, values }. step(text) shows where it has got to, so a slow step can be told apart.
    *  Also used by the Stock screen to work out the planned purchases. */

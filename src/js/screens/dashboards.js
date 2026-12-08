@@ -41,7 +41,7 @@ T.screens = T.screens || {};
           editing ? null : h('button.primary.small', { onclick: () => edit(null) }, '+ New dashboard'),
           editing || !currentId ? null : h('button.small', { onclick: () => edit(currentId), 'data-write': '' }, 'Edit'),
           editing || !T.can('analysis') ? null : h('button.small', { onclick: () => T.go('analysis') }, 'Reports in Analysis'),
-          editing ? null : h('button.small', { onclick: addStandard, 'data-write': '', title: 'Adds ready-made reports and an Overview dashboard (existing ones are kept)' }, 'Add ready-made reports'),
+          editing ? null : h('button.small', { onclick: addStandard, 'data-write': '', title: 'Adds ready-made reports and the Overview and Stock dashboards (existing ones are kept)' }, 'Add ready-made reports'),
           editing || !currentId ? null : T.outputButton(dashDoc)
         ].filter(Boolean));
 
@@ -74,11 +74,11 @@ T.screens = T.screens || {};
 
       async function addStandard() {
         try {
-          const r = await T.addStandardReports(store, data.dimValues.Scenario);
+          const r = await T.addStandardReports(store, data.dimValues.Scenario, data.dimValues.mainVersion);
           saved = await T.loadSaved(store);
           const ov = saved.dashboards.find(d => d.name.toLowerCase() === 'overview');
           if (ov) currentId = ov.id;
-          T.toast(r.added || r.dashboard ? `Added ${r.added} report${r.added === 1 ? '' : 's'}${r.dashboard ? ' and the Overview dashboard' : ''}` : 'The ready-made reports are already there');
+          T.toast(r.added || r.dashboard ? `Added ${r.added} report${r.added === 1 ? '' : 's'}${r.dashboard ? ' and the ready-made dashboards' : ''}` : 'The ready-made reports are already there');
           render();
         } catch (e) { T.toast('Couldn’t add them: ' + (e.message || e), 'bad'); }
       }

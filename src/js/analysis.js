@@ -42,19 +42,57 @@ window.T = window.T || {};
     netCash:     { label: 'Net cash flow', kind: 'money', type: 'cash', calc: rs => sumIf(rs, 'Cash', () => true) },
     closingBank: { label: 'Closing bank', kind: 'money', type: 'balance' },
     lowestBank:  { label: 'Lowest bank', kind: 'money', type: 'balance' },
-    fundingNeed: { label: 'Funding needed', kind: 'money', type: 'balance' }
+    fundingNeed: { label: 'Funding needed', kind: 'money', type: 'balance' },
+    // ---------- stock (08/12/2026). type 'level': a value at the end of the period, worked out from every row up to then,
+    // so it can be broken down (by element, supplier…). type 'derived': from other measures, f(values, period).
+    stockValue:     { label: 'Stock value (at cost)', kind: 'money', type: 'level', calc: (rs, p) => stockAt(rs, p.to) },
+    stockBought:    { label: 'Stock bought', kind: 'money', type: 'flow', calc: rs => sumIf(rs, 'Amount', r => r.Section === 'Stock' && r.Balance === 'Stock' && r.Line !== 'Opening stock') },
+    costFromStock:  { label: 'Cost of sales from stock', kind: 'money', type: 'flow', calc: rs => sumIf(rs, 'Amount', r => r.Section === 'Cost of sales' && r.Account === 'From stock') },
+    costBought:     { label: 'Cost of sales bought for orders', kind: 'money', type: 'flow', calc: rs => sumIf(rs, 'Amount', r => r.Section === 'Cost of sales' && r.Line === 'Product cost' && r.Account !== 'From stock') },
+    unitsFromStock: { label: 'Element units from stock', kind: 'number', type: 'flow', calc: rs => sumIf(rs, 'Quantity', r => r.Section === 'Cost of sales' && r.Account === 'From stock') },
+    unitsBought:    { label: 'Element units bought for orders', kind: 'number', type: 'flow', calc: rs => sumIf(rs, 'Quantity', r => r.Section === 'Cost of sales' && r.Line === 'Product cost' && r.Account !== 'From stock') },
+    shareFromStock: { label: 'Share of units from stock', kind: 'pct', type: 'derived', needs: ['unitsFromStock', 'unitsBought'], f: v => (v[0] + v[1] ? v[0] / (v[0] + v[1]) : null) },
+    volumeSaving:   { label: 'Volume saving (against the first price break)', kind: 'money', type: 'flow', calc: rs => sumIf(rs, 'Saving', r => r.Saving) },
+    stockDays:      { label: 'Days of stock cover', kind: 'number', type: 'derived', needs: ['stockValue', 'costOfSales'],
+      f: (v, p) => { const days = T.addMonths(p.to, 1) - p.from; return v[1] < 0 ? v[0] / (-v[1] / days) : null; } },
+    stockTurn:      { label: 'Stock turn (times in the period)', kind: 'number', type: 'derived', needs: ['costOfSales', 'stockValue'], f: v => (v[1] > 0 ? -v[0] / v[1] : null) },
+    capitalTied:    { label: 'Capital tied up in stock', kind: 'money', type: 'level',
+      calc: (rs, p) => stockAt(rs, p.to) + rs.reduce((s, r) => s + (r.Section === 'Stock' && r.Balance === 'Creditors' ? (r.Period <= p.to ? (Number(r.Amount) || 0) + (Number(r.VAT) || 0) : 0) - (r.CashPeriod <= p.to ? Number(r.Cash) || 0 : 0) : 0), 0) },
+    slowStock:      { label: 'Slow-moving stock (unused 3 months)', kind: 'money', type: 'level', calc: (rs, p) => slowAt(rs, p.to, 3) }
   };
   T.MEASURE_GROUPS = [
     ['Profit', ['revenue', 'sales', 'returns', 'discounts', 'costOfSales', 'grossProfit', 'grossMargin', 'payroll', 'overheads', 'finance', 'otherIncome', 'netProfit', 'netMargin']],
     ['Volume', ['units', 'avgPrice', 'orders']],
-    ['Cash', ['cashIn', 'cashOut', 'netCash', 'closingBank', 'lowestBank', 'fundingNeed']]
+    ['Cash', ['cashIn', 'cashOut', 'netCash', 'closingBank', 'lowestBank', 'fundingNeed']],
+    ['Stock', ['stockValue', 'stockBought', 'costFromStock', 'costBought', 'unitsFromStock', 'unitsBought', 'shareFromStock', 'volumeSaving', 'stockDays', 'stockTurn', 'capitalTied', 'slowStock']]
   ];
+  /** Measures that are a value at the end of a period, not an amount over it */
+  T.isLevelMeasure = ms => ['balance', 'level'].includes((T.MEASURES[ms] || {}).type);
+  /** stock at cost at the end of `to`: rows with Balance Stock up to then */
+  function stockAt(rs, to) {
+    let s = 0;
+    for (const r of rs) if (r.Balance === 'Stock' && r.Period <= to) s += (Number(r.Amount) || 0) + (Number(r.VAT) || 0) - (r.CashPeriod <= to ? Number(r.Cash) || 0 : 0);
+    return s;
+  }
+  /** stock of elements none of which has been used (taken from stock for a sale) in the `months` up to `to` */
+  function slowAt(rs, to, months) {
+    const since = T.addMonths(T.monthStart(to), -(months - 1));
+    const val = new Map(), used = new Set();   // used: taken for a sale, or delivered, in the window
+    for (const r of rs) {
+      if (r.Balance !== 'Stock' || !r.Element || r.Period > to) continue;
+      val.set(r.Element, (val.get(r.Element) || 0) + (Number(r.Amount) || 0));
+      if (r.Period >= since && (r.Account === 'From stock' || (Number(r.Amount) > 0 && r.Line !== 'Opening stock'))) used.add(r.Element);
+    }
+    let s = 0;
+    for (const [el, v] of val) if (v > 0.005 && !used.has(el)) s += v;
+    return s;
+  }
 
   /** Fields a report can filter and break down by (Ledger columns) */
   T.DIMENSIONS = {
     CustomerType: 'Customer type', Customer: 'Customer', Product: 'Product', SKU: 'Product SKU', Supplier: 'Supplier', Status: 'Order status',
     Section: 'P&L section', Line: 'Line / account group', Account: 'Account', Source: 'Source', Scenario: 'Scenario', Version: 'Version', Case: 'Case',
-    Term: 'Contract term', Family: 'Product family'
+    Term: 'Contract term', Family: 'Product family', Element: 'Element'
   };
 
   /** Variant options: a Ledger row's Options ("Size=Large; Finish=Gold") become fields "Opt:Size" and "Opt:Finish",
@@ -133,6 +171,8 @@ window.T = window.T || {};
     function calc(rows, measure, p, isRow, rowSeries) {
       const M = T.MEASURES[measure];
       if (M.type === 'ratio') { const a = calc(rows, M.of[0], p, isRow, rowSeries), b = calc(rows, M.of[1], p, isRow, rowSeries); return a === null || !b ? null : a / b; }
+      if (M.type === 'derived') { const vs = M.needs.map(x => calc(rows, x, p, isRow, rowSeries)); return vs.some(x => x === null) ? null : M.f(vs, p); }
+      if (M.type === 'level') return M.calc(rows, p);
       if (M.type === 'balance') {
         if (isRow && !rowSeries) return null;
         const s = (rowSeries || series).filter(x => x.month >= p.from && x.month <= p.to);
@@ -189,7 +229,8 @@ window.T = window.T || {};
     res.currency = cur;
     if (def.compare && def.compare.field && def.compare.value !== undefined && def.compare.value !== null) {
       const cdef = JSON.parse(JSON.stringify(def));
-      cdef.filters = Object.assign({}, cdef.filters, { [def.compare.field]: def.compare.value });
+      // also: other filters the comparison changes (e.g. Budget's own version when comparing with Budget)
+      cdef.filters = Object.assign({}, cdef.filters, { [def.compare.field]: def.compare.value }, def.compare.also || {});
       const c = evaluate(ledger, cdef, ctx);
       res.compare = { field: def.compare.field, label: def.compare.value || '(no version)', total: c.total, rows: new Map(c.rows.map(r => [r.key, r.values])) };
     }
@@ -203,7 +244,7 @@ window.T = window.T || {};
     const sym = T.curSymbol();   // the report's currency while it's drawn (T.displayCurrency)
     if (Math.abs(v) < 0.005) return compact ? (M.kind === 'money' ? sym + '0' : '0') : '–';
     if (M.kind === 'pct') return T.formatPct(v, 1);
-    if (M.kind === 'number') return Math.round(v).toLocaleString('en-GB');
+    if (M.kind === 'number') return Math.abs(v) < 100 && !Number.isInteger(v) ? v.toLocaleString('en-GB', { maximumFractionDigits: 1 }) : Math.round(v).toLocaleString('en-GB');
     if (compact && Math.abs(v) >= 1e6) return (v < 0 ? '-' : '') + sym + (Math.abs(v) / 1e6).toLocaleString('en-GB', { maximumFractionDigits: 2 }) + 'm';
     if (compact && Math.abs(v) >= 1e4) return (v < 0 ? '-' : '') + sym + (Math.abs(v) / 1e3).toLocaleString('en-GB', { maximumFractionDigits: 0 }) + 'k';
     return T.formatMoney(v, Math.abs(v) < 100 ? 2 : 0);

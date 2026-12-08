@@ -17,7 +17,7 @@ window.T = window.T || {};
   function byKind(measures) {
     const g = new Map();
     // balances (bank) get their own chart: they're levels, not amounts for the period
-    for (const ms of measures) { const k = kindOf(ms) + (T.MEASURES[ms].type === 'balance' ? ':bal' : ''); if (!g.has(k)) g.set(k, []); g.get(k).push(ms); }
+    for (const ms of measures) { const k = kindOf(ms) + (T.isLevelMeasure(ms) ? ':bal' : ''); if (!g.has(k)) g.set(k, []); g.get(k).push(ms); }
     return [...g.values()];
   }
 
@@ -136,7 +136,7 @@ window.T = window.T || {};
         line(totalLabel, res.total, res.compare ? res.compare.total : null, true)))));
     } else {
       for (const ms of res.def.measures) {
-        const head = [h('th', T.MEASURES[ms].label), ...res.periods.map(p => h('th', p.label)), h('th', T.MEASURES[ms].type === 'balance' ? 'End' : 'Whole period'), res.compare ? h('th', res.compare.label) : null].filter(Boolean);
+        const head = [h('th', T.MEASURES[ms].label), ...res.periods.map(p => h('th', p.label)), h('th', T.isLevelMeasure(ms) ? 'End' : 'Whole period'), res.compare ? h('th', res.compare.label) : null].filter(Boolean);
         const line = (label, v, cv, strong) => h('tr' + (strong ? '.total' : ''), h('th', label), ...v.per.map(x => cell(ms, x)), cell(ms, v.whole), res.compare ? cell(ms, cv ? cv.whole : null) : null);
         wrap.append(h('div.table-wrap', h('table.data', h('thead', h('tr', head)), h('tbody',
           rowsOf.map(r => line(r.label, r.values[ms], res.compare && res.compare.rows.get(r.key) ? res.compare.rows.get(r.key)[ms] : null)),

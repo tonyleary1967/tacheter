@@ -162,7 +162,7 @@
     <header class="cover">
       <h1>Antic</h1>
       <div class="tagline">Business modelling and forecasting in Excel: user manual</div>
-      <div class="meta">Edition 2.9 · December 2026 · Covers the panel version of 8 December 2026</div>
+      <div class="meta">Edition 3.0 · December 2026 · Covers the panel version of 8 December 2026</div>
     </header>
 
     <div id="print-contents"><h2 style="page-break-before:auto">Contents</h2><ol></ol></div>
@@ -776,8 +776,8 @@
       <p>Analysis answers questions such as "gross profit by customer type, by quarter, Forecast compared with Budget". Build a report from four cards:</p>
       <table>
         <tr><th>Card</th><th>Choices</th></tr>
-        <tr><td>Show</td><td>Any of: revenue, sales (at list price, before returns and discounts), returns, discounts and rebates, cost of sales, gross profit and margin, payroll, overheads, finance costs, other income, net profit and margin, units sold, average selling price, orders, cash in, cash out, net cash flow, closing bank, lowest bank, funding needed</td></tr>
-        <tr><td>Data</td><td>Case, scenario and version · <i>Break down by</i> customer type, customer, product, supplier, order status, P&amp;L section, line, account, source, scenario, version, case, <b>product family</b>, each variant <b>option</b> (such as Size) or <b>contract term</b> (what each term costs: returns, fees, discounts, settlement discounts and rebates) · <i>Only include</i> filters · <i>Show in</i>: the currency of the figures</td></tr>
+        <tr><td>Show</td><td>Any of: revenue, sales (at list price, before returns and discounts), returns, discounts and rebates, cost of sales, gross profit and margin, payroll, overheads, finance costs, other income, net profit and margin, units sold, average selling price, orders, cash in, cash out, net cash flow, closing bank, lowest bank, funding needed · <b>Stock</b> (see <a href="#stock-reports">stock reports</a>)</td></tr>
+        <tr><td>Data</td><td>Case, scenario and version · <i>Break down by</i> customer type, customer, product, supplier, order status, P&amp;L section, line, account, source, scenario, version, case, <b>product family</b>, <b>element</b>, each variant <b>option</b> (such as Size) or <b>contract term</b> (what each term costs: returns, fees, discounts, settlement discounts and rebates) · <i>Only include</i> filters · <i>Show in</i>: the currency of the figures</td></tr>
         <tr><td>Period and comparison</td><td>The whole plan, a year or your own months · figures as a total, or by month, quarter or year · <i>Compare with</i> another case, scenario or version</td></tr>
         <tr><td>Present as</td><td>Key figures (tiles), a written summary, charts (with a choice of type) and a table</td></tr>
       </table>
@@ -786,9 +786,24 @@
         <li><span class="ui">Send to sheet</span> writes the report, with Excel charts, to its own worksheet, to print or share. Sheets made this way are refreshed by each Build model.</li>
       </ul>
       <p>Analysis reads the Ledger, so build the model first.</p>
+      <h4 id="stock-reports">Stock reports</h4>
+      <table>
+        <tr><th>Measure</th><th>What it is</th></tr>
+        <tr><td>Stock value (at cost)</td><td>Stock at the end of each period, at the landed cost paid. Can be broken down by element or supplier.</td></tr>
+        <tr><td>Stock bought</td><td>What went into stock in the period (with import duty).</td></tr>
+        <tr><td>Cost of sales from stock / bought for orders</td><td>Product cost split by where it came from.</td></tr>
+        <tr><td>Element units from stock / bought for orders, Share of units from stock</td><td>The same split in element units, and the share that came from stock.</td></tr>
+        <tr><td>Volume saving</td><td>What buying at the price break each purchase reached saved, compared with buying the same units at the first price break.</td></tr>
+        <tr><td>Days of stock cover</td><td>Stock at the end of the period ÷ the period's cost of sales per day.</td></tr>
+        <tr><td>Stock turn</td><td>The period's cost of sales ÷ the stock at its end: how many times the stock was used up.</td></tr>
+        <tr><td>Capital tied up in stock</td><td>Stock, less what's still owed to suppliers for stock purchases, plus deposits paid for stock not yet delivered. It's negative when suppliers haven't been paid for stock already sold.</td></tr>
+        <tr><td>Slow-moving stock</td><td>The stock of elements neither used for a sale nor delivered in the last 3 months.</td></tr>
+      </table>
+      <p><b>Holding stock or buying for orders?</b> Under <a href="#cases">Parameter cases</a>, a case can set <i>Stock rules</i> to 0 (no planned purchases) and <i>Stored stock purchases in plans</i> to 0. Build model then works out that case as if everything were bought for each order. Compare its gross profit, volume saving and lowest bank with Base, for example with the ready-made report <i>Holding stock or buying for orders, by case</i>.</p>
 
       <h3 id="dashboards">Dashboards</h3>
       <p>A dashboard shows several saved reports together on one page. Create a dashboard, give it a name and description, and choose the reports on it and their order. Each report shows as it was saved in Analysis.</p>
+      <p><span class="ui">Add ready-made reports</span> adds a starter set and two dashboards: <b>Overview</b> (headline figures, cash, profit trend, customers, overheads and cases) and <b>Stock</b> (key stock figures, stock and capital tied up by month, stock by element, stock bought and volume saving by supplier, and holding stock against buying for orders by case). It only adds what isn't there already. The ready-made reports show each scenario's main version (the one most of its orders have). Ready-made reports added before 8 December 2026 show "No version": choose the version in Analysis and save, or delete them and add them again.</p>
 
       <h3 id="print">Printing, PDF and PowerPoint</h3>
       <p>Reports and lists can be printed, saved as a PDF or turned into a PowerPoint presentation. Look for the <span class="ui">🖨</span> button:</p>
@@ -946,6 +961,7 @@
         <tr><td>2.7</td><td>08/12/2026</td><td>Stock (step 1): the Stock screen (position, purchases of elements or products, opening stock) and any number of price breaks per supplier source.</td></tr>
         <tr><td>2.8</td><td>08/12/2026</td><td>Stock (step 2): orders take stock first (oldest first, at the cost paid) and buy the rest at the price break reached; stock purchases paid on supplier terms; Stock on the balance sheet and cash flow; the order's Supply choice.</td></tr>
         <tr><td>2.9</td><td>08/12/2026</td><td>Stock (step 3): stock rules (minimum level, months of cover, monthly repeat; replenish when short), planned purchases worked out at Build model, the Planned view with Firm up.</td></tr>
+        <tr><td>3.0</td><td>08/12/2026</td><td>Stock (step 4): stock measures in Analysis (value, cover, turn, capital tied up, volume saving, slow-moving), the Element breakdown, the Stock dashboard, and cases that switch stock buying off. Ready-made reports now show each scenario's main version.</td></tr>
       </table>
       <p class="muted">To make a PDF, click <b>Print or save as PDF</b> at the top of the page and choose <i>Save as PDF</i> (or <i>Microsoft Print to PDF</i>) as the printer.</p>
     </section>

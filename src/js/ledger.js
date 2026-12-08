@@ -20,7 +20,9 @@ window.T = window.T || {};
 
   // The detail columns come last: Ledger tables built before 28/11/2026 have only the first 13, and get the rest added.
   T.LEDGER_COLUMNS = ['Scenario', 'Version', 'Source', 'SourceID', 'Section', 'Line', 'Account', 'Period', 'Amount', 'VAT', 'CashPeriod', 'Cash', 'Balance',
-    'Case', 'Customer', 'CustomerType', 'Product', 'Quantity', 'Supplier', 'Status', 'SKU', 'Currency', 'Term', 'Family', 'Options'];
+    'Case', 'Customer', 'CustomerType', 'Product', 'Quantity', 'Supplier', 'Status', 'SKU', 'Currency', 'Term', 'Family', 'Options',
+    // stock (08/12/2026): the element a stock or cost row is for, and a purchase's saving against its first price break
+    'Element', 'Saving'];
   T.BASE_CASE = 'Base';
   T.SECTIONS_PL = ['Revenue', 'Cost of sales', 'Payroll', 'Overheads', 'Finance', 'Other income'];
 
@@ -117,9 +119,10 @@ window.T = window.T || {};
         const s = nd.src, sup = entById.get(s.SupplierID) || {};
         const amount = unitAt(s, q) * q;
         const p = { amount, cur: curOf(s.Currency), supplierId: s.SupplierID || null, supplier: sup.Name || s.Supplier || null, days: n(sup.PaymentDays),
-          gbp: amount * rateOf(s.Currency), qty: q };   // for import duty: the cost in GBP and the element units bought
+          gbp: amount * rateOf(s.Currency), qty: q,   // for import duty: the cost in GBP and the element units bought
+          saving: (unitAt(s, 0) - unitAt(s, q)) * q, elements: new Set([nd.elementId]) };   // against the first price break
         const k = `${p.supplierId || p.supplier}|${p.cur}`;
-        if (bySup.has(k)) { const x = bySup.get(k); x.amount += p.amount; x.gbp += p.gbp; x.qty += p.qty; } else bySup.set(k, p);
+        if (bySup.has(k)) { const x = bySup.get(k); x.amount += p.amount; x.gbp += p.gbp; x.qty += p.qty; x.saving += p.saving; x.elements.add(nd.elementId); } else bySup.set(k, p);
       }
       return [...bySup.values()];
     };
@@ -131,7 +134,8 @@ window.T = window.T || {};
         CashPeriod: r.CashPeriod === null || r.CashPeriod === undefined ? null : T.monthStart(r.CashPeriod), Cash: round2(r.Cash || 0), Balance: r.Balance,
         Case: caseName, Customer: r.Customer || null, CustomerType: r.CustomerType || null, Product: r.Product || null,
         Quantity: r.Quantity ? Math.round(r.Quantity * 1000) / 1000 : null, Supplier: r.Supplier || null, Status: r.Status || null, SKU: r.SKU || null,
-        Currency: curOf(r.Currency), Term: r.Term || null, Family: r.Family || null, Options: r.Options || null
+        Currency: curOf(r.Currency), Term: r.Term || null, Family: r.Family || null, Options: r.Options || null,
+        Element: r.Element || null, Saving: r.Saving ? round2(r.Saving) : null
       };
       if (row.Period === null) row.Period = row.CashPeriod;
       if (row.CashPeriod === null) row.CashPeriod = row.Period;
@@ -163,7 +167,7 @@ window.T = window.T || {};
      * creditor delay, days late), settlement discount and late payment interest (plans) - and counted towards their rebate.
      * section/line: 'Cost of sales'/'Product cost' for an order's own purchase, 'Stock'/'Stock purchases' into stock.
      */
-    function bookSupplier(b, p, amt, od, inv, period, section, line, live) {
+    function bookSupplier(b, p, amt, od, inv, period, section, line, live, extra) {   // extra: fields for the main row only
       const sp_ = terms && p.supplierId ? terms.payment(p.supplierId, od) : null;
       const sl = terms && p.supplierId ? terms.late(p.supplierId, od) : null, sLate = sl ? Math.max(0, n(sl.days)) : 0;
       const paid = (sp_ ? T.payDate(inv, sp_) : inv + p.days) + n(v._CreditorDelay) + sLate;
@@ -176,8 +180,8 @@ window.T = window.T || {};
       // supplier settlement discount (plans): the share paid early, less the discount (finance income)
       const ss = live && p.supplierId && amt > 0 && rS > 0 ? terms.settlement(p.supplierId, od) : null;
       const early = ss && ss.pct && ss.takeUp ? Math.min(paid, inv + n(ss.days)) : null;
-      row({ Period: period, Amount: -amt, VAT: -amt * vatRate, CashPeriod: early === null ? paid : early,
-        Cash: -amt * (1 + vatRate) * rS * (early === null ? 1 : ss.takeUp), Balance: 'Creditors' });
+      row(Object.assign({ Period: period, Amount: -amt, VAT: -amt * vatRate, CashPeriod: early === null ? paid : early,
+        Cash: -amt * (1 + vatRate) * rS * (early === null ? 1 : ss.takeUp), Balance: 'Creditors' }, extra || {}));
       if (early !== null) {
         const X = amt * rS * ss.takeUp * n(ss.pct);
         if (ss.takeUp < 1) row({ Period: period, CashPeriod: paid, Cash: -amt * (1 + vatRate) * rS * (1 - ss.takeUp), Balance: 'Creditors' });
@@ -214,7 +218,11 @@ window.T = window.T || {};
       return { s, q, unit, od: n(p.OrderDate), delivery: n(p.DeliveryDate) || n(p.OrderDate) + n(s.LeadTime), du,
         part: { supplierId: s.SupplierID || null, supplier: sup.Name || s.Supplier || null, cur: curOf(s.Currency), days: n(sup.PaymentDays) } };
     };
-    const purchaseScenarios = p => (!p.Scenario || p.Scenario === 'All' ? scenarios : [p.Scenario]);
+    // a case can switch stock buying off in the plans (CaseValues "Stock|Rules" / "Stock|Purchases" = 0), to compare
+    // holding stock with buying for each order; Actual purchases always count
+    const switchedOff = k => v[k] !== undefined && v[k] !== null && v[k] !== '' && Number(v[k]) === 0;
+    const purchasesOff = switchedOff('Stock|Purchases');
+    const purchaseScenarios = p => (!p.Scenario || p.Scenario === 'All' ? scenarios : [p.Scenario]).filter(sc => !(purchasesOff && adjusted(sc) && p.Status !== 'Planned'));
     /** opening stock's value per unit in GBP: its own cost, else the element's worst-case landed cost at the plan start */
     const openingUnit = o => {
       if (!blankV(o.UnitCost)) return n(o.UnitCost) * rateOf(o.Currency || base);
@@ -252,7 +260,7 @@ window.T = window.T || {};
     // StockRules: an element's rule, or a product's (for each of its elements, its quantities × the quantity per product).
     //   Method: Minimum level (MinLevel) | Cover (CoverMonths of sales ahead, + BufferPct) | Monthly repeat (RepeatQty) | None
     //   Supplier: @worst | @cheap | @fast | a SourceID.  Fallback: Order (buy a shortfall for the order) | Replenish
-    const ruleRows = (tb.StockRules ? tb.StockRules.rows : []).filter(r => r.RuleID && (r.ElementID || r.ProductID));
+    const ruleRows = switchedOff('Stock|Rules') ? [] : (tb.StockRules ? tb.StockRules.rows : []).filter(r => r.RuleID && (r.ElementID || r.ProductID));
     const ruleScen = (r, sc) => sc !== 'Actual' && (!r.Scenario || r.Scenario === 'All' || r.Scenario === sc);
     const ruleCache = new Map();
     /** the rule for an element in a scenario, in element units; an element's own rule comes before a product's */
@@ -279,7 +287,7 @@ window.T = window.T || {};
 
     // What each order takes from stock, element by element through time: orders in shipment-date order take the oldest
     // lots delivered by then (FIFO); with a rule, a monthly review plans purchases, and a shortfall can be replenished.
-    const alloc = new Map();   // orderID|repeat -> { bySupplier: Map(supplier -> GBP), short: Map(element -> units still to buy) }
+    const alloc = new Map();   // orderID|repeat -> { bySupplier: Map(element+supplier -> { el, supplier, gbp, qty }), short: Map(element -> units still to buy) }
     if (purchases.length || openings.length || ruleRows.length) {
       const byPool = new Map();   // scenario|version -> element -> demands [{ key, sh, qty, fulfil }]
       for (const o of tb.Orders.rows) {
@@ -362,7 +370,11 @@ window.T = window.T || {};
           const takeFor = d => {
             let need = d.qty;
             const a = alloc.get(d.key) || { bySupplier: new Map(), short: new Map() };
-            const take = lot => { const q = Math.min(lot.left, need); lot.left -= q; need -= q; a.bySupplier.set(lot.supplier, (a.bySupplier.get(lot.supplier) || 0) + q * lot.unit); };
+            const take = lot => {
+              const q = Math.min(lot.left, need); lot.left -= q; need -= q;
+              const k = el + '\u0001' + (lot.supplier || ''), x = a.bySupplier.get(k) || { el, supplier: lot.supplier, gbp: 0, qty: 0 };
+              x.gbp += q * lot.unit; x.qty += q; a.bySupplier.set(k, x);
+            };
             for (const lot of lots) { if (need <= 1e-9) break; if (lot.date > d.sh || lot.left <= 1e-9) continue; take(lot); }
             // short: replenish (the order's Supply is "Stock", or blank with a rule that says so; plans only), else buy for the order
             const replenish = sc !== 'Actual' && (d.fulfil === 'stock' || (d.fulfil === '' && rule && /^replenish/i.test(rule.fallback)));
@@ -500,13 +512,18 @@ window.T = window.T || {};
           const units = qty * sign, absU = Math.abs(units);
           const inv = n(o['Purchase Inv date']) ? T.addMonths(o['Purchase Inv date'], k * step) : sh;
           const al = alloc.get(`${o.ID}|${k}`);
-          if (al) for (const [supName, gbp] of al.bySupplier) {
-            if (gbp) add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Product cost', Account: 'From stock', Period: sh, Amount: -gbp, Cash: 0, Balance: 'Stock', Currency: 'GBP', Supplier: supName || null }));
+          // from stock: one row per element and lot supplier, with the element units taken (Quantity)
+          if (al) for (const x of al.bySupplier.values()) {
+            if (x.gbp) add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Product cost', Account: 'From stock', Period: sh, Amount: -x.gbp, Cash: 0, Balance: 'Stock', Currency: 'GBP',
+              Supplier: x.supplier || null, Element: elName.get(x.el) || x.el, Quantity: x.qty }));
           }
+          // bought for the order: Quantity = the element units bought, Saving = against buying them at the first price break
           for (const p of orderParts(needs, absU, al ? (el, need) => (al.short.has(el) ? al.short.get(el) : need) : null)) {
             const amt = p.amount * sign * cp;
             if (!amt) continue;
-            bookSupplier(base, p, amt, od, inv, sh, 'Cost of sales', 'Product cost', liveTerms);
+            const one = p.elements.size === 1 ? [...p.elements][0] : null;
+            bookSupplier(base, p, amt, od, inv, sh, 'Cost of sales', 'Product cost', liveTerms,
+              { Quantity: p.qty * sign, Saving: p.saving * sign * cp, Element: one ? elName.get(one) || one : null });
             // import duty (every scenario): the supplier's Import duty term, a % of the cost in GBP (scaled like the cost)
             // plus a charge per element unit, paid to customs in GBP; the supplier is paid the net cost above
             const du = terms && p.supplierId ? terms.duty(p.supplierId, od) : null;
@@ -530,10 +547,12 @@ window.T = window.T || {};
       const name = elName.get(p.ElementID) || p.ElementID;
       for (const sc of purchaseScenarios(p)) {
         const cpS = adjusted(sc) ? 1 + CP : 1, X = pi.unit * pi.q * cpS;
-        const b = { Scenario: sc, Version: p.Version, Source: 'Stock', SourceID: p.PurchaseID, Account: name, Quantity: pi.q, Status: p.Status || 'Ordered',
+        const b = { Scenario: sc, Version: p.Version, Source: 'Stock', SourceID: p.PurchaseID, Account: name, Element: name, Status: p.Status || 'Ordered',
           Product: p.ProductID ? (prodById.get(p.ProductID) || {}).Name || null : null, SKU: p.ProductID ? skuOf.get(p.ProductID) || null : null };
-        bookSupplier(b, pi.part, X, pi.od, pi.delivery, pi.delivery, 'Stock', 'Stock purchases', adjusted(sc) && !!terms);
-        add(Object.assign({}, b, { Supplier: pi.part.supplier, Currency: pi.part.cur, Section: 'Stock', Line: 'Stock purchases', Period: pi.delivery, Amount: X, Cash: 0, Balance: 'Stock', Quantity: null }));
+        // Saving: against buying the same units at the first price break
+        bookSupplier(b, pi.part, X, pi.od, pi.delivery, pi.delivery, 'Stock', 'Stock purchases', adjusted(sc) && !!terms, { Saving: (unitAt(pi.s, 0) - pi.unit) * pi.q * cpS });
+        // into stock: Quantity = the units bought
+        add(Object.assign({}, b, { Supplier: pi.part.supplier, Currency: pi.part.cur, Section: 'Stock', Line: 'Stock purchases', Period: pi.delivery, Amount: X, Cash: 0, Balance: 'Stock', Quantity: pi.q }));
         if (pi.du && (pi.du.pct || pi.du.perUnit)) {
           const D = X * rateOf(pi.s.Currency) * n(pi.du.pct) + pi.q * n(pi.du.perUnit);
           if (D) {
@@ -547,7 +566,7 @@ window.T = window.T || {};
     // Opening stock: in stock at the plan start in every scenario, matched by an opening balance (equity), not profit
     for (const o of openings) for (const sc of scenarios) {
       add({ Scenario: sc, Source: 'Stock', SourceID: o.OpeningID || o.ElementID, Section: 'Stock', Line: 'Opening stock', Account: elName.get(o.ElementID) || o.ElementID,
-        Period: planStart, Amount: n(o.Qty) * openingUnit(o), Cash: 0, Balance: 'Stock', Currency: 'GBP' });
+        Element: elName.get(o.ElementID) || o.ElementID, Quantity: n(o.Qty), Period: planStart, Amount: n(o.Qty) * openingUnit(o), Cash: 0, Balance: 'Stock', Currency: 'GBP' });
     }
 
     // Periodic terms by period, counted from the plan start: accrued in each month, paid the given days after the period ends
@@ -700,7 +719,8 @@ window.T = window.T || {};
     if (!byCur.has(key)) {
       byCur.set(key, rows.map(r => {
         const f = T.fxFactor(fx, r.Currency, target, base);
-        return f === 1 ? r : Object.assign({}, r, { Amount: (Number(r.Amount) || 0) * f, VAT: (Number(r.VAT) || 0) * f, Cash: (Number(r.Cash) || 0) * f });
+        return f === 1 ? r : Object.assign({}, r, { Amount: (Number(r.Amount) || 0) * f, VAT: (Number(r.VAT) || 0) * f, Cash: (Number(r.Cash) || 0) * f,
+          Saving: r.Saving ? Number(r.Saving) * f : r.Saving });
       }));
     }
     return byCur.get(key);

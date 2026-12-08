@@ -19,6 +19,12 @@ window.T = window.T || {};
     StockRules: ['RuleID', 'ElementID', 'ProductID', 'Method', 'MinLevel', 'CoverMonths', 'BufferPct', 'RepeatQty', 'Supplier', 'Fallback', 'Scenario', 'Note']
   };
   T.IDS.stockRule = { prefix: 'SR', width: 3 };
+  /** Case parameters (Parameter cases screen): switch stock buying off in Budget and Forecast, to compare holding stock with
+   *  buying for each order. 1 = as entered (the base), 0 = off. Read by T.buildLedger. */
+  T.STOCK_CASE_PARAMS = [
+    { ref: 'Stock|Rules', label: 'Stock rules (1 = on, 0 = off)', kind: 'number', group: 'Stock', base: 1 },
+    { ref: 'Stock|Purchases', label: 'Stored stock purchases in plans (1 = on, 0 = off)', kind: 'number', group: 'Stock', base: 1 }
+  ];
   T.STOCK_METHODS = [['Minimum level', 'Keep at least a minimum level'], ['Cover', 'Cover months of sales ahead'], ['Monthly repeat', 'Buy a fixed quantity each month'], ['None', 'No regular buying (only what to do when short)']];
   T.STOCK_FALLBACKS = [['Order', 'Buy the shortfall for the order'], ['Replenish', 'Replenish stock in time for the order']];
   T.IDS.stockPurchase = { prefix: 'SP', width: 4 };
