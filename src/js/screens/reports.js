@@ -7,32 +7,34 @@ T.screens = T.screens || {};
   'use strict';
   const { h } = T;
   const INPUT_TABLES = ['Orders', 'Overheads', 'Accounts', 'AccountGroups', 'Employees', 'Funding', 'Scenarios', 'Entities', 'AppliedFx', 'Cases', 'CaseValues', 'Products', 'ProductElements', 'ElementSources', 'Elements'];
-  const TERM_TABLES = ['CommercialTerms', 'TermParameters', 'TermTypes', 'EntityContracts', 'DefaultTerms', 'StockPurchases', 'OpeningStock', 'SourcePrices'];   // optional: older workbooks may lack them
+  const TERM_TABLES = ['CommercialTerms', 'TermParameters', 'TermTypes', 'EntityContracts', 'DefaultTerms', 'StockPurchases', 'OpeningStock', 'SourcePrices', 'StockRules'];   // optional: older workbooks may lack them
   const PARAMS = ['_PlanStart', 'Plan_End', 'OPENING_BANK', 'VatRate', 'SP_Adjust', 'CP_Adjust', 'OOC_Adjust', 'Mktg_Adjust',
     '_DebtorDelay', '_CreditorDelay', 'Factor_OnDelivery', 'Factor_OnSettlement', 'MarketingSpendPct', 'Pay_Adjust', '_NIEmployer', '_NIEmployerRate', 'ReportingCurrency'];
   const BUILT = "'Ledger'!F2", PRINT = "'Ledger'!F3";
   const FORMATS = { Period: 'mmm yyyy', CashPeriod: 'mmm yyyy', Amount: '#,##0.00;[Red]-#,##0.00', VAT: '#,##0.00;[Red]-#,##0.00', Cash: '#,##0.00;[Red]-#,##0.00' };
 
+  /** Everything Build model reads: { tables, values }. step(text) shows where it has got to, so a slow step can be told apart.
+   *  Also used by the Stock screen to work out the planned purchases. */
+  T.readModelInputs = async function (store, step) {
+    step = step || (async () => {});
+    await step('Checking tables…');
+    await T.ensureCaseTables(store);
+    await T.ensureTermTables(store);
+    try { await T.ensureStockTables(store); } catch (e) { console.warn('Stock tables not added', e); }
+    await step('Reading orders and products…');
+    const tables = await store.loadTables(INPUT_TABLES);
+    // contract terms (live) and stock: older workbooks may lack some of these tables
+    await step('Reading contract terms…');
+    for (const n of TERM_TABLES) { try { Object.assign(tables, await store.loadTables([n])); } catch (e) { /* not there */ } }
+    await step('Reading parameters…');
+    const values = await store.readValues(PARAMS);
+    return { tables, values };
+  };
+
   T.screens.reports = {
     async mount(root, store) {
       let inputs, ledger = null, built = null, scenario = 'Budget', version = '', caseName = T.BASE_CASE;
-
-      /** step(text): shows where it has got to (Build model), so a slow step can be told apart */
-      async function readInputs(step) {
-        step = step || (async () => {});
-        await step('Checking tables…');
-        await T.ensureCaseTables(store);
-        await T.ensureTermTables(store);
-        try { await T.ensureStockTables(store); } catch (e) { console.warn('Stock tables not added', e); }
-        await step('Reading orders and products…');
-        const tables = await store.loadTables(INPUT_TABLES);
-        // contract terms (live): older workbooks may lack DefaultTerms
-        await step('Reading contract terms…');
-        for (const n of TERM_TABLES) { try { Object.assign(tables, await store.loadTables([n])); } catch (e) { /* not there */ } }
-        await step('Reading parameters…');
-        const values = await store.readValues(PARAMS);
-        return { tables, values };
-      }
+      const readInputs = step => T.readModelInputs(store, step);
       async function readBuildInfo() {
         try {
           const r = await store.readValues([BUILT, PRINT]);

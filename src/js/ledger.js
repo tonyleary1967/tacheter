@@ -233,47 +233,152 @@ window.T = window.T || {};
       const m = new Map();
       const put = (el, lot) => { if (!m.has(el)) m.set(el, []); m.get(el).push(lot); };
       for (const o of openings) put(o.ElementID, { date: -Infinity, left: n(o.Qty), unit: openingUnit(o), supplier: null });
-      const cpS = adjusted(sc) ? 1 + CP : 1;
       for (const p of purchases) {
         if (!purchaseScenarios(p).includes(sc) || !(ver === '' || blankV(p.Version) || p.Version === ver)) continue;
         const pi = purchaseInfo(p);
-        const net = pi.unit * rateOf(pi.s.Currency) * cpS;
-        put(p.ElementID, { date: pi.delivery, left: pi.q, unit: net * (1 + (pi.du ? n(pi.du.pct) : 0)) + (pi.du ? n(pi.du.perUnit) : 0), supplier: pi.part.supplier });
+        put(p.ElementID, { date: pi.delivery, left: pi.q, unit: lotUnit(pi, sc), supplier: pi.part.supplier });
       }
       for (const l of m.values()) l.sort((a, b) => a.date - b.date);
       pools.set(key, m);
       return m;
     };
-    // what each order takes from stock: orders in shipment-date order, each element from the oldest lots delivered by then
+    /** a purchased lot's cost per unit in GBP: net × rate × the cost adjustment (plans), plus import duty */
+    function lotUnit(pi, sc) {
+      const net = pi.unit * rateOf(pi.s.Currency) * (adjusted(sc) ? 1 + CP : 1);
+      return net * (1 + (pi.du ? n(pi.du.pct) : 0)) + (pi.du ? n(pi.du.perUnit) : 0);
+    }
+
+    // ---------- stock rules (step 3): replenishment, planned at each build for Budget and Forecast ----------
+    // StockRules: an element's rule, or a product's (for each of its elements, its quantities × the quantity per product).
+    //   Method: Minimum level (MinLevel) | Cover (CoverMonths of sales ahead, + BufferPct) | Monthly repeat (RepeatQty) | None
+    //   Supplier: @worst | @cheap | @fast | a SourceID.  Fallback: Order (buy a shortfall for the order) | Replenish
+    const ruleRows = (tb.StockRules ? tb.StockRules.rows : []).filter(r => r.RuleID && (r.ElementID || r.ProductID));
+    const ruleScen = (r, sc) => sc !== 'Actual' && (!r.Scenario || r.Scenario === 'All' || r.Scenario === sc);
+    const ruleCache = new Map();
+    /** the rule for an element in a scenario, in element units; an element's own rule comes before a product's */
+    const ruleFor = (el, sc) => {
+      const k = el + '|' + sc;
+      if (ruleCache.has(k)) return ruleCache.get(k);
+      let hit = null;
+      const mk = (r, per) => ({ id: r.RuleID, method: String(r.Method || 'None'), min: n(r.MinLevel) * per, months: n(r.CoverMonths), buffer: n(r.BufferPct),
+        repeat: n(r.RepeatQty) * per, supplier: r.Supplier || '@worst', fallback: String(r.Fallback || 'Order') });
+      const own = ruleRows.find(r => r.ElementID === el && ruleScen(r, sc));
+      if (own) hit = mk(own, 1);
+      else for (const r of ruleRows) {
+        if (!r.ProductID || !ruleScen(r, sc)) continue;
+        const nd = (needsOf(r.ProductID) || []).find(x => x.elementId === el);
+        if (nd) { hit = mk(r, nd.qty); break; }
+      }
+      ruleCache.set(k, hit);
+      return hit;
+    };
+    const landedAt = (s, q, d) => T.landedCost(s, rateOf, terms, d, unitAt(s, q)).landed;
+    const moqOf = s => { const b = (breaks.get(s.SourceID) || [])[0]; return b ? n(b.MinQty) : 0; };
+    const planned = [];   // replenishment purchases the rules plan: StockPurchases-like rows, Status Planned
+    const planSeq = { n: 0 };
+
+    // What each order takes from stock, element by element through time: orders in shipment-date order take the oldest
+    // lots delivered by then (FIFO); with a rule, a monthly review plans purchases, and a shortfall can be replenished.
     const alloc = new Map();   // orderID|repeat -> { bySupplier: Map(supplier -> GBP), short: Map(element -> units still to buy) }
-    if (purchases.length || openings.length) {
-      const demands = [];
+    if (purchases.length || openings.length || ruleRows.length) {
+      const byPool = new Map();   // scenario|version -> element -> demands [{ key, sh, qty, fulfil }]
       for (const o of tb.Orders.rows) {
         if (!o.ID || (o['Entry Status'] && o['Entry Status'] !== 'Active') || !o.RepCat || !n(o['Shipment Date'])) continue;
-        if (o.Type === 'Return' || String(o.Fulfil || '').trim().toLowerCase() === 'order') continue;   // returns, and orders bought for themselves
+        const fulfil = String(o.Fulfil || '').trim().toLowerCase();
+        if (o.Type === 'Return' || fulfil === 'order') continue;   // returns, and orders bought for themselves
         const needs = needsOf(o['Product ID']);
         if (!needs || !(n(o.Quantity) > 0)) continue;
         const step = stepOf(o['Order Freq']);
         const times = step ? Math.max(1, Math.round(n(o.Repeats)) || 1) : 1;
-        for (let k = 0; k < times; k++) demands.push({ key: `${o.ID}|${k}`, sc: o.RepCat, ver: o.Version || '', sh: T.addMonths(o['Shipment Date'], k * step), needs, units: n(o.Quantity) });
-      }
-      demands.sort((a, b) => a.sh - b.sh || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-      for (const d of demands) {
-        const pool = poolOf(d.sc, d.ver);
-        const bySupplier = new Map(), short = new Map();
-        let took = 0;
-        for (const nd of d.needs) {
-          let need = nd.qty * d.units;
-          for (const lot of pool.get(nd.elementId) || []) {
-            if (need <= 1e-9) break;
-            if (lot.date > d.sh || lot.left <= 1e-9) continue;
-            const q = Math.min(lot.left, need);
-            lot.left -= q; need -= q; took += q;
-            bySupplier.set(lot.supplier, (bySupplier.get(lot.supplier) || 0) + q * lot.unit);
+        const pk = o.RepCat + '|' + (o.Version || '');
+        if (!byPool.has(pk)) byPool.set(pk, new Map());
+        const els = byPool.get(pk);
+        for (let k = 0; k < times; k++) {
+          const sh = T.addMonths(o['Shipment Date'], k * step);
+          for (const nd of needs) {
+            if (!els.has(nd.elementId)) els.set(nd.elementId, []);
+            els.get(nd.elementId).push({ key: `${o.ID}|${k}`, sh, qty: nd.qty * n(o.Quantity), fulfil });
           }
-          short.set(nd.elementId, Math.max(0, need));
         }
-        if (took > 0) alloc.set(d.key, { bySupplier, short });
+      }
+      // pools with rules but no orders still get their reviews (Budget and Forecast, every version used)
+      const planPools = new Set(byPool.keys());
+      if (ruleRows.length) for (const sc of scenarios) if (sc !== 'Actual' && ![...planPools].some(k => k.startsWith(sc + '|'))) planPools.add(sc + '|');
+      const reviews = T.monthsBetween(planStart, planEnd);
+      for (const pk of planPools) {
+        const [sc, ver] = [pk.slice(0, pk.indexOf('|')), pk.slice(pk.indexOf('|') + 1)];
+        const pool = poolOf(sc, ver);
+        const els = byPool.get(pk) || new Map();
+        const elements = new Set(els.keys());
+        if (sc !== 'Actual') for (const r of ruleRows) {
+          if (!ruleScen(r, sc)) continue;
+          if (r.ElementID) elements.add(r.ElementID);
+          else for (const nd of needsOf(r.ProductID) || []) elements.add(nd.elementId);
+        }
+        for (const el of elements) {
+          const dem = (els.get(el) || []).sort((a, b) => a.sh - b.sh || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+          if (!pool.has(el)) pool.set(el, []);
+          const lots = pool.get(el);
+          const rule = ruleFor(el, sc);
+          const srcs = elementSources.get(el) || [];
+          /** plans a purchase of q units (at least the source's minimum order): ordered `od` (null = in time to arrive
+           *  by `arrive`, but not before the plan start) and arriving `arrive` (null = the order date + lead time) */
+          const plan = (q, od, arrive, why) => {
+            const s = T.chooseSource(srcs, rule ? rule.supplier : '@worst', q, (x, qq) => landedAt(x, qq, od ?? arrive));
+            if (!s) return null;
+            q = Math.ceil(Math.max(q, moqOf(s)) - 1e-9);
+            if (!(q > 0)) return null;
+            if (od === null) {
+              // in time for the shipment if the plan allows; otherwise ordered at the plan start, arriving after it
+              od = Math.max(planStart || -Infinity, arrive - n(s.LeadTime));
+              if (od + n(s.LeadTime) > arrive) { arrive = od + n(s.LeadTime); why += ' (arrives after the shipment date: the plan starts too late to order in time)'; }
+            }
+            if (arrive === null) arrive = od + n(s.LeadTime);
+            const row = { PurchaseID: 'PLAN-' + (++planSeq.n), Scenario: sc, Version: ver || null, Status: 'Planned', OrderDate: od, ElementID: el, SourceID: s.SourceID,
+              Qty: q, UnitCost: null, DeliveryDate: arrive, ProductID: null, Ref: rule ? 'Rule ' + rule.id : 'Replenish', Note: why };
+            planned.push(row);
+            const pi = purchaseInfo(row);
+            const lot = { date: arrive, left: q, unit: lotUnit(pi, sc), supplier: pi.part.supplier };
+            const at = lots.findIndex(l => l.date > arrive);
+            lots.splice(at < 0 ? lots.length : at, 0, lot);
+            return lot;
+          };
+          const leadOf = () => { const s = T.chooseSource(srcs, rule ? rule.supplier : '@worst', 0, (x, qq) => landedAt(x, qq, planStart)); return s ? n(s.LeadTime) : 0; };
+          const inStock = until => lots.reduce((t, l) => t + (l.date <= until ? l.left : 0), 0);
+          let i = 0;
+          const demandBetween = (a, b) => { let t = 0; for (let j = i; j < dem.length; j++) { if (dem[j].sh > b) break; if (dem[j].sh >= a) t += dem[j].qty; } return t; };
+          const reviewAt = t => {
+            if (!rule || !/^(minimum|cover|monthly)/i.test(rule.method)) return;
+            const L = leadOf(), arrive = t + L;
+            const proj = inStock(arrive) - demandBetween(t, arrive);
+            let q = 0, why = '';
+            if (/^minimum/i.test(rule.method)) { if (proj < rule.min) { q = rule.min - proj; why = `Below the minimum level of ${T.formatQty(rule.min)}`; } }
+            else if (/^cover/i.test(rule.method)) {
+              const target = demandBetween(arrive + 1, T.addMonths(arrive, Math.max(1, rule.months || 1))) * (1 + rule.buffer);
+              if (proj < target) { q = target - proj; why = `To cover ${rule.months || 1} month${(rule.months || 1) === 1 ? '' : 's'} of sales${rule.buffer ? ` + ${Math.round(rule.buffer * 100)}%` : ''}`; }
+            } else if (rule.repeat > 0) { q = rule.repeat; why = 'Monthly repeat'; }
+            if (q > 1e-9) plan(q, t, null, why);
+          };
+          const takeFor = d => {
+            let need = d.qty;
+            const a = alloc.get(d.key) || { bySupplier: new Map(), short: new Map() };
+            const take = lot => { const q = Math.min(lot.left, need); lot.left -= q; need -= q; a.bySupplier.set(lot.supplier, (a.bySupplier.get(lot.supplier) || 0) + q * lot.unit); };
+            for (const lot of lots) { if (need <= 1e-9) break; if (lot.date > d.sh || lot.left <= 1e-9) continue; take(lot); }
+            // short: replenish (the order's Supply is "Stock", or blank with a rule that says so; plans only), else buy for the order
+            const replenish = sc !== 'Actual' && (d.fulfil === 'stock' || (d.fulfil === '' && rule && /^replenish/i.test(rule.fallback)));
+            if (need > 1e-9 && replenish) {
+              const lot = plan(need, null, d.sh, `Short for order ${d.key.split('|')[0]}`);
+              if (lot) take(lot);
+            }
+            a.short.set(el, (a.short.get(el) || 0) + Math.max(0, need));
+            alloc.set(d.key, a);
+          };
+          let r = 0;
+          while (i < dem.length || (rule && r < reviews.length)) {
+            if (rule && r < reviews.length && (i >= dem.length || reviews[r] <= dem[i].sh)) { reviewAt(reviews[r]); r++; }
+            else { takeFor(dem[i]); i++; }
+          }
+        }
       }
     }
 
@@ -420,7 +525,7 @@ window.T = window.T || {};
     // Stock purchases: the supplier is owed the cost from delivery and paid on their terms (Section Stock, line Stock
     // purchases, Balance Creditors); the same cost goes into stock (Balance Stock), so there's no profit or loss until
     // it's sold. Import duty is paid to customs and is part of the stock's cost. Each scenario the purchase is in.
-    for (const p of purchases) {
+    for (const p of purchases.concat(planned)) {   // stored purchases, and those the stock rules planned (Status Planned)
       const pi = purchaseInfo(p);
       const name = elName.get(p.ElementID) || p.ElementID;
       for (const sc of purchaseScenarios(p)) {
@@ -579,7 +684,7 @@ window.T = window.T || {};
     }
 
     rows.sort((a, b) => String(a.Scenario).localeCompare(b.Scenario) || String(a.Version || '').localeCompare(b.Version || '') || a.Period - b.Period || String(a.Source).localeCompare(b.Source));
-    return { rows, warnings, counts };
+    return { rows, warnings, counts, planned };
   };
 
   /** Ledger rows converted into one currency for a report (fx from T.fxRates; blank Currency = base).

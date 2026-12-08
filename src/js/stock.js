@@ -14,8 +14,13 @@ window.T = window.T || {};
   T.STOCK_TABLES = {
     StockPurchases: ['PurchaseID', 'Scenario', 'Version', 'Status', 'OrderDate', 'ElementID', 'SourceID', 'Qty', 'UnitCost', 'Currency', 'DeliveryDate', 'ProductID', 'Ref', 'Note'],
     OpeningStock: ['OpeningID', 'ElementID', 'Qty', 'UnitCost', 'Currency', 'Note'],
-    SourcePrices: ['PriceID', 'SourceID', 'MinQty', 'Cost']
+    SourcePrices: ['PriceID', 'SourceID', 'MinQty', 'Cost'],
+    // replenishment (step 3): an element's rule, or a product's (for each of its elements)
+    StockRules: ['RuleID', 'ElementID', 'ProductID', 'Method', 'MinLevel', 'CoverMonths', 'BufferPct', 'RepeatQty', 'Supplier', 'Fallback', 'Scenario', 'Note']
   };
+  T.IDS.stockRule = { prefix: 'SR', width: 3 };
+  T.STOCK_METHODS = [['Minimum level', 'Keep at least a minimum level'], ['Cover', 'Cover months of sales ahead'], ['Monthly repeat', 'Buy a fixed quantity each month'], ['None', 'No regular buying (only what to do when short)']];
+  T.STOCK_FALLBACKS = [['Order', 'Buy the shortfall for the order'], ['Replenish', 'Replenish stock in time for the order']];
   T.IDS.stockPurchase = { prefix: 'SP', width: 4 };
   T.IDS.openingStock = { prefix: 'OS', width: 3 };
   T.IDS.sourcePrice = { prefix: 'PB', width: 4 };
@@ -28,6 +33,7 @@ window.T = window.T || {};
       'Stock purchases (by element), opening stock and supplier price breaks. Edit them in Antic > Stock and Antic > Products.');
     await store.ensureTable('Stock', 'OpeningStock', T.STOCK_TABLES.OpeningStock, null, null, 'Q');
     await store.ensureTable('Stock', 'SourcePrices', T.STOCK_TABLES.SourcePrices, null, null, 'X');
+    await store.ensureTable('Stock', 'StockRules', T.STOCK_TABLES.StockRules, null, null, 'AC');
     if (made) { try { await store.formatColumns('StockPurchases', { OrderDate: 'dd/mm/yyyy', DeliveryDate: 'dd/mm/yyyy' }); } catch (e) { /* cosmetic */ } }
     try {
       const d = await store.loadTables(['ElementSources', 'SourcePrices']);

@@ -352,10 +352,11 @@ T.screens = T.screens || {};
               field('Currency', h('select', { 'data-k': 'Currency', onchange: ev => { draft.Currency = ev.target.value; fillListPrice(); validate(); renderDetail(); } },
                 [...new Set([orderCur(draft), data.base, ...data.Fx.rows.map(r => r.Currency).filter(Boolean)])].map(c => h('option', { value: c, selected: orderCur(draft) === c }, c))),
                 { hint: 'From the customer’s terms; the order is kept in this currency' }),
-              field('Supply', choose('fulfil', [['', 'From stock first, then buy the rest'], ['Order', 'Bought for this order']], { onchange: ev => { draft.fulfil = ev.target.value; validate(); renderDetail(); } }),
+              field('Supply', choose('fulfil', [['', 'From stock first, then as the stock rule says'], ['Stock', 'From stock, replenishing if short'], ['Order', 'Bought for this order']], { onchange: ev => { draft.fulfil = ev.target.value; validate(); renderDetail(); } }),
                 { span: true, hint: draft.Type === 'Return' ? 'A return doesn’t go back into stock' : draft.fulfil === 'Order'
                   ? 'The elements are bought for this order, at the price break its quantity reaches, and paid on the suppliers’ terms'
-                  : 'Build model takes each element from stock delivered by the shipment date (oldest first, at the cost paid). What stock can’t cover is bought for this order.' }))),
+                  : draft.fulfil === 'Stock' ? 'Build model takes each element from stock delivered by the shipment date (oldest first, at the cost paid). If that’s not enough, a stock purchase is planned to arrive in time (Budget and Forecast).'
+                    : 'Build model takes each element from stock delivered by the shipment date (oldest first, at the cost paid). What stock can’t cover is bought for this order, or replenished if the element’s stock rule says so.' }))),
           // 3. Pricing
           h('section.card',
             h('h3', 'Pricing'),

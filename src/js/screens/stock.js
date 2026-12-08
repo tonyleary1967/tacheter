@@ -11,7 +11,7 @@ T.screens = T.screens || {};
   'use strict';
   const { h } = T;
   const SCENARIOS = ['Budget', 'Forecast', 'Actual'];
-  const BASE_TABLES = ['StockPurchases', 'OpeningStock', 'SourcePrices', 'ElementSources', 'Elements', 'Products', 'ProductElements',
+  const BASE_TABLES = ['StockPurchases', 'OpeningStock', 'SourcePrices', 'StockRules', 'ElementSources', 'Elements', 'Products', 'ProductElements',
     'Entities', 'AppliedFx', 'Fx', 'Orders', 'CommercialTerms', 'TermParameters', 'TermTypes', 'EntityContracts', 'DefaultTerms'];
   const ensure = async store => { await T.ensureTermTables(store); await T.ensureStockTables(store); };
   const today = () => T.dateToSerial(new Date());
@@ -220,6 +220,126 @@ T.screens = T.screens || {};
     }
   });
 
+  // ======================================================================= Rules (replenishment)
+  const ruleTarget = (r, data) => (r.ElementID ? elName(data, r.ElementID) : r.ProductID ? T.productLabel(data.productById.get(r.ProductID)) || r.ProductID : '');
+  const ruleText = (r, data) => {
+    const per = r.ProductID && !r.ElementID ? ' products' : '';
+    const how = r.Method === 'Minimum level' ? `Keep at least ${T.formatQty(r.MinLevel)}${per}`
+      : r.Method === 'Cover' ? `Cover ${T.formatQty(r.CoverMonths)} month${Number(r.CoverMonths) === 1 ? '' : 's'} of sales${T.num(r.BufferPct) ? ' + ' + T.formatPct(r.BufferPct, 0) : ''}`
+        : r.Method === 'Monthly repeat' ? `Buy ${T.formatQty(r.RepeatQty)}${per} a month` : 'No regular buying';
+    return `${how} · when short: ${r.Fallback === 'Replenish' ? 'replenish' : 'buy for the order'}`;
+  };
+  const rules = T.recordView({
+    table: 'StockRules', key: 'RuleID', idFmt: T.IDS.stockRule, noun: 'stock rule', listLabel: 'Stock rules',
+    tables: BASE_TABLES, ensure, duplicate: false,
+    searchPlaceholder: 'Search elements or products',
+    emptyText: 'A stock rule keeps an element (or each element of a product) in stock in the Budget and Forecast: Build model plans the purchases. Choose a rule, or add one with + New.',
+    prepare: prepareStock,
+    searchText: (r, data) => [r.RuleID, ruleTarget(r, data), r.Method, r.Note].join(' '),
+    sort: (a, b, data) => ruleTarget(a, data).localeCompare(ruleTarget(b, data)),
+    item: (r, data) => ({ title: ruleTarget(r, data), sub: `${r.RuleID} · ${ruleText(r, data)}`, badge: !r.Scenario || r.Scenario === 'All' ? 'Plans' : r.Scenario }),
+    defaults: () => ({ Kind: 'Element', Method: 'Minimum level', Supplier: '@worst', Fallback: 'Order', Scenario: 'All' }),
+    sections: [
+      { title: 'For', keys: ['Kind', 'ElementID', 'ProductID', 'Scenario'] },
+      { title: 'Keep in stock', keys: ['Method', 'MinLevel', 'CoverMonths', 'BufferPct', 'RepeatQty', 'Supplier'] },
+      { title: 'When an order is short', keys: ['Fallback', 'Note'] }
+    ],
+    fields: [
+      { k: 'Kind', label: 'Rule for', kind: 'select', virtual: true, required: true, rerender: true, show: d => !d.RuleID,
+        options: () => [['Element', 'An element'], ['Product', 'A product (each of its elements)']] },
+      { k: 'ElementID', label: 'Element', kind: 'select', rerender: true, span: true, show: d => (d.RuleID ? !!d.ElementID : d.Kind !== 'Product'),
+        options: data => data.elements.map(e => [e.ElementID, `${e.Name} (${e.Type || 'no type'})`]) },
+      { k: 'ProductID', label: 'Product', kind: 'select', rerender: true, span: true, show: d => (d.RuleID ? !d.ElementID && !!d.ProductID : d.Kind === 'Product'),
+        options: data => data.products.map(p => [p.ProductID, T.productLabel(p)]), hint: 'The rule applies to each of its elements, in the quantities one product needs. Stock is held by element, so an element shared with other products is kept for their sales too. An element’s own rule comes first.' },
+      { k: 'Scenario', label: 'Plans', kind: 'select', required: true, options: () => [['All', 'Budget and Forecast'], ['Budget', 'Budget only'], ['Forecast', 'Forecast only']],
+        hint: 'Actuals never plan purchases' },
+      { k: 'Method', label: 'Method', kind: 'select', required: true, rerender: true, span: true, options: () => T.STOCK_METHODS },
+      { k: 'MinLevel', label: 'Minimum level', kind: 'number', min: 0, affix: 'units', show: d => d.Method === 'Minimum level',
+        hint: d => `Reviewed on the 1st of each month: when the stock expected by the time a purchase could arrive is below this, buy back up to it${d.Kind === 'Product' || (d.RuleID && !d.ElementID) ? ' (in products)' : ''}` },
+      { k: 'CoverMonths', label: 'Months of cover', kind: 'number', int: true, min: 1, affix: 'months', show: d => d.Method === 'Cover',
+        hint: 'Reviewed monthly: keep enough stock for this many months of Budget or Forecast sales after the purchase arrives' },
+      { k: 'BufferPct', label: 'Buffer', kind: 'pct', min: 0, show: d => d.Method === 'Cover', hint: 'Extra on top of the sales covered' },
+      { k: 'RepeatQty', label: 'Quantity each month', kind: 'number', min: 0, affix: 'units', show: d => d.Method === 'Monthly repeat',
+        hint: d => `Ordered on the 1st of every month of the plan${d.Kind === 'Product' || (d.RuleID && !d.ElementID) ? ' (in products)' : ''}` },
+      { k: 'Supplier', label: 'Supplier', kind: 'select', required: true, span: true,
+        options: (data, d) => [...T.SOURCE_RULES, ...(d.ElementID && (d.RuleID || d.Kind !== 'Product') ? (data.sourcesByElement.get(d.ElementID) || []).map(s => [s.SourceID, sourceText(data, s)]) : [])],
+        hint: 'Each purchase is at least the supplier’s minimum order (its first price break), and costs the price break its quantity reaches' },
+      { k: 'Fallback', label: 'If an order needs more than is in stock', kind: 'select', required: true, span: true, options: () => T.STOCK_FALLBACKS,
+        hint: 'For orders whose Supply is “From stock first”. Replenish: a purchase is planned to arrive by the shipment date (Budget and Forecast).' },
+      { k: 'Note', label: 'Note', kind: 'text', span: true }
+    ],
+    heading: (d, data, isNew) => (isNew ? 'New stock rule' : ruleTarget(d, data) || d.RuleID),
+    validate(d, data, errors, val) {
+      const isProduct = d.RuleID ? !d.ElementID : d.Kind === 'Product';
+      if (isProduct && !d.ProductID) errors.ProductID = 'Choose a product';
+      if (!isProduct && !d.ElementID) errors.ElementID = 'Choose an element';
+      const need = { 'Minimum level': 'MinLevel', Cover: 'CoverMonths', 'Monthly repeat': 'RepeatQty' }[d.Method];
+      if (need && val(need) === null) errors[need] = errors[need] || 'Required';
+      const overlap = s => !s || s === 'All';
+      const clash = data.rows.find(r => r.RuleID !== d.RuleID && (isProduct ? r.ProductID === d.ProductID && !r.ElementID : r.ElementID === d.ElementID) && (overlap(r.Scenario) || overlap(d.Scenario) || r.Scenario === d.Scenario));
+      if (clash) errors[isProduct ? 'ProductID' : 'ElementID'] = `${clash.RuleID} already covers it for these plans`;
+    },
+    finalize(values, d) { if (d.Kind === 'Product' && !d.RuleID) values.ElementID = null; else if (!d.RuleID) values.ProductID = null; }
+  });
+
+  // ======================================================================= Planned (worked out as Build model would)
+  const plannedView = {
+    async mount(root, store) {
+      await ensure(store);
+      let data, plan = null, scenario = 'Budget';
+      async function load() {
+        data = await store.loadTables(BASE_TABLES);
+        data.base = (await store.readValues(['ReportingCurrency'])).ReportingCurrency || 'GBP';
+        prepareStock(data);
+      }
+      const bar = h('div.toolbar.stock-bar'), body = h('div');
+      root.replaceChildren(bar, body);
+      async function work() {
+        body.replaceChildren(h('p.loading', 'Working out the plan… (the same as Build model, without writing anything)'));
+        await new Promise(r => setTimeout(r, 30));
+        try {
+          const inputs = await T.readModelInputs(store);
+          plan = T.buildLedger(inputs).planned || [];
+          await load(); render();
+        } catch (e) { body.replaceChildren(h('p.status.bad', 'Couldn’t work it out: ' + (e.message || e))); }
+      }
+      async function firm(p) {
+        const s = data.sourceById.get(p.SourceID);
+        try {
+          const id = T.nextId(data.StockPurchases.rows.map(r => r.PurchaseID), T.IDS.stockPurchase.prefix, T.IDS.stockPurchase.width);
+          await store.addRows('StockPurchases', [{ PurchaseID: id, Scenario: p.Scenario, Version: p.Version, Status: 'Ordered', OrderDate: p.OrderDate, ElementID: p.ElementID,
+            SourceID: p.SourceID, Qty: p.Qty, UnitCost: null, Currency: s ? s.Currency || data.base : data.base, DeliveryDate: p.DeliveryDate, ProductID: null,
+            Ref: p.Ref ? `From ${p.Ref}` : 'Planned', Note: p.Note || null }]);
+          T.toast(`Firmed up as ${id}: it’s now a stock purchase you can edit`);
+          await work();
+        } catch (e) { T.toast('Couldn’t firm it up: ' + (e.message || e), 'bad'); }
+      }
+      function render() {
+        bar.replaceChildren(
+          h('div.segmented', ['Budget', 'Forecast'].map(s => h('button', { class: scenario === s ? 'on' : null, onclick: () => { scenario = s; render(); } }, s))),
+          h('button.small', { onclick: work }, plan ? 'Work it out again' : 'Work out planned purchases'),
+          h('span.spacer'));
+        if (!plan) { body.replaceChildren(h('p.hint', 'The stock rules plan purchases each time the model is built. Click Work out planned purchases to see them here, and Firm up any you want to place (it becomes an ordinary stock purchase).')); return; }
+        const list = plan.filter(p => p.Scenario === scenario).sort((a, b) => a.OrderDate - b.OrderDate);
+        let total = 0;
+        const rows = list.map(p => {
+          const s = data.sourceById.get(p.SourceID);
+          const c = T.purchaseCost(p, data.ctx); total += c.total || 0;
+          return h('tr', h('td', T.formatDate(p.OrderDate)), h('td', elName(data, p.ElementID)), h('td.num', T.formatQty(p.Qty)), h('td', data.supplierOf(s)),
+            h('td.num', T.formatMoney(c.total, 0, 'GBP')), h('td', T.formatDate(p.DeliveryDate)), h('td', p.Version || 'every version'), h('td', p.Note || ''),
+            h('td', h('button.small', { 'data-write': '', onclick: () => firm(p) }, 'Firm up')));
+        });
+        body.replaceChildren(h('section.card',
+          h('h3', `${list.length} planned purchase${list.length === 1 ? '' : 's'} in the ${scenario}`, h('span.muted.small', ` · ${T.formatMoney(total, 0, 'GBP')} landed`)),
+          list.length ? h('div.table-wrap', h('table.data.left-text', h('thead', h('tr', ['Order by', 'Element', 'Qty', 'Supplier', 'Cost £', 'Due', 'Version', 'Why', ''].map(x => h('th', x)))), h('tbody', rows)))
+            : h('p.empty.small', data.StockRules.rows.length ? 'Nothing to buy: the rules are met by the stock and purchases you have.' : 'No stock rules yet: add them under Rules.'),
+          h('p.hint', 'Planned purchases are in the model (cash flow and balance sheet) as soon as Build model runs. Firm one up to keep it whatever the rules or sales do later.')));
+      }
+      await load(); render();
+      return { isDirty: () => false };
+    }
+  };
+
   // ======================================================================= Position
   const position = {
     async mount(root, store) {
@@ -297,6 +417,8 @@ T.screens = T.screens || {};
   T.screens.stock = T.tabbedScreen([
     { id: 'position', label: 'Position', view: position },
     { id: 'purchases', label: 'Purchases', view: purchases },
+    { id: 'rules', label: 'Rules', view: rules },
+    { id: 'planned', label: 'Planned', view: plannedView },
     { id: 'opening', label: 'Opening stock', view: opening }
   ]);
 })(window.T);

@@ -162,7 +162,7 @@
     <header class="cover">
       <h1>Antic</h1>
       <div class="tagline">Business modelling and forecasting in Excel: user manual</div>
-      <div class="meta">Edition 2.8 · December 2026 · Covers the panel version of 8 December 2026</div>
+      <div class="meta">Edition 2.9 · December 2026 · Covers the panel version of 8 December 2026</div>
     </header>
 
     <div id="print-contents"><h2 style="page-break-before:auto">Contents</h2><ol></ol></div>
@@ -640,16 +640,30 @@
             <li><b>Scenario</b> (Budget, Forecast, Actual or All) and <b>Version</b> (blank = every version) say which plans the purchase belongs to. <b>Status</b> is Ordered or Received.</li>
             <li><b>Delivery date</b>: blank = the order date + the source's lead time.</li>
           </ul></li>
+        <li id="stock-rules"><b>Rules</b>: keep an element (or each element of a product) in stock in the Budget and Forecast. Build model plans the purchases.
+          <ul>
+            <li><b>Method</b>:
+              <ul>
+                <li><i>Keep at least a minimum level</i>: on the 1st of each month, if the stock expected by the time a purchase could arrive is below the minimum, buy back up to it.</li>
+                <li><i>Cover months of sales ahead</i>: keep enough for that many months of sales after the purchase arrives, plus a buffer %.</li>
+                <li><i>Buy a fixed quantity each month</i>.</li>
+                <li><i>No regular buying</i>: only says what to do when an order is short.</li>
+              </ul></li>
+            <li><b>Supplier</b>: worst case, cheapest for the quantity, shortest lead time, or a named source. Every purchase is at least the supplier's minimum order and costs the price break its quantity reaches, so larger, less frequent purchases show the saving from buying in volume.</li>
+            <li><b>If an order needs more than is in stock</b>: <i>Buy the shortfall for the order</i>, or <i>Replenish stock in time for the order</i>, which plans a purchase to arrive by its shipment date. If the plan starts too late to order in time, it arrives after the shipment and the plan says so.</li>
+            <li>A product's rule applies to each of its elements in the quantities one product needs. Stock is held by element, so stock of an element shared with other products serves their sales too. An element's own rule comes first.</li>
+          </ul></li>
+        <li><b>Planned</b>: click <span class="ui">Work out planned purchases</span> to see what the rules buy in the Budget or Forecast, with the order date, quantity, supplier, cost, delivery date and why. Planned purchases are in the model (cash flow, balance sheet) whenever it's built. <span class="ui">Firm up</span> turns one into an ordinary stock purchase you can edit, which then stays whatever the rules or sales do later.</li>
         <li><b>Opening stock</b>: each element's stock at the plan start, with its unit cost (blank = today's worst-case landed cost). If your products had an opening stock on the Products screen, the Position view offers to copy it to their elements.</li>
       </ul>
       <div class="box note" id="stock-model"><b class="lbl">How stock works in the model</b>
         <ul>
           <li><b>Buying stock</b>: the supplier is owed the cost from the delivery date and paid on their terms (deposit, payment days, end of month, settlement discount, days late). Import duty is paid to customs and becomes part of the stock's cost. The purchase isn't a cost in the P&amp;L: it's money turned into stock, shown under <i>Paid for stock</i> in the cash flow and as <b>Stock (at cost)</b> on the balance sheet.</li>
           <li><b>Selling from stock</b>: when an order ships, each element is taken from the stock delivered by then, oldest first, at the cost actually paid for it. That is its <i>Product cost</i> (shown with the account <i>From stock</i>), and stock goes down. No cash moves.</li>
-          <li><b>Not enough stock</b>: whatever stock can't cover is bought for that order, at the price break its quantity reaches, as before.</li>
+          <li><b>Not enough stock</b>: whatever stock can't cover is bought for that order, at the price break its quantity reaches, unless the order's Supply or the element's <a href="#stock-rules">stock rule</a> says to replenish.</li>
           <li><b>Opening stock</b> is in every scenario from the plan start, shown with equity as <i>Opening stock</i> (it isn't profit).</li>
           <li>Each scenario and version has its own stock: opening stock, plus the purchases in that scenario (or in All) for that version (or with no version). The <span class="ui">Cost price adjust</span> parameter changes Budget and Forecast purchases.</li>
-          <li>Returns don't go back into stock yet, and automatic replenishment comes in the next step.</li>
+          <li>Returns don't go back into stock yet.</li>
         </ul></div>
 
       <h3 id="orders">Orders</h3>
@@ -657,7 +671,7 @@
       <table>
         <tr><th>Card</th><th>What you enter</th></tr>
         <tr><td>Order</td><td>Type (Sale or Return) · Status (which sets the scenario) · Version · Order date · Frequency (Lump-Sum, Monthly or Quarterly) and Repeats · Description</td></tr>
-        <tr><td>Customer and product</td><td>Start typing to search: a product can be found by its SKU or its name. Quantity and currency: the order starts in the customer's currency and is kept in the currency chosen. The customer's terms are shown under their name. · <b>Supply</b>: <i>From stock first, then buy the rest</i> (the usual choice: see <a href="#stock-model">how stock works</a>) or <i>Bought for this order</i> (never from stock).</td></tr>
+        <tr><td>Customer and product</td><td>Start typing to search: a product can be found by its SKU or its name. Quantity and currency: the order starts in the customer's currency and is kept in the currency chosen. The customer's terms are shown under their name. · <b>Supply</b>: <i>From stock first, then as the stock rule says</i> (the usual choice: see <a href="#stock-model">how stock works</a>), <i>From stock, replenishing if short</i>, or <i>Bought for this order</i> (never from stock).</td></tr>
         <tr><td>Pricing</td><td>Cost per unit and list price (from the product; when the order's currency differs from the product's, the list price is converted at today's rate, kept with the order and can be changed) · <b>Discount</b>: <i>From the customer's terms</i>, or <i>Set for this order</i> (a %) · or <i>Override sell price</i>, which ignores any discount · Licence fee (per unit or %) · <b>Unit fee</b>: <i>From the customer's terms</i>, or <i>Set for this order</i> (per unit or %) · <b>Returns of unsold stock</b>: <i>From the customer's terms</i>, <i>Set for this order</i> (the % expected back and the return window in days) or <i>No returns</i>. Under each choice, the screen shows what the terms currently give.</td></tr>
         <tr><td>Dates</td><td>Delivery is the order date + the product lead time, unless you tick <i>Set the delivery date</i> · Ship after delivery (days). The strip below shows delivery, shipment, when the supplier is paid and when the customer pays.</td></tr>
       </table>
@@ -931,6 +945,7 @@
         <tr><td>2.6</td><td>08/12/2026</td><td>Commercial terms: each built-in type shows a fixed set of parameters (Charged as for Fee and Royalty), with checks as you type; older extra parameters are listed separately.</td></tr>
         <tr><td>2.7</td><td>08/12/2026</td><td>Stock (step 1): the Stock screen (position, purchases of elements or products, opening stock) and any number of price breaks per supplier source.</td></tr>
         <tr><td>2.8</td><td>08/12/2026</td><td>Stock (step 2): orders take stock first (oldest first, at the cost paid) and buy the rest at the price break reached; stock purchases paid on supplier terms; Stock on the balance sheet and cash flow; the order's Supply choice.</td></tr>
+        <tr><td>2.9</td><td>08/12/2026</td><td>Stock (step 3): stock rules (minimum level, months of cover, monthly repeat; replenish when short), planned purchases worked out at Build model, the Planned view with Firm up.</td></tr>
       </table>
       <p class="muted">To make a PDF, click <b>Print or save as PDF</b> at the top of the page and choose <i>Save as PDF</i> (or <i>Microsoft Print to PDF</i>) as the printer.</p>
     </section>
