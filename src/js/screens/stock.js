@@ -3,7 +3,9 @@
  *                  products the stock can make
  *   Purchases      stock purchases (StockPurchases), of one element or of a product (one row per element)
  *   Opening stock  each element's stock at the plan start (OpeningStock)
- * Orders don't draw on stock yet: that's step 2 of docs/stock-proposal.md. */
+ *   Rules          replenishment rules (StockRules)
+ *   Planned        the purchases Build model would plan, and what happened to each order whose Supply is "Stock"
+ * Orders draw on stock in the Ledger (ledger.js), not here. */
 window.T = window.T || {};
 T.screens = T.screens || {};
 
@@ -286,7 +288,7 @@ T.screens = T.screens || {};
   const plannedView = {
     async mount(root, store) {
       await ensure(store);
-      let data, plan = null, scenario = 'Budget';
+      let data, plan = null, supply = [], scenario = 'Budget';
       async function load() {
         data = await store.loadTables(BASE_TABLES);
         data.base = (await store.readValues(['ReportingCurrency'])).ReportingCurrency || 'GBP';
@@ -299,7 +301,9 @@ T.screens = T.screens || {};
         await new Promise(r => setTimeout(r, 30));
         try {
           const inputs = await T.readModelInputs(store);
-          plan = T.buildLedger(inputs).planned || [];
+          const res = T.buildLedger(inputs);
+          plan = res.planned || [];
+          supply = res.supply || [];
           await load(); render();
         } catch (e) { body.replaceChildren(h('p.status.bad', 'Couldn’t work it out: ' + (e.message || e))); }
       }
@@ -319,7 +323,28 @@ T.screens = T.screens || {};
           h('div.segmented', ['Budget', 'Forecast'].map(s => h('button', { class: scenario === s ? 'on' : null, onclick: () => { scenario = s; render(); } }, s))),
           h('button.small', { onclick: work }, plan ? 'Work it out again' : 'Work out planned purchases'),
           h('span.spacer'));
-        if (!plan) { body.replaceChildren(h('p.hint', 'The stock rules plan purchases each time the model is built. Click Work out planned purchases to see them here, and Firm up any you want to place (it becomes an ordinary stock purchase).')); return; }
+        if (!plan) { body.replaceChildren(h('p.hint', 'The stock rules, and orders whose Supply is “From stock, replenishing if short”, plan purchases each time the model is built. Click Work out planned purchases to see them here, with what happened to each of those orders, and Firm up any you want to place (it becomes an ordinary stock purchase).')); return; }
+        // orders whose Supply is "Stock": this scenario's, plus any that can't be planned (Actual, no scenario)
+        const qty = v => T.formatQty(Math.round(v * 100) / 100);
+        const sup = supply.filter(x => x.scenario === scenario || !['Budget', 'Forecast'].includes(x.scenario))
+          .sort((a, b) => (a.shipment || 0) - (b.shipment || 0) || String(a.id).localeCompare(String(b.id)));
+        const outcome = x => {
+          if (x.reasons.length) return x.reasons.join('. ');
+          if (!x.units) return 'Not in the stock calculation';
+          const parts = [];
+          if (x.fromStock > 1e-9) parts.push(`${qty(x.fromStock)} from stock`);
+          if (x.planned > 1e-9) parts.push(`${qty(x.planned)} from planned purchases`);
+          if (x.short > 1e-9) parts.push(`${qty(x.short)} bought for the order`);
+          return parts.join(', ') || '—';
+        };
+        const supplyCard = sup.length ? h('section.card',
+          h('h3', `Orders supplied from stock`, h('span.muted.small', ` · ${sup.length} with Supply “From stock, replenishing if short”`)),
+          h('div.table-wrap', h('table.data.left-text.wrap', h('thead', h('tr', ['Order', 'Ships', 'What happened (element units)'].map(x => h('th', x)))),
+            h('tbody', sup.map(x => h('tr',
+              h('td', h('strong', x.id), h('div.muted.small', [x.product, x.version || x.scenario].filter(Boolean).join(' · '))),
+              h('td', x.shipment ? T.formatDate(x.shipment) : ''),
+              h('td', { class: x.reasons.length ? 'warn-text' : null }, outcome(x))))))),
+          h('p.hint', 'Element units: the order’s quantity × the elements one product needs, over all its repeats. Planned purchases are rounded up to the supplier’s minimum order, so they can be more than the order needs.')) : null;
         const list = plan.filter(p => p.Scenario === scenario).sort((a, b) => a.OrderDate - b.OrderDate);
         let total = 0;
         const rows = list.map(p => {
@@ -329,11 +354,11 @@ T.screens = T.screens || {};
             h('td.num', T.formatMoney(c.total, 0, 'GBP')), h('td', T.formatDate(p.DeliveryDate)), h('td', p.Version || 'every version'), h('td', p.Note || ''),
             h('td', h('button.small', { 'data-write': '', onclick: () => firm(p) }, 'Firm up')));
         });
-        body.replaceChildren(h('section.card',
+        body.replaceChildren(...[supplyCard, h('section.card',
           h('h3', `${list.length} planned purchase${list.length === 1 ? '' : 's'} in the ${scenario}`, h('span.muted.small', ` · ${T.formatMoney(total, 0, 'GBP')} landed`)),
           list.length ? h('div.table-wrap', h('table.data.left-text', h('thead', h('tr', ['Order by', 'Element', 'Qty', 'Supplier', 'Cost £', 'Due', 'Version', 'Why', ''].map(x => h('th', x)))), h('tbody', rows)))
-            : h('p.empty.small', data.StockRules.rows.length ? 'Nothing to buy: the rules are met by the stock and purchases you have.' : 'No stock rules yet: add them under Rules.'),
-          h('p.hint', 'Planned purchases are in the model (cash flow and balance sheet) as soon as Build model runs. Firm one up to keep it whatever the rules or sales do later.')));
+            : h('p.empty.small', data.StockRules.rows.length || supply.length ? 'Nothing to buy: the stock and purchases you have cover the rules and orders.' : 'Nothing planned: there are no stock rules (add them under Rules) and no orders whose Supply is “From stock, replenishing if short”.'),
+          h('p.hint', 'Planned purchases are in the model (cash flow and balance sheet) as soon as Build model runs. Firm one up to keep it whatever the rules or sales do later.'))].filter(Boolean));
       }
       await load(); render();
       return { isDirty: () => false };
@@ -381,7 +406,7 @@ T.screens = T.screens || {};
               stat('On order', T.formatMoney(onOrderValue, 0, 'GBP'), 'Due after that date'),
               stat('Elements held', String(els.filter(e => pos.get(e).qty > 0).length)),
               stat('Products it can make', String(makes.length))),
-            h('p.hint', 'Sales don’t draw on stock yet (that comes next), so this is the stock bought, before sales.')),
+            h('p.hint', 'This is the stock you hold and have bought (opening stock and stock purchases), before sales take from it, and without planned purchases. To see what orders take and what is planned, use the Planned tab, or Build model and the Stock dashboard.')),
           h('section.card', h('h3', 'By element'),
             els.length ? h('div.table-wrap', h('table.data.left-text',
               h('thead', h('tr', ['Element', 'Opening', 'Received', 'In stock', 'Value (£)', 'On order', 'Next due'].map(x => h('th', x)))),

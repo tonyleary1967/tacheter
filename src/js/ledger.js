@@ -290,6 +290,27 @@ window.T = window.T || {};
     const alloc = new Map();   // orderID|repeat -> { bySupplier: Map(element+supplier -> { el, supplier, gbp, qty }), short: Map(element -> units still to buy) }
     // (an order whose Supply is "Stock" needs this too, even with no stock, purchases or rules yet: its shortfall is replenished)
     const stockOrders = tb.Orders.rows.some(o => String(o.Fulfil || '').trim().toLowerCase() === 'stock');
+    // what happened to each order whose Supply is "Stock" (shown on Stock → Planned): orderID -> { id, scenario, version,
+    //   product, units, fromStock, planned, short, reason }
+    const supply = new Map();
+    const supplyNote = (o, reason) => {
+      if (!supply.has(o.ID)) supply.set(o.ID, { id: o.ID, scenario: o.RepCat || o.Status || '', version: o.Version || '', product: o['Product Ordered'] || o['Product ID'] || '',
+        customer: o.Customer || '', shipment: n(o['Shipment Date']) || null, units: 0, fromStock: 0, planned: 0, short: 0, reasons: [] });
+      const x = supply.get(o.ID);
+      if (reason && !x.reasons.includes(reason)) x.reasons.push(reason);
+      return x;
+    };
+    for (const o of tb.Orders.rows) {
+      if (!o.ID || String(o.Fulfil || '').trim().toLowerCase() !== 'stock') continue;
+      if (o['Entry Status'] && o['Entry Status'] !== 'Active') { supplyNote(o, `Not active (${o['Entry Status']})`); continue; }
+      if (!o.RepCat) supplyNote(o, `Status “${o.Status || ''}” has no scenario`);
+      else if (o.RepCat === 'Actual') supplyNote(o, 'An Actual order: it takes what’s in stock, but nothing is planned for it (replenishment is for Budget and Forecast)');
+      if (!n(o['Shipment Date'])) supplyNote(o, 'No shipment date yet (recalculate the workbook)');
+      if (o.Type === 'Return') supplyNote(o, 'A return');
+      if (!(n(o.Quantity) > 0)) supplyNote(o, 'No quantity');
+      if (!needsOf(o['Product ID'])) supplyNote(o, 'The product has no elements with a source, so there’s nothing to take from stock');
+      supplyNote(o);
+    }
     if (purchases.length || openings.length || ruleRows.length || stockOrders) {
       const byPool = new Map();   // scenario|version -> element -> demands [{ key, sh, qty, fulfil }]
       for (const o of tb.Orders.rows) {
@@ -380,10 +401,16 @@ window.T = window.T || {};
             for (const lot of lots) { if (need <= 1e-9) break; if (lot.date > d.sh || lot.left <= 1e-9) continue; take(lot); }
             // short: replenish (the order's Supply is "Stock", or blank with a rule that says so; plans only), else buy for the order
             const replenish = sc !== 'Actual' && (d.fulfil === 'stock' || (d.fulfil === '' && rule && /^replenish/i.test(rule.fallback)));
+            const sn = d.fulfil === 'stock' ? supply.get(d.key.split('|')[0]) : null;
+            const fromLots = d.qty - need;
+            let got = 0;
             if (need > 1e-9 && replenish) {
+              const before = need;
               const lot = plan(need, null, d.sh, `Short for order ${d.key.split('|')[0]}`);
-              if (lot) take(lot);
+              if (lot) { take(lot); got = before - need; }
+              else if (sn && !sn.reasons.some(x => x.startsWith('No active source'))) sn.reasons.push(`No active source for ${elName.get(el) || el}, so its shortfall is bought for the order`);
             }
+            if (sn) { sn.units += d.qty; sn.fromStock += fromLots; sn.planned += got; sn.short += Math.max(0, need); }
             a.short.set(el, (a.short.get(el) || 0) + Math.max(0, need));
             alloc.set(d.key, a);
           };
@@ -705,7 +732,7 @@ window.T = window.T || {};
     }
 
     rows.sort((a, b) => String(a.Scenario).localeCompare(b.Scenario) || String(a.Version || '').localeCompare(b.Version || '') || a.Period - b.Period || String(a.Source).localeCompare(b.Source));
-    return { rows, warnings, counts, planned };
+    return { rows, warnings, counts, planned, supply: [...supply.values()] };
   };
 
   /** Ledger rows converted into one currency for a report (fx from T.fxRates; blank Currency = base).
