@@ -162,7 +162,7 @@
     <header class="cover">
       <h1>Antic</h1>
       <div class="tagline">Business modelling and forecasting in Excel: user manual</div>
-      <div class="meta">Edition 3.0 · December 2026 · Covers the panel version of 8 December 2026</div>
+      <div class="meta">Edition 3.2 · December 2026 · Covers the panel version of 9 December 2026</div>
     </header>
 
     <div id="print-contents"><h2 style="page-break-before:auto">Contents</h2><ol></ol></div>
@@ -630,9 +630,9 @@
       <div class="box warn"><b class="lbl">Check</b>A product with no elements, or whose elements have no active source, costs £0, so its price and every order for it show £0.</div>
 
       <h3 id="stock">Stock</h3>
-      <p>Stock is held by <b>element</b>, because elements are what suppliers sell: an envelope used by forty cards is one stock line. A product's stock is shown as how many the elements on hand <b>can make</b>. The Stock screen has three views.</p>
+      <p>Stock is held by <b>element</b>, because elements are what suppliers sell: an envelope used by forty cards is one stock line. A product's stock is shown as how many the elements on hand <b>can make</b>. The Stock screen has seven views.</p>
       <ul>
-        <li><b>Position</b>: choose a scenario, a version (or every version) and a date. For each element it shows the opening stock, what's been delivered by that date, what's in stock and its value at cost (landed, in GBP), and what's still on order with the next delivery date. Underneath are the products the stock can make. This view shows stock bought, before sales: the stock left after sales is on the balance sheet and the Reports screen after <span class="ui">Build model</span>.</li>
+        <li><b>Position</b>: choose a scenario, a version (or every version) and a date. For each element it shows the opening stock, what's been delivered by that date, what's in stock and its value at cost (landed, in GBP), and what's still on order with the next delivery date. Underneath are the products the stock can make. This view shows stock bought and adjusted (the <b>Adjusted</b> column), before sales: the stock left after sales is on the balance sheet and the Reports screen after <span class="ui">Build model</span>, and on the Stock-take view.</li>
         <li><b>Purchases</b>: <span class="ui">+ New</span> buys either <b>an element</b> or <b>a product</b>. A product purchase becomes one purchase per element, in the quantities that many products need (rounded up to whole units), with the product's SKU and quantity as the reference.
           <ul>
             <li><b>Supplier</b>: a rule (<i>Worst case: highest landed cost</i>, <i>Cheapest landed cost for this quantity</i> or <i>Shortest lead time</i>) picks the source when you save, or choose a source yourself. The list shows each source's lead time and first price break.</li>
@@ -654,6 +654,17 @@
             <li>A product's rule applies to each of its elements in the quantities one product needs. Stock is held by element, so stock of an element shared with other products serves their sales too. An element's own rule comes first.</li>
           </ul></li>
         <li><b>Planned</b>: click <span class="ui">Work out planned purchases</span> to see what the rules, and orders whose Supply is <i>From stock, replenishing if short</i>, buy in the Budget or Forecast, with the order date, quantity, supplier, cost, delivery date and why. Saving such an order adds nothing to Stock purchases: its replenishment appears here. Above the list, <b>Orders supplied from stock</b> shows each of those orders and what happened: how many element units came from stock, from planned purchases or were bought for the order, or why nothing was planned (an Actual order, no shipment date, a product with no elements, or an element with no active source). Planned purchases are in the model (cash flow, balance sheet) whenever it's built. <span class="ui">Firm up</span> turns one into an ordinary stock purchase you can edit, which then stays whatever the rules or sales do later.</li>
+        <li id="stock-take"><b>Stock-take</b>: compare what is really on the shelf with what the model says, and correct it.
+          <ol>
+            <li>Choose the <b>count date</b> (the count is the stock at the close of that day: that day's shipments are out, its deliveries are in), the scenario whose book stock you compare with (usually <b>Actual</b>) and the version.</li>
+            <li>Click <span class="ui">Work out book stock</span>. It works the model out as Build model does, without writing anything, and lists each element with its book quantity and cost. <i>With stock</i> lists the elements the book says you hold; <i>All elements</i> lists every element, to count stock the model doesn't know about.</li>
+            <li><span class="ui">🖨 Count sheet</span> prints a sheet for the people counting, with or without the book quantities.</li>
+            <li>Type the <b>counted</b> quantities. The variance in units and £ (at the book cost) shows as you type, with the totals lost and found. Elements left blank aren't counted and keep their book figure. Under <i>Count finished products</i>, a product counted adds its elements to their counts (its quantity × what one product needs): count loose elements as well under <i>Count elements</i>. You can also paste counts from a spreadsheet or scanner list: an element name, or a product SKU or name, then the quantity on each line.</li>
+            <li><b>Corrects</b> says which scenarios the count resets: <i>Actual and Forecast</i> (the usual choice: the Budget stays as it was set), Actual, Forecast, Budget or every scenario.</li>
+            <li><span class="ui">Save stock-take</span> writes one line per element counted. Saving again for the same date replaces them. <b>Saved stock-takes</b> lists them, with <span class="ui">Open</span> and <span class="ui">Delete</span>.</li>
+          </ol>
+          The count stores the quantity counted, not the difference. At each Build model the stock is reset to what was counted and the difference is worked out again, so if a purchase or order before the count is entered later, the stock after the count stays as counted and the variance changes instead. The saved list marks a stock-take whose book stock has changed since it was counted.</li>
+        <li><b>Adjustments</b>: add or remove stock with a reason, outside a stock-take: <i>Damaged</i>, <i>Lost or stolen</i>, <i>Obsolete (write-off)</i>, <i>Samples and promotion</i>, <i>Found</i> or <i>Other</i>. Negative units remove stock and positive units add it. A gain can have its own unit cost; blank uses the cost of the element's latest stock, or else its worst-case landed cost. <b>Corrects</b> works as for a stock-take. The saved stock-take lines are listed here too, under <i>Stock-take lines</i>.</li>
         <li><b>Opening stock</b>: each element's stock at the plan start, with its unit cost (blank = today's worst-case landed cost). If your products had an opening stock on the Products screen, the Position view offers to copy it to their elements.</li>
       </ul>
       <div class="box note" id="stock-model"><b class="lbl">How stock works in the model</b>
@@ -663,6 +674,7 @@
           <li><b>Not enough stock</b>: whatever stock can't cover is bought for that order, at the price break its quantity reaches, unless the order's Supply or the element's <a href="#stock-rules">stock rule</a> says to replenish.</li>
           <li><b>Opening stock</b> is in every scenario from the plan start, shown with equity as <i>Opening stock</i> (it isn't profit).</li>
           <li>Each scenario and version has its own stock: opening stock, plus the purchases in that scenario (or in All) for that version (or with no version). The <span class="ui">Cost price adjust</span> parameter changes Budget and Forecast purchases.</li>
+          <li><b>Stock-takes and adjustments</b>: a loss comes out of the oldest stock first, at what it cost; a gain is new stock on its date. Either is booked at cost as <i>Stock adjustments</i> under Cost of sales (no cash, no VAT), with its reason, and stock on the balance sheet goes down or up. Orders and stock rules after the date work from the corrected stock, so a count that finds stock missing brings purchases forward. A loss larger than the stock held is limited to the stock held, with a warning. Analysis has the measures <i>Stock adjustments</i>, <i>Element units adjusted</i> and <i>Shrinkage</i> (the net loss ÷ cost of sales from stock), and the dimension <i>Stock adjustment reason</i>.</li>
           <li>Returns don't go back into stock yet.</li>
         </ul></div>
 
@@ -963,6 +975,7 @@
         <tr><td>2.9</td><td>08/12/2026</td><td>Stock (step 3): stock rules (minimum level, months of cover, monthly repeat; replenish when short), planned purchases worked out at Build model, the Planned view with Firm up.</td></tr>
         <tr><td>3.0</td><td>08/12/2026</td><td>Stock (step 4): stock measures in Analysis (value, cover, turn, capital tied up, volume saving, slow-moving), the Element breakdown, the Stock dashboard, and cases that switch stock buying off. Ready-made reports now show each scenario's main version.</td></tr>
         <tr><td>3.1</td><td>09/12/2026</td><td>Orders with Supply <i>From stock, replenishing if short</i> are replenished even before there is any stock, purchase or rule; Stock → Planned shows what happened to each of them.</td></tr>
+        <tr><td>3.2</td><td>09/12/2026</td><td>Stock-takes and stock adjustments: the Stock-take and Adjustments views, the <i>Stock adjustments</i> line under Cost of sales, and the shrinkage measures.</td></tr>
       </table>
       <p class="muted">To make a PDF, click <b>Print or save as PDF</b> at the top of the page and choose <i>Save as PDF</i> (or <i>Microsoft Print to PDF</i>) as the printer.</p>
     </section>

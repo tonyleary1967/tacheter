@@ -22,7 +22,9 @@ window.T = window.T || {};
   T.LEDGER_COLUMNS = ['Scenario', 'Version', 'Source', 'SourceID', 'Section', 'Line', 'Account', 'Period', 'Amount', 'VAT', 'CashPeriod', 'Cash', 'Balance',
     'Case', 'Customer', 'CustomerType', 'Product', 'Quantity', 'Supplier', 'Status', 'SKU', 'Currency', 'Term', 'Family', 'Options',
     // stock (08/12/2026): the element a stock or cost row is for, and a purchase's saving against its first price break
-    'Element', 'Saving'];
+    'Element', 'Saving',
+    // stock-takes and adjustments (09/12/2026): the reason a Stock adjustments row was booked
+    'Adjustment'];
   T.BASE_CASE = 'Base';
   T.SECTIONS_PL = ['Revenue', 'Cost of sales', 'Payroll', 'Overheads', 'Finance', 'Other income'];
 
@@ -135,7 +137,7 @@ window.T = window.T || {};
         Case: caseName, Customer: r.Customer || null, CustomerType: r.CustomerType || null, Product: r.Product || null,
         Quantity: r.Quantity ? Math.round(r.Quantity * 1000) / 1000 : null, Supplier: r.Supplier || null, Status: r.Status || null, SKU: r.SKU || null,
         Currency: curOf(r.Currency), Term: r.Term || null, Family: r.Family || null, Options: r.Options || null,
-        Element: r.Element || null, Saving: r.Saving ? round2(r.Saving) : null
+        Element: r.Element || null, Saving: r.Saving ? round2(r.Saving) : null, Adjustment: r.Adjustment || null
       };
       if (row.Period === null) row.Period = row.CashPeriod;
       if (row.CashPeriod === null) row.CashPeriod = row.Period;
@@ -223,17 +225,25 @@ window.T = window.T || {};
     const switchedOff = k => v[k] !== undefined && v[k] !== null && v[k] !== '' && Number(v[k]) === 0;
     const purchasesOff = switchedOff('Stock|Purchases');
     const purchaseScenarios = p => (!p.Scenario || p.Scenario === 'All' ? scenarios : [p.Scenario]).filter(sc => !(purchasesOff && adjusted(sc) && p.Status !== 'Planned'));
-    /** opening stock's value per unit in GBP: its own cost, else the element's worst-case landed cost at the plan start */
-    const openingUnit = o => {
-      if (!blankV(o.UnitCost)) return n(o.UnitCost) * rateOf(o.Currency || base);
+    /** an element's worst-case landed cost per unit in GBP on a date (its active sources' first break) */
+    const worstLanded = (el, date) => {
       let worst = 0;
-      for (const s of elementSources.get(o.ElementID) || []) {
+      for (const s of elementSources.get(el) || []) {
         if (s.Status !== 'Active') continue;
-        const c = T.landedCost(s, rateOf, terms, planStart, unitAt(s, 0)).landed;
+        const c = T.landedCost(s, rateOf, terms, date, unitAt(s, 0)).landed;
         if (c > worst) worst = c;
       }
       return worst;
     };
+    /** opening stock's value per unit in GBP: its own cost, else the element's worst-case landed cost at the plan start */
+    const openingUnit = o => (!blankV(o.UnitCost) ? n(o.UnitCost) * rateOf(o.Currency || base) : worstLanded(o.ElementID, planStart));
+    // Stock-takes and adjustments (docs/stock-adjustment-proposal.md): Count rows hold the quantity counted at the close
+    // of their date, so the variance against book stock is worked out here at each build; Adjust rows are ± units.
+    const adjustRows = (tb.StockAdjustments ? tb.StockAdjustments.rows : []).filter(a => a.AdjustmentID && a.ElementID && n(a.Date) &&
+      (/^count/i.test(String(a.Kind || '')) ? !blankV(a.CountedQty) && n(a.CountedQty) >= 0 : n(a.Qty) !== 0));
+    const adjustResults = [];   // what each count or adjustment did, per pool: { id, scenario, version, elementId, date, kind, reason, book, counted, qty, gbp, capped }
+    // opts.bookAt = { date, scenario, version }: also return each element's book stock in that pool at the close of the date
+    const bookAt = opts.bookAt && n(opts.bookAt.date) ? { date: n(opts.bookAt.date), pool: (opts.bookAt.scenario || 'Actual') + '|' + (opts.bookAt.version || ''), items: new Map() } : null;
     const pools = new Map();   // scenario|version -> element -> lots [{ date, left, unit (GBP), supplier }]
     const poolOf = (sc, ver) => {
       const key = sc + '|' + ver;
@@ -311,7 +321,7 @@ window.T = window.T || {};
       if (!needsOf(o['Product ID'])) supplyNote(o, 'The product has no elements with a source, so there’s nothing to take from stock');
       supplyNote(o);
     }
-    if (purchases.length || openings.length || ruleRows.length || stockOrders) {
+    if (purchases.length || openings.length || ruleRows.length || stockOrders || adjustRows.length || bookAt) {
       const byPool = new Map();   // scenario|version -> element -> demands [{ key, sh, qty, fulfil }]
       for (const o of tb.Orders.rows) {
         if (!o.ID || (o['Entry Status'] && o['Entry Status'] !== 'Active') || !o.RepCat || !n(o['Shipment Date'])) continue;
@@ -335,6 +345,14 @@ window.T = window.T || {};
       // pools with rules but no orders still get their reviews (Budget and Forecast, every version used)
       const planPools = new Set(byPool.keys());
       if (ruleRows.length) for (const sc of scenarios) if (sc !== 'Actual' && ![...planPools].some(k => k.startsWith(sc + '|'))) planPools.add(sc + '|');
+      // stock-takes and adjustments: a named version's pool, else every pool of the scenario (or its no-version pool)
+      for (const a of adjustRows) for (const sc of scenarios) {
+        if (!T.adjustIn(a, sc)) continue;
+        if (!blankV(a.Version)) planPools.add(sc + '|' + a.Version);
+        else if (![...planPools].some(k => k.startsWith(sc + '|'))) planPools.add(sc + '|');
+      }
+      if (bookAt) planPools.add(bookAt.pool);
+      const adjustsFor = (sc, ver) => adjustRows.filter(a => T.adjustIn(a, sc) && (blankV(a.Version) || a.Version === ver));
       const reviews = T.monthsBetween(planStart, planEnd);
       for (const pk of planPools) {
         const [sc, ver] = [pk.slice(0, pk.indexOf('|')), pk.slice(pk.indexOf('|') + 1)];
@@ -346,6 +364,15 @@ window.T = window.T || {};
           if (r.ElementID) elements.add(r.ElementID);
           else for (const nd of needsOf(r.ProductID) || []) elements.add(nd.elementId);
         }
+        const poolAdjusts = new Map();   // element -> its counts and adjustments in this pool, by date (counts after adjustments on a day)
+        for (const a of adjustsFor(sc, ver)) {
+          elements.add(a.ElementID);
+          if (!poolAdjusts.has(a.ElementID)) poolAdjusts.set(a.ElementID, []);
+          poolAdjusts.get(a.ElementID).push(a);
+        }
+        for (const l of poolAdjusts.values()) l.sort((x, y) => n(x.Date) - n(y.Date) || (/^count/i.test(x.Kind) ? 1 : 0) - (/^count/i.test(y.Kind) ? 1 : 0) || (x.AdjustmentID < y.AdjustmentID ? -1 : 1));
+        const snap = bookAt && bookAt.pool === pk;
+        if (snap) for (const el of pool.keys()) elements.add(el);
         for (const el of elements) {
           const dem = (els.get(el) || []).sort((a, b) => a.sh - b.sh || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
           if (!pool.has(el)) pool.set(el, []);
@@ -414,11 +441,55 @@ window.T = window.T || {};
             a.short.set(el, (a.short.get(el) || 0) + Math.max(0, need));
             alloc.set(d.key, a);
           };
-          let r = 0;
-          while (i < dem.length || (rule && r < reviews.length)) {
-            if (rule && r < reviews.length && (i >= dem.length || reviews[r] <= dem[i].sh)) { reviewAt(reviews[r]); r++; }
-            else { takeFor(dem[i]); i++; }
+          // a stock-take or adjustment: a loss comes out of the lots oldest first (FIFO) at their cost, capped at the stock
+          // held; a gain is a new lot on the date, at its own cost, else the element's latest lot cost, else its worst case
+          const adjust = a => {
+            const date = n(a.Date), held = inStock(date), count = /^count/i.test(String(a.Kind || ''));
+            let delta = count ? n(a.CountedQty) - held : n(a.Qty);
+            const res = { id: a.AdjustmentID, scenario: sc, version: ver, elementId: el, date, kind: count ? 'Count' : 'Adjust',
+              reason: a.Reason || (count ? 'Stock-take' : 'Other'), countRef: a.CountRef || null, book: held, counted: count ? n(a.CountedQty) : null, qty: 0, gbp: 0, capped: false };
+            if (delta < -1e-9) {
+              if (-delta > held + 1e-9) { res.capped = true; delta = -held; }
+              let need = -delta, gbp = 0;
+              for (const lot of lots) {
+                if (need <= 1e-9) break;
+                if (lot.date > date || lot.left <= 1e-9) continue;
+                const q = Math.min(lot.left, need); lot.left -= q; need -= q; gbp += q * lot.unit;
+              }
+              res.qty = -(-delta - need); res.gbp = -gbp;
+            } else if (delta > 1e-9) {
+              let unit = null;
+              if (!blankV(a.UnitCost)) unit = n(a.UnitCost) * rateOf(a.Currency || base);
+              else for (const l of lots) if (l.date <= date && l.unit > 0) unit = l.unit;   // lots are in date order: the latest wins
+              if (unit === null) unit = worstLanded(el, date);
+              const lot = { date, left: delta, unit, supplier: null };
+              const at = lots.findIndex(l => l.date > date);
+              lots.splice(at < 0 ? lots.length : at, 0, lot);
+              res.qty = delta; res.gbp = delta * unit;
+            }
+            if (res.capped) warnings.push(`Stock adjustment ${a.AdjustmentID} (${sc}${ver ? ' ' + ver : ''}): removes more ${elName.get(el) || el} than was in stock, so only the ${T.formatQty ? T.formatQty(held) : held} held are written off`);
+            adjustResults.push(res);
+          };
+          const adj = poolAdjusts.get(el) || [];
+          let snapped = !(snap && bookAt.date);
+          const takeSnap = () => {
+            if (snapped) return; snapped = true;
+            let qty = 0, value = 0;
+            for (const l of lots) if (l.date <= bookAt.date && l.left > 1e-9) { qty += l.left; value += l.left * l.unit; }
+            bookAt.items.set(el, { qty, value });
+          };
+          // events in date order; on one day: the rule review, then shipments, then counts and adjustments (the close of the day)
+          let r = 0, j = 0;
+          while (i < dem.length || (rule && r < reviews.length) || j < adj.length) {
+            const tr = rule && r < reviews.length ? reviews[r] : Infinity;
+            const td = i < dem.length ? dem[i].sh : Infinity;
+            const ta = j < adj.length ? n(adj[j].Date) : Infinity;
+            if (!snapped && Math.min(tr, td, ta) > bookAt.date) takeSnap();
+            if (tr <= td && tr <= ta) { reviewAt(tr); r++; }
+            else if (td <= ta) { takeFor(dem[i]); i++; }
+            else { adjust(adj[j]); j++; }
           }
+          takeSnap();
         }
       }
     }
@@ -597,6 +668,13 @@ window.T = window.T || {};
       add({ Scenario: sc, Source: 'Stock', SourceID: o.OpeningID || o.ElementID, Section: 'Stock', Line: 'Opening stock', Account: elName.get(o.ElementID) || o.ElementID,
         Element: elName.get(o.ElementID) || o.ElementID, Quantity: n(o.Qty), Period: planStart, Amount: n(o.Qty) * openingUnit(o), Cash: 0, Balance: 'Stock', Currency: 'GBP' });
     }
+    // Stock-takes and adjustments: the variance at cost in and out of stock, against Cost of sales (no cash, no VAT)
+    for (const x of adjustResults) {
+      if (Math.abs(x.qty) < 1e-9) continue;
+      add({ Scenario: x.scenario, Version: x.version || null, Source: 'Stock', SourceID: x.id, Section: 'Cost of sales', Line: 'Stock adjustments', Account: 'Stock adjustments',
+        Element: elName.get(x.elementId) || x.elementId, Quantity: x.qty, Period: x.date, Amount: x.gbp, Cash: 0, Balance: 'Stock', Currency: 'GBP',
+        Status: x.kind, Adjustment: x.reason });
+    }
 
     // Periodic terms by period, counted from the plan start: accrued in each month, paid the given days after the period ends
     if (periodic.size) {
@@ -732,7 +810,8 @@ window.T = window.T || {};
     }
 
     rows.sort((a, b) => String(a.Scenario).localeCompare(b.Scenario) || String(a.Version || '').localeCompare(b.Version || '') || a.Period - b.Period || String(a.Source).localeCompare(b.Source));
-    return { rows, warnings, counts, planned, supply: [...supply.values()] };
+    return { rows, warnings, counts, planned, supply: [...supply.values()], adjustments: adjustResults,
+      book: bookAt ? { date: bookAt.date, pool: bookAt.pool, items: bookAt.items } : null };
   };
 
   /** Ledger rows converted into one currency for a report (fx from T.fxRates; blank Currency = base).

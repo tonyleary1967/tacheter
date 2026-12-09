@@ -58,13 +58,17 @@ window.T = window.T || {};
     stockTurn:      { label: 'Stock turn (times in the period)', kind: 'number', type: 'derived', needs: ['costOfSales', 'stockValue'], f: v => (v[1] > 0 ? -v[0] / v[1] : null) },
     capitalTied:    { label: 'Capital tied up in stock', kind: 'money', type: 'level',
       calc: (rs, p) => stockAt(rs, p.to) + rs.reduce((s, r) => s + (r.Section === 'Stock' && r.Balance === 'Creditors' ? (r.Period <= p.to ? (Number(r.Amount) || 0) + (Number(r.VAT) || 0) : 0) - (r.CashPeriod <= p.to ? Number(r.Cash) || 0 : 0) : 0), 0) },
-    slowStock:      { label: 'Slow-moving stock (unused 3 months)', kind: 'money', type: 'level', calc: (rs, p) => slowAt(rs, p.to, 3) }
+    slowStock:      { label: 'Slow-moving stock (unused 3 months)', kind: 'money', type: 'level', calc: (rs, p) => slowAt(rs, p.to, 3) },
+    // stock-takes and adjustments (09/12/2026): losses negative, gains positive, at cost
+    stockAdjust:    { label: 'Stock adjustments', kind: 'money', type: 'flow', calc: rs => sumIf(rs, 'Amount', r => r.Line === 'Stock adjustments') },
+    unitsAdjusted:  { label: 'Element units adjusted', kind: 'number', type: 'flow', calc: rs => sumIf(rs, 'Quantity', r => r.Line === 'Stock adjustments') },
+    shrinkage:      { label: 'Shrinkage (net loss ÷ cost of sales from stock)', kind: 'pct', type: 'derived', needs: ['stockAdjust', 'costFromStock'], f: v => (v[1] < 0 ? v[0] / v[1] : null) }
   };
   T.MEASURE_GROUPS = [
     ['Profit', ['revenue', 'sales', 'returns', 'discounts', 'costOfSales', 'grossProfit', 'grossMargin', 'payroll', 'overheads', 'finance', 'otherIncome', 'netProfit', 'netMargin']],
     ['Volume', ['units', 'avgPrice', 'orders']],
     ['Cash', ['cashIn', 'cashOut', 'netCash', 'closingBank', 'lowestBank', 'fundingNeed']],
-    ['Stock', ['stockValue', 'stockBought', 'costFromStock', 'costBought', 'unitsFromStock', 'unitsBought', 'shareFromStock', 'volumeSaving', 'stockDays', 'stockTurn', 'capitalTied', 'slowStock']]
+    ['Stock', ['stockValue', 'stockBought', 'costFromStock', 'costBought', 'unitsFromStock', 'unitsBought', 'shareFromStock', 'volumeSaving', 'stockDays', 'stockTurn', 'capitalTied', 'slowStock', 'stockAdjust', 'unitsAdjusted', 'shrinkage']]
   ];
   /** Measures that are a value at the end of a period, not an amount over it */
   T.isLevelMeasure = ms => ['balance', 'level'].includes((T.MEASURES[ms] || {}).type);
@@ -92,7 +96,7 @@ window.T = window.T || {};
   T.DIMENSIONS = {
     CustomerType: 'Customer type', Customer: 'Customer', Product: 'Product', SKU: 'Product SKU', Supplier: 'Supplier', Status: 'Order status',
     Section: 'P&L section', Line: 'Line / account group', Account: 'Account', Source: 'Source', Scenario: 'Scenario', Version: 'Version', Case: 'Case',
-    Term: 'Contract term', Family: 'Product family', Element: 'Element'
+    Term: 'Contract term', Family: 'Product family', Element: 'Element', Adjustment: 'Stock adjustment reason'
   };
 
   /** Variant options: a Ledger row's Options ("Size=Large; Finish=Gold") become fields "Opt:Size" and "Opt:Finish",

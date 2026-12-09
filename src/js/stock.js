@@ -3,6 +3,7 @@
  *   StockPurchases  one row per element bought for stock (a product bought for stock becomes one row per element)
  *   OpeningStock    each element's stock at the plan start
  *   SourcePrices    any number of Qty + Cost price breaks per element source
+ *   StockRules      replenishment rules;  StockAdjustments  stock-takes (counts) and ± adjustments
  * ElementSources' Q1/CostQ1 (and Q2/Q3) are kept as a copy of a source's first three breaks, so the workbook's
  * cost formulas (CostQ1GBP, LandedQ1GBP, the worst-case source, BaseCost) keep using the first break. */
 window.T = window.T || {};
@@ -16,7 +17,19 @@ window.T = window.T || {};
     OpeningStock: ['OpeningID', 'ElementID', 'Qty', 'UnitCost', 'Currency', 'Note'],
     SourcePrices: ['PriceID', 'SourceID', 'MinQty', 'Cost'],
     // replenishment (step 3): an element's rule, or a product's (for each of its elements)
-    StockRules: ['RuleID', 'ElementID', 'ProductID', 'Method', 'MinLevel', 'CoverMonths', 'BufferPct', 'RepeatQty', 'Supplier', 'Fallback', 'Scenario', 'Note']
+    StockRules: ['RuleID', 'ElementID', 'ProductID', 'Method', 'MinLevel', 'CoverMonths', 'BufferPct', 'RepeatQty', 'Supplier', 'Fallback', 'Scenario', 'Note'],
+    // stock-takes and adjustments (docs/stock-adjustment-proposal.md): Kind Count stores the quantity counted (the
+    // variance against the model's book stock is worked out at each build); Kind Adjust is a ± event with a reason
+    StockAdjustments: ['AdjustmentID', 'Date', 'Kind', 'ElementID', 'CountedQty', 'Qty', 'Reason', 'Scenario', 'Version', 'UnitCost', 'Currency', 'BookQty', 'CountRef', 'Note']
+  };
+  T.IDS.stockAdjustment = { prefix: 'SA', width: 4 };
+  T.ADJUST_REASONS = ['Stock-take', 'Damaged', 'Lost or stolen', 'Obsolete (write-off)', 'Samples and promotion', 'Found', 'Other'];
+  /** Which scenarios a stock-take or adjustment corrects. Blank means Actual and Forecast (Budget stays as set). */
+  T.ADJUST_SCENARIOS = [['Actual and Forecast', 'Actual and Forecast (recommended)'], ['Actual', 'Actual only'], ['Forecast', 'Forecast only'], ['Budget', 'Budget only'], ['All', 'Every scenario']];
+  T.adjustIn = (a, scenario) => {
+    const s = String(a.Scenario || '').trim();
+    if (!s || /^actual and forecast$/i.test(s)) return scenario === 'Actual' || scenario === 'Forecast';
+    return s === 'All' || s === scenario;
   };
   T.IDS.stockRule = { prefix: 'SR', width: 3 };
   /** Case parameters (Parameter cases screen): switch stock buying off in Budget and Forecast, to compare holding stock with
@@ -40,6 +53,8 @@ window.T = window.T || {};
     await store.ensureTable('Stock', 'OpeningStock', T.STOCK_TABLES.OpeningStock, null, null, 'Q');
     await store.ensureTable('Stock', 'SourcePrices', T.STOCK_TABLES.SourcePrices, null, null, 'X');
     await store.ensureTable('Stock', 'StockRules', T.STOCK_TABLES.StockRules, null, null, 'AC');
+    const madeAdj = await store.ensureTable('Stock', 'StockAdjustments', T.STOCK_TABLES.StockAdjustments, null, null, 'AP');
+    if (madeAdj) { try { await store.formatColumns('StockAdjustments', { Date: 'dd/mm/yyyy' }); } catch (e) { /* cosmetic */ } }
     if (made) { try { await store.formatColumns('StockPurchases', { OrderDate: 'dd/mm/yyyy', DeliveryDate: 'dd/mm/yyyy' }); } catch (e) { /* cosmetic */ } }
     try {
       const d = await store.loadTables(['ElementSources', 'SourcePrices']);
@@ -151,6 +166,14 @@ window.T = window.T || {};
       const c = T.purchaseCost(p, ctx);
       add({ id: p.PurchaseID, elementId: p.ElementID, date: c.delivery, qty: num(p.Qty), kind: 'Purchase', status: p.Status || 'Ordered', unitGBP: c.landed || 0, sourceId: p.SourceID });
     }
+    // ± adjustments (not counts: a count's effect depends on sales, which only the model works out); a loss is a
+    // negative entry, valued here at its own cost or the element's opening cost (the model takes it FIFO)
+    for (const a of tb.StockAdjustments || []) {
+      if (!a.ElementID || /^count/i.test(String(a.Kind || '')) || !num(a.Qty) || !num(a.Date) || !T.adjustIn(a, scenario) || (version && a.Version && a.Version !== version)) continue;
+      const u = num(a.UnitCost);
+      add({ id: a.AdjustmentID, elementId: a.ElementID, date: num(a.Date), qty: num(a.Qty), kind: 'Adjust', status: 'Received',
+        unitGBP: u !== null ? u * ctx.rateOf(a.Currency || ctx.base || 'GBP') : (ctx.openingCost ? ctx.openingCost(a.ElementID) : 0) });
+    }
     for (const l of lots.values()) l.sort((a, b) => (a.date ?? -Infinity) - (b.date ?? -Infinity));
     return lots;
   };
@@ -159,8 +182,9 @@ window.T = window.T || {};
   T.stockPosition = function (lots, asOf) {
     const out = new Map();
     for (const [el, list] of lots) {
-      const r = { opening: 0, received: 0, onOrder: 0, qty: 0, value: 0, next: null };
+      const r = { opening: 0, received: 0, adjusted: 0, onOrder: 0, qty: 0, value: 0, next: null };
       for (const l of list) {
+        if (l.kind === 'Adjust') { if (l.date <= asOf) { r.adjusted += l.qty; r.qty += l.qty; r.value += l.qty * l.unitGBP; } continue; }
         if (l.kind === 'Opening') r.opening += l.qty;
         else if (l.date !== null && l.date <= asOf) r.received += l.qty;
         else { r.onOrder += l.qty; if (l.date !== null && (r.next === null || l.date < r.next)) r.next = l.date; continue; }

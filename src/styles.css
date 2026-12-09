@@ -443,3 +443,10 @@ table.setup-check td .badge { margin: 1px 4px 1px 0; display: inline-block; }
 .warn-text { color: #a15c00; }
 table.data.wrap td { white-space: normal; vertical-align: top; }
 table.data.wrap td:last-child { min-width: 12em; }
+
+/* Stock-take: counted quantity inputs */
+input.count-input { width: 6.5em; text-align: right; }
+table.count-table td { vertical-align: top; }
+label.scope-pick select { min-width: 13em; }
+.toolbar.wrap-bar { flex-wrap: wrap; row-gap: 6px; }
+.toolbar.wrap-bar input[type=search] { flex: 1 1 10em; min-width: 8em; }
