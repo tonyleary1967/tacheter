@@ -267,6 +267,19 @@ window.T = window.T || {};
       });
     }
 
+    /** The column letter a table starts in (null if there's no such table) */
+    async tableColumn(tableName) {
+      return Excel.run(async ctx => {
+        const t = ctx.workbook.tables.getItemOrNullObject(tableName);
+        await ctx.sync();
+        if (t.isNullObject) return null;
+        const r = t.getRange().load('address');
+        await ctx.sync();
+        const m = String(r.address).split('!').pop().match(/^\$?([A-Z]+)/);
+        return m ? m[1] : null;
+      });
+    }
+
     /** Defines workbook names, replacing any existing definition: { name: '=formula' } */
     async setNames(map) {
       return Excel.run(async ctx => {

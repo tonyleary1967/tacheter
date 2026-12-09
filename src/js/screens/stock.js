@@ -231,7 +231,7 @@ T.screens = T.screens || {};
     const how = r.Method === 'Minimum level' ? `Keep at least ${T.formatQty(r.MinLevel)}${per}`
       : r.Method === 'Cover' ? `Cover ${T.formatQty(r.CoverMonths)} month${Number(r.CoverMonths) === 1 ? '' : 's'} of sales${T.num(r.BufferPct) ? ' + ' + T.formatPct(r.BufferPct, 0) : ''}`
         : r.Method === 'Monthly repeat' ? `Buy ${T.formatQty(r.RepeatQty)}${per} a month` : 'No regular buying';
-    return `${how} · when short: ${r.Fallback === 'Replenish' ? 'replenish' : 'buy for the order'}`;
+    return `${how} · when short: ${r.Fallback === 'Replenish' ? 'replenish' : 'buy for the order'}${T.num(r.LossPct) !== null ? ` · loss ${T.formatPct(r.LossPct, 1)} a year` : ''}`;
   };
   const rules = T.recordView({
     table: 'StockRules', key: 'RuleID', idFmt: T.IDS.stockRule, noun: 'stock rule', listLabel: 'Stock rules',
@@ -245,7 +245,7 @@ T.screens = T.screens || {};
     defaults: () => ({ Kind: 'Element', Method: 'Minimum level', Supplier: '@worst', Fallback: 'Order', Scenario: 'All' }),
     sections: [
       { title: 'For', keys: ['Kind', 'ElementID', 'ProductID', 'Scenario'] },
-      { title: 'Keep in stock', keys: ['Method', 'MinLevel', 'CoverMonths', 'BufferPct', 'RepeatQty', 'Supplier'] },
+      { title: 'Keep in stock', keys: ['Method', 'MinLevel', 'CoverMonths', 'BufferPct', 'RepeatQty', 'Supplier', 'LossPct'] },
       { title: 'When an order is short', keys: ['Fallback', 'Note'] }
     ],
     fields: [
@@ -268,6 +268,8 @@ T.screens = T.screens || {};
       { k: 'Supplier', label: 'Supplier', kind: 'select', required: true, span: true,
         options: (data, d) => [...T.SOURCE_RULES, ...(d.ElementID && (d.RuleID || d.Kind !== 'Product') ? (data.sourcesByElement.get(d.ElementID) || []).map(s => [s.SourceID, sourceText(data, s)]) : [])],
         hint: 'Each purchase is at least the supplier’s minimum order (its first price break), and costs the price break its quantity reaches' },
+      { k: 'LossPct', label: 'Planned loss a year', kind: 'pct', min: 0,
+        hint: 'Optional: the share of this stock lost in a year (damage, theft, waste), written off at each month end in the plans. Blank = the business parameter Stock loss (planned).' },
       { k: 'Fallback', label: 'If an order needs more than is in stock', kind: 'select', required: true, span: true, options: () => T.STOCK_FALLBACKS,
         hint: 'For orders whose Supply is “From stock first”. Replenish: a purchase is planned to arrive by the shipment date (Budget and Forecast).' },
       { k: 'Note', label: 'Note', kind: 'text', span: true }

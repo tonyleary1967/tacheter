@@ -20,7 +20,9 @@ window.T = window.T || {};
     {
       title: 'Trading (revenue and cost of sales)', items: [
         { ref: 'SP_Adjust', label: 'Sell price adjust', kind: 'pct', signed: true, help: 'Adjusts all product sell prices: changes revenue and gross margin' },
-        { ref: 'CP_Adjust', label: 'Cost price adjust', kind: 'pct', signed: true, help: 'Adjusts all product costs: changes direct costs and gross margin' }
+        { ref: 'CP_Adjust', label: 'Cost price adjust', kind: 'pct', signed: true, help: 'Adjusts all product costs: changes direct costs and gross margin' },
+        { ref: 'StockLossPct', label: 'Stock loss (planned)', kind: 'pct', optional: true,
+          help: 'A year’s loss of stock held (damage, theft, waste) in the Budget and Forecast. At the end of each month, stock held × this ÷ 12 is written off at cost as “Stock adjustments” (oldest stock first), and stock rules buy it back. A stock rule can have its own rate.' }
       ]
     },
     {

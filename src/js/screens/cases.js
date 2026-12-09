@@ -58,6 +58,7 @@ T.screens = T.screens || {};
         caseParams = T.CASE_PARAMS.concat(tp.params, sp);
         paramByRef.clear();
         Object.assign(base, tp.base, Object.fromEntries(sp.map(p => [p.ref, p.base])));
+        if (T.readStockLoss) { try { await T.ensureStockTables(store); } catch (e) { /* older workbook */ } const loss = await T.readStockLoss(store); if (loss !== null) base[T.STOCK_LOSS_NAME] = loss; }
       }
       const valuesOf = id => data.CaseValues.rows.filter(r => r.CaseID === id);
 

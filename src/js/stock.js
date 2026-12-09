@@ -17,7 +17,8 @@ window.T = window.T || {};
     OpeningStock: ['OpeningID', 'ElementID', 'Qty', 'UnitCost', 'Currency', 'Note'],
     SourcePrices: ['PriceID', 'SourceID', 'MinQty', 'Cost'],
     // replenishment (step 3): an element's rule, or a product's (for each of its elements)
-    StockRules: ['RuleID', 'ElementID', 'ProductID', 'Method', 'MinLevel', 'CoverMonths', 'BufferPct', 'RepeatQty', 'Supplier', 'Fallback', 'Scenario', 'Note'],
+    // LossPct (09/12/2026): the rule's own planned stock loss % a year (blank = the business parameter StockLossPct)
+    StockRules: ['RuleID', 'ElementID', 'ProductID', 'Method', 'MinLevel', 'CoverMonths', 'BufferPct', 'RepeatQty', 'Supplier', 'Fallback', 'Scenario', 'Note', 'LossPct'],
     // stock-takes and adjustments (docs/stock-adjustment-proposal.md): Kind Count stores the quantity counted (the
     // variance against the model's book stock is worked out at each build); Kind Adjust is a ± event with a reason
     StockAdjustments: ['AdjustmentID', 'Date', 'Kind', 'ElementID', 'CountedQty', 'Qty', 'Reason', 'Scenario', 'Version', 'UnitCost', 'Currency', 'BookQty', 'CountRef', 'Note']
@@ -36,7 +37,9 @@ window.T = window.T || {};
    *  buying for each order. 1 = as entered (the base), 0 = off. Read by T.buildLedger. */
   T.STOCK_CASE_PARAMS = [
     { ref: 'Stock|Rules', label: 'Stock rules (1 = on, 0 = off)', kind: 'number', group: 'Stock', base: 1 },
-    { ref: 'Stock|Purchases', label: 'Stored stock purchases in plans (1 = on, 0 = off)', kind: 'number', group: 'Stock', base: 1 }
+    { ref: 'Stock|Purchases', label: 'Stored stock purchases in plans (1 = on, 0 = off)', kind: 'number', group: 'Stock', base: 1 },
+    // the business parameter StockLossPct; a case's value replaces it and every rule's own rate (base read by the Cases screen)
+    { ref: 'StockLossPct', label: 'Stock loss % a year (replaces every rate)', kind: 'pct', group: 'Stock', base: 0 }
   ];
   T.STOCK_METHODS = [['Minimum level', 'Keep at least a minimum level'], ['Cover', 'Cover months of sales ahead'], ['Monthly repeat', 'Buy a fixed quantity each month'], ['None', 'No regular buying (only what to do when short)']];
   T.STOCK_FALLBACKS = [['Order', 'Buy the shortfall for the order'], ['Replenish', 'Replenish stock in time for the order']];
@@ -53,14 +56,43 @@ window.T = window.T || {};
     await store.ensureTable('Stock', 'OpeningStock', T.STOCK_TABLES.OpeningStock, null, null, 'Q');
     await store.ensureTable('Stock', 'SourcePrices', T.STOCK_TABLES.SourcePrices, null, null, 'X');
     await store.ensureTable('Stock', 'StockRules', T.STOCK_TABLES.StockRules, null, null, 'AC');
+    try { await store.ensureColumns('StockRules', ['LossPct']); } catch (e) { /* view only: the model treats it as blank */ }
     const madeAdj = await store.ensureTable('Stock', 'StockAdjustments', T.STOCK_TABLES.StockAdjustments, null, null, 'AP');
     if (madeAdj) { try { await store.formatColumns('StockAdjustments', { Date: 'dd/mm/yyyy' }); } catch (e) { /* cosmetic */ } }
+    await T.ensureStockLossName(store);
     if (made) { try { await store.formatColumns('StockPurchases', { OrderDate: 'dd/mm/yyyy', DeliveryDate: 'dd/mm/yyyy' }); } catch (e) { /* cosmetic */ } }
     try {
       const d = await store.loadTables(['ElementSources', 'SourcePrices']);
       const adds = T.breaksToMigrate(d.ElementSources.rows, d.SourcePrices.rows);
       if (adds.length) await store.addRows('SourcePrices', adds);
     } catch (e) { /* not allowed here (view only): T.priceBreaks reads the old columns meanwhile */ }
+  };
+
+  /** The business parameter StockLossPct: a named cell above StockAdjustments (the name follows the cell if columns
+   *  are inserted). Created once, with a label, when the name is missing; blank reads as 0. */
+  T.STOCK_LOSS_NAME = 'StockLossPct';
+  T.ensureStockLossName = async function (store) {
+    try {
+      const mock = !!(store.values && typeof store.values === 'object');   // the browser preview's sample data
+      let exists;
+      if (mock) exists = T.STOCK_LOSS_NAME in (store.names || {}) || T.STOCK_LOSS_NAME in store.values;
+      else { try { await store.readValues([T.STOCK_LOSS_NAME]); exists = true; } catch (e) { exists = false; } }
+      if (exists) return true;
+      const col = (store.tableColumn ? await store.tableColumn('StockAdjustments') : null) || 'AP';
+      // set-up, like ensureTable: allowed whatever the user's role
+      const run = T.unguarded || (fn => fn());
+      await run(async () => {
+        await store.writeCells([{ s: 'Stock', a: `${col}2`, v: 'Stock loss % a year (Budget and Forecast; edit in Antic › Business parameters)', i: true },
+          { s: 'Stock', a: `${col}3`, v: 0, nf: '0.0%', b: true }]);
+        await store.ensureNames({ [T.STOCK_LOSS_NAME]: `='Stock'!$${col}$3` });
+      });
+      return true;
+    } catch (e) { return false; }   // view only: the model reads it as 0
+  };
+  /** The parameter's value, or null when the workbook doesn't have it */
+  T.readStockLoss = async function (store) {
+    try { const v = (await store.readValues([T.STOCK_LOSS_NAME]))[T.STOCK_LOSS_NAME]; return v === '' || v === null || v === undefined ? 0 : Number(v) || 0; }
+    catch (e) { return null; }
   };
 
   // ---------- price breaks ----------

@@ -8,7 +8,12 @@ T.screens = T.screens || {};
 
   T.screens.parameters = {
     async mount(root, store) {
-      const items = T.PARAMETER_GROUPS.flatMap(g => g.items);
+      // optional parameters live outside the Dashboard (StockLossPct is on the Stock sheet): left out if the workbook lacks them
+      if (T.ensureStockTables) { try { await T.ensureStockTables(store); } catch (e) { /* view only or older workbook */ } }
+      const missing = new Set();
+      for (const it of T.PARAMETER_GROUPS.flatMap(g => g.items)) if (it.optional) { try { await store.readValues([it.ref]); } catch (e) { missing.add(it.ref); } }
+      const groups = T.PARAMETER_GROUPS.map(g => Object.assign({}, g, { items: g.items.filter(it => !missing.has(it.ref)) }));
+      const items = groups.flatMap(g => g.items);
       const refs = items.map(i => i.ref).concat(Object.keys(T.PARAMETER_PAIRS));
       const [values, fx] = await Promise.all([store.readValues(refs), store.loadTables(['Fx'])]);
       const currencies = fx.Fx.rows.map(r => r.Currency).filter(Boolean);
@@ -77,7 +82,7 @@ T.screens = T.screens || {};
 
       function render() {
         T.clear(form);
-        for (const g of T.PARAMETER_GROUPS) {
+        for (const g of groups) {
           form.append(h('section.card',
             h('h2', g.title),
             g.items.map(it => h('div.param-row',

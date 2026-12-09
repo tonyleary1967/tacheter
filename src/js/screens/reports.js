@@ -28,6 +28,8 @@ T.screens = T.screens || {};
     for (const n of TERM_TABLES) { try { Object.assign(tables, await store.loadTables([n])); } catch (e) { /* not there */ } }
     await step('Reading parameters…');
     const values = await store.readValues(PARAMS);
+    // the planned stock loss (a name on the Stock sheet, so older workbooks may lack it)
+    if (T.readStockLoss) { const loss = await T.readStockLoss(store); values[T.STOCK_LOSS_NAME] = loss || 0; }
     return { tables, values };
   };
 

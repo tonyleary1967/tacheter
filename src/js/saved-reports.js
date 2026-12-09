@@ -87,21 +87,24 @@ window.T = window.T || {};
       { key: 'stocksupplier', name: 'Stock bought and volume saving by supplier', stock: true, def: def({
         measures: ['stockBought', 'volumeSaving', 'costBought'], by: 'Supplier', view: view(false, true, true, true, 'bar') }) },
       { key: 'stockcase', name: 'Holding stock or buying for orders, by case', stock: true, def: def({
-        measures: ['grossProfit', 'volumeSaving', 'capitalTied', 'lowestBank'], by: 'Case', view: view(false, true, true, true, 'bar') }) }
+        measures: ['grossProfit', 'volumeSaving', 'capitalTied', 'lowestBank'], by: 'Case', view: view(false, true, true, true, 'bar') }) },
+      // stock-takes and adjustments (09/12/2026): Actual and the main plan side by side is a case for the user; this is the main scenario
+      { key: 'stockadjust', name: 'Stock adjustments by reason', stock: true, def: def({
+        measures: ['stockAdjust', 'unitsAdjusted', 'shrinkage'], by: 'Adjustment', view: view(false, true, true, true, 'bar') }) }
     ];
   };
 
   /** Adds the ready-made reports that aren't there yet (by name) and an Overview dashboard. Returns counts. */
   T.addStandardReports = async function (store, scenarios, mainVersion) {
     let saved = await T.loadSaved(store);
-    const ids = {};
+    const ids = {}, fresh = new Set();
     let added = 0;
     for (const s of T.standardReports(scenarios, mainVersion || {})) {
       const existing = saved.reports.find(r => r.name.toLowerCase() === s.name.toLowerCase());
       if (existing) { ids[s.key] = existing.id; continue; }
       ids[s.key] = await T.saveReport(store, saved, null, s.name, s.def);
       saved = await T.loadSaved(store);
-      added++;
+      added++; fresh.add(s.key);
     }
     let dashboard = false;
     if (!saved.dashboards.some(d => d.name.toLowerCase() === 'overview')) {
@@ -114,8 +117,15 @@ window.T = window.T || {};
       saved = await T.loadSaved(store);
       await T.saveDashboard(store, saved, { id: null, name: 'Stock', description: 'Ready-made: stock value, capital tied up, volume saving, days of cover, slow-moving stock, by element, supplier and case. Edit to change.',
         items: [{ report: ids.stockhead, size: 'wide' }, { report: ids.stocktrend, size: 'wide' }, { report: ids.stockelement, size: 'normal' },
-          { report: ids.stocksupplier, size: 'normal' }, { report: ids.stockcase, size: 'wide' }] });
+          { report: ids.stocksupplier, size: 'normal' }, { report: ids.stockcase, size: 'wide' }, { report: ids.stockadjust, size: 'wide' }] });
       dashboard = true;
+    } else {
+      // a Stock dashboard made before 09/12/2026: add the adjustments chart when its report is new
+      const sd = saved.dashboards.find(d => d.name.toLowerCase() === 'stock');
+      if (fresh.has('stockadjust') && !sd.items.some(it => it.report === ids.stockadjust)) {
+        await T.saveDashboard(store, saved, Object.assign({}, sd, { items: sd.items.concat([{ report: ids.stockadjust, size: 'wide' }]) }));
+        dashboard = true;
+      }
     }
     return { added, dashboard };
   };

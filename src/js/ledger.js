@@ -279,7 +279,7 @@ window.T = window.T || {};
       if (ruleCache.has(k)) return ruleCache.get(k);
       let hit = null;
       const mk = (r, per) => ({ id: r.RuleID, method: String(r.Method || 'None'), min: n(r.MinLevel) * per, months: n(r.CoverMonths), buffer: n(r.BufferPct),
-        repeat: n(r.RepeatQty) * per, supplier: r.Supplier || '@worst', fallback: String(r.Fallback || 'Order') });
+        repeat: n(r.RepeatQty) * per, supplier: r.Supplier || '@worst', fallback: String(r.Fallback || 'Order'), loss: blankV(r.LossPct) ? null : n(r.LossPct) });
       const own = ruleRows.find(r => r.ElementID === el && ruleScen(r, sc));
       if (own) hit = mk(own, 1);
       else for (const r of ruleRows) {
@@ -290,6 +290,17 @@ window.T = window.T || {};
       ruleCache.set(k, hit);
       return hit;
     };
+    // Planned stock loss (Budget and Forecast): a year's rate of the stock held, written off at each month end, FIFO.
+    // The business parameter StockLossPct, or a rule's own LossPct; a case that changes StockLossPct replaces both.
+    const lossCase = n(v.StockLossPct) !== n(baseV.StockLossPct);
+    const lossRate = (el, sc) => {
+      if (sc === 'Actual') return 0;
+      if (lossCase) return Math.max(0, n(v.StockLossPct));
+      const r = ruleFor(el, sc);
+      return Math.max(0, r && r.loss !== null ? r.loss : n(v.StockLossPct));
+    };
+    const lossOn = n(v.StockLossPct) > 0 || ruleRows.some(r => n(r.LossPct) > 0);
+    const monthEnds = T.monthsBetween(planStart, planEnd).map(m => T.addMonths(m, 1) - 1);
     const landedAt = (s, q, d) => T.landedCost(s, rateOf, terms, d, unitAt(s, q)).landed;
     const moqOf = s => { const b = (breaks.get(s.SourceID) || [])[0]; return b ? n(b.MinQty) : 0; };
     const planned = [];   // replenishment purchases the rules plan: StockPurchases-like rows, Status Planned
@@ -344,7 +355,7 @@ window.T = window.T || {};
       }
       // pools with rules but no orders still get their reviews (Budget and Forecast, every version used)
       const planPools = new Set(byPool.keys());
-      if (ruleRows.length) for (const sc of scenarios) if (sc !== 'Actual' && ![...planPools].some(k => k.startsWith(sc + '|'))) planPools.add(sc + '|');
+      if (ruleRows.length || lossOn) for (const sc of scenarios) if (sc !== 'Actual' && ![...planPools].some(k => k.startsWith(sc + '|'))) planPools.add(sc + '|');
       // stock-takes and adjustments: a named version's pool, else every pool of the scenario (or its no-version pool)
       for (const a of adjustRows) for (const sc of scenarios) {
         if (!T.adjustIn(a, sc)) continue;
@@ -372,7 +383,7 @@ window.T = window.T || {};
         }
         for (const l of poolAdjusts.values()) l.sort((x, y) => n(x.Date) - n(y.Date) || (/^count/i.test(x.Kind) ? 1 : 0) - (/^count/i.test(y.Kind) ? 1 : 0) || (x.AdjustmentID < y.AdjustmentID ? -1 : 1));
         const snap = bookAt && bookAt.pool === pk;
-        if (snap) for (const el of pool.keys()) elements.add(el);
+        if (snap || (lossOn && sc !== 'Actual')) for (const el of pool.keys()) elements.add(el);
         for (const el of elements) {
           const dem = (els.get(el) || []).sort((a, b) => a.sh - b.sh || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
           if (!pool.has(el)) pool.set(el, []);
@@ -478,15 +489,34 @@ window.T = window.T || {};
             for (const l of lots) if (l.date <= bookAt.date && l.left > 1e-9) { qty += l.left; value += l.left * l.unit; }
             bookAt.items.set(el, { qty, value });
           };
-          // events in date order; on one day: the rule review, then shipments, then counts and adjustments (the close of the day)
-          let r = 0, j = 0;
-          while (i < dem.length || (rule && r < reviews.length) || j < adj.length) {
+          // planned loss at each month end: the stock held × the year's rate ÷ 12, out of the oldest lots
+          const rate = lossRate(el, sc);
+          const losses = rate > 0 ? monthEnds : [];
+          const loseAt = d => {
+            const held = inStock(d);
+            let need = held * rate / 12, gbp = 0;
+            if (need <= 1e-9) return;
+            const want = need;
+            for (const lot of lots) {
+              if (need <= 1e-9) break;
+              if (lot.date > d || lot.left <= 1e-9) continue;
+              const q = Math.min(lot.left, need); lot.left -= q; need -= q; gbp += q * lot.unit;
+            }
+            adjustResults.push({ id: 'Planned loss', scenario: sc, version: ver, elementId: el, date: d, kind: 'Loss', reason: 'Planned loss', countRef: null,
+              book: held, counted: null, qty: -(want - need), gbp: -gbp, capped: false });
+          };
+          // events in date order; on one day: the rule review, then shipments, the month-end loss, then counts and
+          // adjustments (the close of the day)
+          let r = 0, j = 0, lz = 0;
+          while (i < dem.length || (rule && r < reviews.length) || j < adj.length || lz < losses.length) {
             const tr = rule && r < reviews.length ? reviews[r] : Infinity;
             const td = i < dem.length ? dem[i].sh : Infinity;
+            const tl = lz < losses.length ? losses[lz] : Infinity;
             const ta = j < adj.length ? n(adj[j].Date) : Infinity;
-            if (!snapped && Math.min(tr, td, ta) > bookAt.date) takeSnap();
-            if (tr <= td && tr <= ta) { reviewAt(tr); r++; }
-            else if (td <= ta) { takeFor(dem[i]); i++; }
+            if (!snapped && Math.min(tr, td, tl, ta) > bookAt.date) takeSnap();
+            if (tr <= td && tr <= tl && tr <= ta) { reviewAt(tr); r++; }
+            else if (td <= tl && td <= ta) { takeFor(dem[i]); i++; }
+            else if (tl <= ta) { loseAt(tl); lz++; }
             else { adjust(adj[j]); j++; }
           }
           takeSnap();
