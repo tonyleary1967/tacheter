@@ -355,7 +355,7 @@ T.screens = T.screens || {};
               field('Supply', choose('fulfil', [['', 'From stock first, then as the stock rule says'], ['Stock', 'From stock, replenishing if short'], ['Order', 'Bought for this order']], { onchange: ev => { draft.fulfil = ev.target.value; validate(); renderDetail(); } }),
                 { span: true, hint: draft.Type === 'Return' ? 'A return doesn’t go back into stock' : draft.fulfil === 'Order'
                   ? 'The elements are bought for this order, at the price break its quantity reaches, and paid on the suppliers’ terms'
-                  : draft.fulfil === 'Stock' ? 'Build model takes each element from stock delivered by the shipment date (oldest first, at the cost paid). If that’s not enough, a stock purchase is planned to arrive in time (Budget and Forecast).'
+                  : draft.fulfil === 'Stock' ? 'Build model takes each element from stock delivered by the shipment date (oldest first, at the cost paid). If that’s not enough, a stock purchase is planned to arrive in time (Budget and Forecast only; an Actual order isn’t replenished). Nothing is added to Stock purchases when you save: the planned purchase shows on Stock → Planned and in the model after Build model, and you can Firm it up there.'
                     : 'Build model takes each element from stock delivered by the shipment date (oldest first, at the cost paid). What stock can’t cover is bought for this order, or replenished if the element’s stock rule says so.' }))),
           // 3. Pricing
           h('section.card',

@@ -288,7 +288,9 @@ window.T = window.T || {};
     // What each order takes from stock, element by element through time: orders in shipment-date order take the oldest
     // lots delivered by then (FIFO); with a rule, a monthly review plans purchases, and a shortfall can be replenished.
     const alloc = new Map();   // orderID|repeat -> { bySupplier: Map(element+supplier -> { el, supplier, gbp, qty }), short: Map(element -> units still to buy) }
-    if (purchases.length || openings.length || ruleRows.length) {
+    // (an order whose Supply is "Stock" needs this too, even with no stock, purchases or rules yet: its shortfall is replenished)
+    const stockOrders = tb.Orders.rows.some(o => String(o.Fulfil || '').trim().toLowerCase() === 'stock');
+    if (purchases.length || openings.length || ruleRows.length || stockOrders) {
       const byPool = new Map();   // scenario|version -> element -> demands [{ key, sh, qty, fulfil }]
       for (const o of tb.Orders.rows) {
         if (!o.ID || (o['Entry Status'] && o['Entry Status'] !== 'Active') || !o.RepCat || !n(o['Shipment Date'])) continue;
