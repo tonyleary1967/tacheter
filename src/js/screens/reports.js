@@ -7,7 +7,7 @@ T.screens = T.screens || {};
   'use strict';
   const { h } = T;
   const INPUT_TABLES = ['Orders', 'Overheads', 'Accounts', 'AccountGroups', 'Employees', 'Funding', 'Scenarios', 'Entities', 'AppliedFx', 'Cases', 'CaseValues', 'Products', 'ProductElements', 'ElementSources', 'Elements'];
-  const TERM_TABLES = ['CommercialTerms', 'TermParameters', 'TermTypes', 'EntityContracts', 'DefaultTerms', 'StockPurchases', 'OpeningStock', 'SourcePrices', 'StockRules', 'StockAdjustments'];   // optional: older workbooks may lack them
+  const TERM_TABLES = ['CommercialTerms', 'TermParameters', 'TermTypes', 'EntityContracts', 'DefaultTerms', 'StockPurchases', 'OpeningStock', 'SourcePrices', 'StockRules', 'StockAdjustments', 'ElementTypes'];   // optional: older workbooks may lack them
   const PARAMS = ['_PlanStart', 'Plan_End', 'OPENING_BANK', 'VatRate', 'SP_Adjust', 'CP_Adjust', 'OOC_Adjust', 'Mktg_Adjust',
     '_DebtorDelay', '_CreditorDelay', 'Factor_OnDelivery', 'Factor_OnSettlement', 'MarketingSpendPct', 'Pay_Adjust', '_NIEmployer', '_NIEmployerRate', 'ReportingCurrency'];
   const BUILT = "'Ledger'!F2", PRINT = "'Ledger'!F3";

@@ -206,8 +206,12 @@ window.T = window.T || {};
     // Stock is held per element, in lots: opening stock, then purchases by delivery date. Orders take it oldest first
     // (FIFO), each lot at its landed cost in GBP (net × the cost adjustment, plus import duty), per scenario and version.
     const blankV = x => x === null || x === undefined || x === '';
-    const purchases = (tb.StockPurchases ? tb.StockPurchases.rows : []).filter(p => p.PurchaseID && p.ElementID && n(p.Qty) > 0 && n(p.OrderDate) && srcById.get(p.SourceID));
-    const openings = (tb.OpeningStock ? tb.OpeningStock.rows : []).filter(o => o.ElementID && n(o.Qty) > 0);
+    // elements that aren't stock (a licence charge, a fee) are always bought for the order: their stock rows are ignored
+    const stocked = T.stockedTest ? T.stockedTest(tb.Elements ? tb.Elements.rows : [], tb.ElementTypes ? tb.ElementTypes.rows : []) : () => true;
+    const ignoredStock = [];
+    const keepStocked = (r, what) => { if (stocked(r.ElementID)) return true; ignoredStock.push({ what, id: r[{ purchase: 'PurchaseID', opening: 'OpeningID', adjustment: 'AdjustmentID', rule: 'RuleID' }[what]], elementId: r.ElementID }); return false; };
+    const purchases = (tb.StockPurchases ? tb.StockPurchases.rows : []).filter(p => p.PurchaseID && p.ElementID && n(p.Qty) > 0 && n(p.OrderDate) && srcById.get(p.SourceID) && keepStocked(p, 'purchase'));
+    const openings = (tb.OpeningStock ? tb.OpeningStock.rows : []).filter(o => o.ElementID && n(o.Qty) > 0 && keepStocked(o, 'opening'));
     const elName = new Map((tb.Elements ? tb.Elements.rows : []).map(e => [e.ElementID, e.Name]));
     const elementSources = new Map();
     for (const s of srcById.values()) { if (!elementSources.has(s.ElementID)) elementSources.set(s.ElementID, []); elementSources.get(s.ElementID).push(s); }
@@ -240,7 +244,7 @@ window.T = window.T || {};
     // Stock-takes and adjustments (docs/stock-adjustment-proposal.md): Count rows hold the quantity counted at the close
     // of their date, so the variance against book stock is worked out here at each build; Adjust rows are ± units.
     const adjustRows = (tb.StockAdjustments ? tb.StockAdjustments.rows : []).filter(a => a.AdjustmentID && a.ElementID && n(a.Date) &&
-      (/^count/i.test(String(a.Kind || '')) ? !blankV(a.CountedQty) && n(a.CountedQty) >= 0 : n(a.Qty) !== 0));
+      (/^count/i.test(String(a.Kind || '')) ? !blankV(a.CountedQty) && n(a.CountedQty) >= 0 : n(a.Qty) !== 0) && keepStocked(a, 'adjustment'));
     const adjustResults = [];   // what each count or adjustment did, per pool: { id, scenario, version, elementId, date, kind, reason, book, counted, qty, gbp, capped }
     // opts.bookAt = { date, scenario, version }: also return each element's book stock in that pool at the close of the date
     const bookAt = opts.bookAt && n(opts.bookAt.date) ? { date: n(opts.bookAt.date), pool: (opts.bookAt.scenario || 'Actual') + '|' + (opts.bookAt.version || ''), items: new Map() } : null;
@@ -270,7 +274,7 @@ window.T = window.T || {};
     // StockRules: an element's rule, or a product's (for each of its elements, its quantities × the quantity per product).
     //   Method: Minimum level (MinLevel) | Cover (CoverMonths of sales ahead, + BufferPct) | Monthly repeat (RepeatQty) | None
     //   Supplier: @worst | @cheap | @fast | a SourceID.  Fallback: Order (buy a shortfall for the order) | Replenish
-    const ruleRows = switchedOff('Stock|Rules') ? [] : (tb.StockRules ? tb.StockRules.rows : []).filter(r => r.RuleID && (r.ElementID || r.ProductID));
+    const ruleRows = switchedOff('Stock|Rules') ? [] : (tb.StockRules ? tb.StockRules.rows : []).filter(r => r.RuleID && (r.ElementID || r.ProductID) && (!r.ElementID || keepStocked(r, 'rule')));
     const ruleScen = (r, sc) => sc !== 'Actual' && (!r.Scenario || r.Scenario === 'All' || r.Scenario === sc);
     const ruleCache = new Map();
     /** the rule for an element in a scenario, in element units; an element's own rule comes before a product's */
@@ -330,6 +334,7 @@ window.T = window.T || {};
       if (o.Type === 'Return') supplyNote(o, 'A return');
       if (!(n(o.Quantity) > 0)) supplyNote(o, 'No quantity');
       if (!needsOf(o['Product ID'])) supplyNote(o, 'The product has no elements with a source, so there’s nothing to take from stock');
+      else if (!needsOf(o['Product ID']).some(nd => stocked(nd.elementId))) supplyNote(o, 'All its elements are charges that aren’t stocked, so they’re bought for the order');
       supplyNote(o);
     }
     if (purchases.length || openings.length || ruleRows.length || stockOrders || adjustRows.length || bookAt) {
@@ -348,6 +353,7 @@ window.T = window.T || {};
         for (let k = 0; k < times; k++) {
           const sh = T.addMonths(o['Shipment Date'], k * step);
           for (const nd of needs) {
+            if (!stocked(nd.elementId)) continue;   // a charge: bought for the order
             if (!els.has(nd.elementId)) els.set(nd.elementId, []);
             els.get(nd.elementId).push({ key: `${o.ID}|${k}`, sh, qty: nd.qty * n(o.Quantity), fulfil });
           }
@@ -373,7 +379,7 @@ window.T = window.T || {};
         if (sc !== 'Actual') for (const r of ruleRows) {
           if (!ruleScen(r, sc)) continue;
           if (r.ElementID) elements.add(r.ElementID);
-          else for (const nd of needsOf(r.ProductID) || []) elements.add(nd.elementId);
+          else for (const nd of needsOf(r.ProductID) || []) if (stocked(nd.elementId)) elements.add(nd.elementId);
         }
         const poolAdjusts = new Map();   // element -> its counts and adjustments in this pool, by date (counts after adjustments on a day)
         for (const a of adjustsFor(sc, ver)) {
@@ -840,7 +846,7 @@ window.T = window.T || {};
     }
 
     rows.sort((a, b) => String(a.Scenario).localeCompare(b.Scenario) || String(a.Version || '').localeCompare(b.Version || '') || a.Period - b.Period || String(a.Source).localeCompare(b.Source));
-    return { rows, warnings, counts, planned, supply: [...supply.values()], adjustments: adjustResults,
+    return { rows, warnings, counts, planned, supply: [...supply.values()], adjustments: adjustResults, ignoredStock,
       book: bookAt ? { date: bookAt.date, pool: bookAt.pool, items: bookAt.items } : null };
   };
 

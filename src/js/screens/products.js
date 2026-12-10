@@ -277,11 +277,11 @@ T.screens = T.screens || {};
             };
           }
         } else if (id === null) {
-          draft = { ElementID: null, Type: typeFilter || '', Name: '', Description: '', Status: 'Active', sources: [] };
+          draft = { ElementID: null, Type: typeFilter || '', Name: '', Description: '', Status: 'Active', Stocked: '', sources: [] };
         } else {
           const e = data.Elements.rows.find(r => r.ElementID === id);
           draft = {
-            ElementID: e.ElementID, Type: str(e.Type), Name: str(e.Name), Description: str(e.Description), Status: str(e.Status),
+            ElementID: e.ElementID, Type: str(e.Type), Name: str(e.Name), Description: str(e.Description), Status: str(e.Status), Stocked: str(e.Stocked),
             sources: (data.sourcesByElement.get(id) || []).map(s => Object.assign({ SourceID: s.SourceID, SupplierID: str(s.SupplierID), Currency: str(s.Currency), Status: str(s.Status) },
               Object.fromEntries(SRC_NUMS.map(k => [k, str(s[k])])),
               { breaks: (data.breaks.get(s.SourceID) || []).map(b => ({ PriceID: b.PriceID, qty: str(b.MinQty), cost: str(b.Cost) })) }))
@@ -525,6 +525,26 @@ T.screens = T.screens || {};
       }
 
       // ----- element -----
+      /** Held in stock or not (a licence charge, a fee): the element's own choice, else its type's, which can be changed here */
+      function stockField() {
+        const types = data.ElementTypes ? data.ElementTypes.rows : [];
+        const typeOn = T.typeStocked(types, draft.Type);
+        const hasCol = !!(data.ElementTypes && (data.ElementTypes.columns || []).includes('Stocked'));
+        const own = draft.Stocked === 'Yes' ? true : draft.Stocked === 'No' ? false : typeOn;
+        const toggle = draft.Type && hasCol ? h('button.link', { 'data-write': '', onclick: async () => {
+          const to = typeOn ? 'No' : 'Yes';
+          if (!(await T.confirm(`Make every “${draft.Type}” element ${to === 'No' ? 'not stocked (bought for each order)' : 'held in stock'}, unless the element says otherwise?`, { title: 'Element type', ok: 'Change' }))) return;
+          try {
+            await store.updateRows('ElementTypes', 'Type', [{ key: types.find(x => String(x.Type).trim().toLowerCase() === draft.Type.trim().toLowerCase()).Type, values: { Stocked: to } }]);
+            const keep = draft; await load(); draft = keep; renderDetail();
+            T.toast(`${draft.Type} elements are now ${to === 'No' ? 'not stocked' : 'stocked'} by default`);
+          } catch (e) { T.toast('Couldn’t change it: ' + (e.message || e), 'bad'); }
+        } }, `Change it for every ${draft.Type} element`) : null;
+        return field('Stock', choose(draft, 'Stocked', 'Stocked', [['', `As its type (${draft.Type ? (typeOn ? 'held in stock' : 'not stocked') : 'choose a type'})`], ['Yes', 'Held in stock'], ['No', 'Not stocked: bought for each order']], {}, true), {
+          id: 'el_stock', span: true,
+          hint: h('span', own ? 'A physical item: it can be bought for stock, counted and replenished, and orders take it from stock. '
+            : 'A charge such as a licence or a fee: it’s never held in stock. Its cost is bought for each order when the product ships, from its supplier. ', toggle) });
+      }
       function renderElement() {
         const isNew = !draft.ElementID;
         const used = isNew ? [] : (data.linesByElement.get(draft.ElementID) || []);
@@ -538,7 +558,8 @@ T.screens = T.screens || {};
             field('Name *', input(draft, 'Name', 'Name', { maxlength: 120 }), { id: 'el_name', span: true }),
             field('Type *', choose(draft, 'Type', 'Type', [['', 'Choose…'], ...data.elementTypes.map(t => [t, t])]), { id: 'el_type' }),
             field('Status', choose(draft, 'Status', 'Status', data.statuses), { id: 'el_status' }),
-            field('Description', input(draft, 'Description', 'Description', { maxlength: 250, placeholder: 'Optional' }), { id: 'el_desc', span: true })
+            field('Description', input(draft, 'Description', 'Description', { maxlength: 250, placeholder: 'Optional' }), { id: 'el_desc', span: true }),
+            stockField()
           )),
           h('section.card',
             h('h3', 'Supplier sources'),
@@ -775,12 +796,12 @@ T.screens = T.screens || {};
 
       async function saveElement() {
         const isNew = !draft.ElementID;
-        const fields = { Type: draft.Type, Name: draft.Name.trim(), Description: draft.Description.trim() || null, Status: draft.Status || null };
+        const fields = { Type: draft.Type, Name: draft.Name.trim(), Description: draft.Description.trim() || null, Status: draft.Status || null, Stocked: draft.Stocked || null };
         if (isNew) {
           draft.ElementID = T.nextId(data.Elements.rows.map(e => e.ElementID), T.IDS.element.prefix, T.IDS.element.width);
           await store.addRows('Elements', [Object.assign({ ElementID: draft.ElementID }, fields)]);
         } else {
-          const ch = changedFields(fields, { Type: original.Type, Name: original.Name.trim(), Description: original.Description.trim() || null, Status: original.Status || null });
+          const ch = changedFields(fields, { Type: original.Type, Name: original.Name.trim(), Description: original.Description.trim() || null, Status: original.Status || null, Stocked: original.Stocked || null });
           if (Object.keys(ch).length) await store.updateRows('Elements', 'ElementID', [{ key: draft.ElementID, values: ch }]);
         }
         // the breaks, smallest quantity first, without empty rows; Q1–Q3 keep a copy of the first three

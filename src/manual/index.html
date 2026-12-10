@@ -162,7 +162,7 @@
     <header class="cover">
       <h1>Antic</h1>
       <div class="tagline">Business modelling and forecasting in Excel: user manual</div>
-      <div class="meta">Edition 3.3 · December 2026 · Covers the panel version of 9 December 2026</div>
+      <div class="meta">Edition 3.4 · December 2026 · Covers the panel version of 10 December 2026</div>
     </header>
 
     <div id="print-contents"><h2 style="page-break-before:auto">Contents</h2><ol></ol></div>
@@ -677,6 +677,7 @@
           <li>Each scenario and version has its own stock: opening stock, plus the purchases in that scenario (or in All) for that version (or with no version). The <span class="ui">Cost price adjust</span> parameter changes Budget and Forecast purchases.</li>
           <li><b>Stock-takes and adjustments</b>: a loss comes out of the oldest stock first, at what it cost; a gain is new stock on its date. Either is booked at cost as <i>Stock adjustments</i> under Cost of sales (no cash, no VAT), with its reason, and stock on the balance sheet goes down or up. Orders and stock rules after the date work from the corrected stock, so a count that finds stock missing brings purchases forward. A loss larger than the stock held is limited to the stock held, with a warning. Analysis has the measures <i>Stock adjustments</i>, <i>Element units adjusted</i> and <i>Shrinkage</i> (the net loss ÷ cost of sales from stock), and the dimension <i>Stock adjustment reason</i>.</li>
           <li id="stock-loss"><b>Planned loss</b>: in the Budget and Forecast, the business parameter <span class="ui">Stock loss (planned)</span> (Business parameters → Trading) writes off a year's share of the stock held: at the end of each month, the stock held × the rate ÷ 12 comes out of the oldest stock at cost, as <i>Stock adjustments</i> with the reason <i>Planned loss</i>. A stock rule's own <i>Planned loss a year</i> replaces it for that rule's elements, and stock rules buy the loss back. A parameter case can change it (under Stock): the case's rate then applies to every element, replacing the rules' rates too, so you can compare, say, 1% with 5%. Actuals never have a planned loss. The ready-made Stock dashboard has a chart of stock adjustments by reason (<span class="ui">Add ready-made reports</span> adds it to an existing Stock dashboard).</li>
+          <li id="not-stocked"><b>Elements that aren't stock</b>: a charge such as a licence or a fee per unit isn't held on a shelf. Each element type has a <b>Stocked</b> setting (the types <i>Fees</i> and <i>Licence Fee</i> start as not stocked), and each element can override its type on Products → Elements (<span class="ui">Stock</span>: <i>As its type</i>, <i>Held in stock</i> or <i>Not stocked</i>; <span class="ui">Change it for every … element</span> changes the type). A non-stocked element is always bought for the order when the product ships, from its supplier and on their terms, whatever the order's Supply or the stock rules say. It's left out of Position, Purchases, Opening stock, Rules, Stock-take, Adjustments and "can make", and is never planned, written off or counted. Product cost and price still include it. If stock rows were entered for an element that later becomes not stocked, the model ignores them and Position lists them with <span class="ui">Remove them</span>.</li>
           <li>Returns don't go back into stock yet.</li>
         </ul></div>
 
@@ -979,6 +980,7 @@
         <tr><td>3.1</td><td>09/12/2026</td><td>Orders with Supply <i>From stock, replenishing if short</i> are replenished even before there is any stock, purchase or rule; Stock → Planned shows what happened to each of them.</td></tr>
         <tr><td>3.2</td><td>09/12/2026</td><td>Stock-takes and stock adjustments: the Stock-take and Adjustments views, the <i>Stock adjustments</i> line under Cost of sales, and the shrinkage measures.</td></tr>
         <tr><td>3.3</td><td>09/12/2026</td><td>Planned stock loss: the business parameter <i>Stock loss (planned)</i>, a rate on each stock rule, a parameter case for it, and the <i>Stock adjustments by reason</i> chart on the Stock dashboard.</td></tr>
+        <tr><td>3.4</td><td>10/12/2026</td><td>Elements that aren't stock: the <i>Stocked</i> setting on element types and elements; licences and fees are always bought for the order.</td></tr>
       </table>
       <p class="muted">To make a PDF, click <b>Print or save as PDF</b> at the top of the page and choose <i>Save as PDF</i> (or <i>Microsoft Print to PDF</i>) as the printer.</p>
     </section>

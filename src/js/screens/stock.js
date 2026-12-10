@@ -15,7 +15,7 @@ T.screens = T.screens || {};
   'use strict';
   const { h } = T;
   const SCENARIOS = ['Budget', 'Forecast', 'Actual'];
-  const BASE_TABLES = ['StockPurchases', 'OpeningStock', 'SourcePrices', 'StockRules', 'StockAdjustments', 'ElementSources', 'Elements', 'Products', 'ProductElements',
+  const BASE_TABLES = ['StockPurchases', 'OpeningStock', 'SourcePrices', 'StockRules', 'StockAdjustments', 'ElementTypes', 'ElementSources', 'Elements', 'Products', 'ProductElements',
     'Entities', 'AppliedFx', 'Fx', 'Orders', 'CommercialTerms', 'TermParameters', 'TermTypes', 'EntityContracts', 'DefaultTerms'];
   const ensure = async store => { await T.ensureTermTables(store); await T.ensureStockTables(store); };
   const today = () => T.dateToSerial(new Date());
@@ -40,6 +40,9 @@ T.screens = T.screens || {};
       // opening stock without a cost of its own: the element's worst-case cost now
       openingCost: el => { const s = T.chooseSource(data.sourcesByElement.get(el), '@worst', 0, data.landedAt); return s ? data.landedAt(s, 0) : 0; } };
     data.elements = data.Elements.rows.filter(e => e.Status !== 'Deleted').sort((a, b) => String(a.Name).localeCompare(String(b.Name)));
+    // elements that aren't stock (licence charges, fees) are bought for each order: left out of every stock list
+    data.isStocked = T.stockedTest(data.Elements.rows, data.ElementTypes ? data.ElementTypes.rows : []);
+    data.stockElements = data.elements.filter(e => data.isStocked(e.ElementID));
     data.products = data.Products.rows.filter(p => p.Status !== 'Deleted').sort((a, b) => String(a.Name).localeCompare(String(b.Name)));
     data.versions = [...new Set([...data.StockPurchases.rows.map(r => r.Version), ...data.Orders.rows.map(r => r.Version)].filter(Boolean))].sort();
     data.supplierOf = s => (s ? (data.entityById.get(s.SupplierID) || {}).Name || s.SupplierID || '' : '');
@@ -54,7 +57,7 @@ T.screens = T.screens || {};
     const p = data.productById.get(productId);
     if (!p || !(n > 0)) return [];
     const by = new Map();
-    for (const l of T.productElementQtys(p, data.productById, data.linesByProduct)) if (l.qty > 0) by.set(l.ElementID, (by.get(l.ElementID) || 0) + l.qty * n);
+    for (const l of T.productElementQtys(p, data.productById, data.linesByProduct)) if (l.qty > 0 && data.isStocked(l.ElementID)) by.set(l.ElementID, (by.get(l.ElementID) || 0) + l.qty * n);
     return [...by].map(([ElementID, q]) => ({ ElementID, Qty: Math.ceil(q - 1e-9) }));
   };
 
@@ -87,7 +90,7 @@ T.screens = T.screens || {};
       { k: 'Kind', label: 'Buy', kind: 'select', virtual: true, required: true, rerender: true, show: d => !d.PurchaseID,
         options: () => [['Element', 'An element'], ['Product', 'A product (each of its elements)']] },
       { k: 'ElementID', label: 'Element', kind: 'select', required: true, rerender: true, span: true, show: d => !!d.PurchaseID || d.Kind !== 'Product',
-        options: data => data.elements.map(e => [e.ElementID, `${e.Name} (${e.Type || 'no type'})`]),
+        options: data => data.stockElements.map(e => [e.ElementID, `${e.Name} (${e.Type || 'no type'})`]),
         onChange: d => { if (d.SourceID && d.SourceID[0] !== '@') d.SourceID = '@worst'; } },
       { k: 'ProductID', label: 'Product', kind: 'select', rerender: true, span: true, readonly: d => !!d.PurchaseID,
         show: d => (!d.PurchaseID && d.Kind === 'Product') || (!!d.PurchaseID && !!d.ProductID),
@@ -210,7 +213,7 @@ T.screens = T.screens || {};
     countNote: (rows, data) => T.formatMoney(rows.reduce((s, r) => s + (T.num(r.Qty) || 0) * (num(r.UnitCost) !== null ? T.num(r.UnitCost) * data.rateOf(r.Currency || data.base) : data.ctx.openingCost(r.ElementID)), 0), 0, 'GBP') + ' at cost',
     defaults: data => ({ Currency: data.base }),
     fields: [
-      { k: 'ElementID', label: 'Element', kind: 'select', required: true, span: true, rerender: true, options: data => data.elements.map(e => [e.ElementID, `${e.Name} (${e.Type || 'no type'})`]) },
+      { k: 'ElementID', label: 'Element', kind: 'select', required: true, span: true, rerender: true, options: data => data.stockElements.map(e => [e.ElementID, `${e.Name} (${e.Type || 'no type'})`]) },
       { k: 'Qty', label: 'Quantity', kind: 'number', required: true, affix: 'units' },
       { k: 'UnitCost', label: 'Unit cost', kind: 'money', currencyKey: 'Currency',
         hint: (d, data) => (d.ElementID ? `Blank = today’s worst-case cost, ${T.formatMoney(data.ctx.openingCost(d.ElementID), 4, 'GBP')} (landed)` : 'Blank = today’s worst-case cost') },
@@ -252,7 +255,7 @@ T.screens = T.screens || {};
       { k: 'Kind', label: 'Rule for', kind: 'select', virtual: true, required: true, rerender: true, show: d => !d.RuleID,
         options: () => [['Element', 'An element'], ['Product', 'A product (each of its elements)']] },
       { k: 'ElementID', label: 'Element', kind: 'select', rerender: true, span: true, show: d => (d.RuleID ? !!d.ElementID : d.Kind !== 'Product'),
-        options: data => data.elements.map(e => [e.ElementID, `${e.Name} (${e.Type || 'no type'})`]) },
+        options: data => data.stockElements.map(e => [e.ElementID, `${e.Name} (${e.Type || 'no type'})`]) },
       { k: 'ProductID', label: 'Product', kind: 'select', rerender: true, span: true, show: d => (d.RuleID ? !d.ElementID && !!d.ProductID : d.Kind === 'Product'),
         options: data => data.products.map(p => [p.ProductID, T.productLabel(p)]), hint: 'The rule applies to each of its elements, in the quantities one product needs. Stock is held by element, so an element shared with other products is kept for their sales too. An element’s own rule comes first.' },
       { k: 'Scenario', label: 'Plans', kind: 'select', required: true, options: () => [['All', 'Budget and Forecast'], ['Budget', 'Budget only'], ['Forecast', 'Forecast only']],
@@ -396,7 +399,7 @@ T.screens = T.screens || {};
       { k: 'Kind', label: 'Kind', kind: 'select', required: true, rerender: true, readonly: d => !!d.AdjustmentID,
         options: () => [['Adjust', 'Adjustment (add or remove units)'], ['Count', 'Stock-take line (the quantity counted)']],
         hint: d => (isCount(d) ? 'Usually entered on the Stock-take tab, which shows the book stock beside it' : null) },
-      { k: 'ElementID', label: 'Element', kind: 'select', required: true, span: true, rerender: true, options: data => data.elements.map(e => [e.ElementID, `${e.Name} (${e.Type || 'no type'})`]) },
+      { k: 'ElementID', label: 'Element', kind: 'select', required: true, span: true, rerender: true, options: data => data.stockElements.map(e => [e.ElementID, `${e.Name} (${e.Type || 'no type'})`]) },
       { k: 'Qty', label: 'Units', kind: 'number', affix: 'units', show: d => !isCount(d), hint: 'Negative removes stock (a loss); positive adds it (found)' },
       { k: 'CountedQty', label: 'Counted', kind: 'number', min: 0, affix: 'units', show: d => isCount(d), hint: 'What was on the shelf at the close of the date. The model works out the difference from its book stock at each build.' },
       { k: 'Reason', label: 'Reason', kind: 'select', required: true, options: () => T.ADJUST_REASONS.map(x => [x, x]) },
@@ -469,7 +472,7 @@ T.screens = T.screens || {};
         for (const [pid, s] of prodCounts) {
           const n = parse(s); const p = data.productById.get(pid);
           if (!p || !(n > 0)) continue;
-          for (const l of T.productElementQtys(p, data.productById, data.linesByProduct)) if (l.qty > 0) m.set(l.ElementID, (m.get(l.ElementID) || 0) + l.qty * n);
+          for (const l of T.productElementQtys(p, data.productById, data.linesByProduct)) if (l.qty > 0 && data.isStocked(l.ElementID)) m.set(l.ElementID, (m.get(l.ElementID) || 0) + l.qty * n);
         }
         return m;
       }
@@ -481,7 +484,7 @@ T.screens = T.screens || {};
 
       function totals(fp) {
         let lines = 0, gain = 0, loss = 0, value = 0;
-        for (const e of data.elements) {
+        for (const e of data.stockElements) {
           const c = countedOf(e.ElementID, fp); if (c === null) continue;
           lines++;
           const v = (c - bookOf(e.ElementID).qty) * unitOf(e.ElementID);
@@ -493,7 +496,7 @@ T.screens = T.screens || {};
 
       async function save() {
         const fp = fromProducts();
-        const lines = data.elements.map(e => ({ e, c: countedOf(e.ElementID, fp) })).filter(x => x.c !== null);
+        const lines = data.stockElements.map(e => ({ e, c: countedOf(e.ElementID, fp) })).filter(x => x.c !== null);
         if (!lines.length) { T.toast('Type at least one counted quantity first', 'bad'); return; }
         if (lines.some(x => !(x.c >= 0))) { T.toast('Counted quantities must be 0 or more', 'bad'); return; }
         const t = totals(fp), old = savedOn(date);
@@ -523,7 +526,7 @@ T.screens = T.screens || {};
 
       function pasteCounts(text) {
         const byName = new Map();
-        for (const e of data.elements) { byName.set(String(e.Name).trim().toLowerCase(), e.ElementID); byName.set(String(e.ElementID).toLowerCase(), e.ElementID); }
+        for (const e of data.stockElements) { byName.set(String(e.Name).trim().toLowerCase(), e.ElementID); byName.set(String(e.ElementID).toLowerCase(), e.ElementID); }
         let n = 0; const missed = [];
         for (const line of String(text).split(/\r?\n/)) {
           const parts = line.split(/\t|;|,(?=\s*[-\d.]+\s*$)/).map(s => s.trim()).filter(Boolean);
@@ -552,7 +555,7 @@ T.screens = T.screens || {};
 
       function visibleElements(fp) {
         const q = search.trim().toLowerCase();
-        return data.elements.filter(e => (show === 'all' || bookOf(e.ElementID).qty > 1e-9 || countedOf(e.ElementID, fp) !== null) &&
+        return data.stockElements.filter(e => (show === 'all' || bookOf(e.ElementID).qty > 1e-9 || countedOf(e.ElementID, fp) !== null) &&
           (!q || `${e.Name} ${e.Type || ''} ${e.ElementID}`.toLowerCase().includes(q)));
       }
 
@@ -621,11 +624,11 @@ T.screens = T.screens || {};
         };
         const productRows = () => {
           const q = search.trim().toLowerCase();
-          const list = data.products.filter(p => T.productElementQtys(p, data.productById, data.linesByProduct).some(l => l.qty > 0) && (!q || T.productLabel(p).toLowerCase().includes(q)));
+          const list = data.products.filter(p => T.productElementQtys(p, data.productById, data.linesByProduct).some(l => l.qty > 0 && data.isStocked(l.ElementID)) && (!q || T.productLabel(p).toLowerCase().includes(q)));
           return list.slice(0, 200).map(p => h('tr', h('td', T.productLabel(p)),
             h('td', h('input.count-input', { type: 'text', inputmode: 'decimal', value: prodCounts.get(p.ProductID) || '', 'data-write': '',
               oninput: ev => { prodCounts.set(p.ProductID, ev.target.value); dirty = true; fillTotals(); } })),
-            h('td.muted.small', T.productElementQtys(p, data.productById, data.linesByProduct).filter(l => l.qty > 0).map(l => `${T.formatQty(l.qty)} × ${elName(data, l.ElementID)}`).join(', '))));
+            h('td.muted.small', T.productElementQtys(p, data.productById, data.linesByProduct).filter(l => l.qty > 0 && data.isStocked(l.ElementID)).map(l => `${T.formatQty(l.qty)} × ${elName(data, l.ElementID)}`).join(', '))));
         };
         const searchBox = h('input', { type: 'search', placeholder: by === 'Element' ? 'Search elements' : 'Search products', value: search,
           onchange: ev => { search = ev.target.value; render(); } });
@@ -684,7 +687,8 @@ T.screens = T.screens || {};
           T.choiceList(verOpts, version, v => { version = v; render(); }, { label: 'Version' }),
           h('label.inline', 'As at ', h('input', { type: 'date', value: T.serialToIso(asOf), onchange: ev => { asOf = T.isoToSerial(ev.target.value) || today(); render(); } })),
           h('span.spacer'));
-        const lots = T.stockLots({ StockPurchases: data.StockPurchases.rows, OpeningStock: data.OpeningStock.rows, StockAdjustments: data.StockAdjustments.rows }, scenario, version, data.ctx);
+        const st = rows => rows.filter(r => data.isStocked(r.ElementID));
+        const lots = T.stockLots({ StockPurchases: st(data.StockPurchases.rows), OpeningStock: st(data.OpeningStock.rows), StockAdjustments: st(data.StockAdjustments.rows) }, scenario, version, data.ctx);
         const counts = data.StockAdjustments.rows.filter(a => /^count/i.test(String(a.Kind || '')) && T.num(a.Date) && T.num(a.Date) <= asOf && T.adjustIn(a, scenario));
         const pos = T.stockPosition(lots, asOf);
         const els = [...pos.keys()].sort((a, b) => elName(data, a).localeCompare(elName(data, b)));
@@ -692,11 +696,20 @@ T.screens = T.screens || {};
         for (const [el, r] of pos) { value += r.value; for (const l of lots.get(el)) if (l.kind === 'Purchase' && (l.date === null || l.date > asOf)) onOrderValue += l.qty * l.unitGBP; }
         const stat = (label, v, note) => h('div.stat', h('span.stat-label', label), h('strong.stat-value', v), note ? h('span.hint', note) : null);
         const qtyOf = el => (pos.get(el) || {}).qty || 0;
-        const makes = data.products.map(p => ({ p, n: T.canMake(T.productElementQtys(p, data.productById, data.linesByProduct), qtyOf) }))
+        const makes = data.products.map(p => ({ p, n: T.canMake(T.productElementQtys(p, data.productById, data.linesByProduct).filter(l => data.isStocked(l.ElementID)), qtyOf) }))
           .filter(x => x.n > 0).sort((a, b) => b.n - a.n);
         // the products' old OpeningStock column: offer to turn it into element opening stock
         const legacy = data.OpeningStock.rows.length ? [] : data.Products.rows.filter(p => (T.num(p.OpeningStock) || 0) > 0);
+        // stock rows entered for elements that aren't stocked (a licence, a fee): the model ignores them
+        const orphan = [['StockPurchases', 'PurchaseID', 'purchase'], ['OpeningStock', 'OpeningID', 'opening stock line'], ['StockRules', 'RuleID', 'rule'], ['StockAdjustments', 'AdjustmentID', 'adjustment']]
+          .map(([tn, key, noun]) => ({ tn, key, noun, rows: data[tn].rows.filter(r => r.ElementID && !data.isStocked(r.ElementID)) })).filter(x => x.rows.length);
+        const orphanCount = orphan.reduce((s, x) => s + x.rows.length, 0);
         body.replaceChildren(...[
+          orphanCount ? h('div.notice',
+            `${orphanCount} stock row${orphanCount === 1 ? ' is' : 's are'} for elements that aren’t stocked (${[...new Set(orphan.flatMap(x => x.rows.map(r => elName(data, r.ElementID))))].slice(0, 5).join(', ')}): `,
+            orphan.map(x => `${x.rows.length} ${x.noun}${x.rows.length === 1 ? '' : 's'}`).join(', '),
+            '. The model ignores them: these elements are bought for each order when it ships. ',
+            h('button.link.danger', { onclick: () => removeOrphans(orphan) }, 'Remove them')) : null,
           legacy.length ? h('div.notice', { 'data-write': '' }, `${legacy.length} product${legacy.length === 1 ? ' has' : 's have'} an opening stock on the Products screen. Stock is now held by element. `,
             h('button.link', { onclick: () => convertLegacy(legacy) }, 'Copy it to their elements'), '.') : null,
           h('section.card',
@@ -717,6 +730,16 @@ T.screens = T.screens || {};
             h('div.table-wrap', h('table.data.left-text', h('thead', h('tr', h('th', 'Product'), h('th', 'Can make'))),
               h('tbody', makes.slice(0, 50).map(x => h('tr', h('td', T.productLabel(x.p)), h('td.num', T.formatQty(x.n))))))),
             makes.length > 50 ? h('p.hint', `And ${makes.length - 50} more.`) : null) : null].filter(Boolean));
+      }
+
+      async function removeOrphans(groups) {
+        const n = groups.reduce((s, x) => s + x.rows.length, 0);
+        if (!(await T.confirm(`Delete ${n} stock row${n === 1 ? '' : 's'} for elements that aren’t stocked? ${groups.map(x => `${x.rows.length} ${x.noun}${x.rows.length === 1 ? '' : 's'}`).join(', ')}. This can’t be undone.`, { title: 'Remove stock rows', ok: 'Delete' }))) return;
+        try {
+          for (const x of groups) await store.deleteRows(x.tn, x.key, x.rows.map(r => r[x.key]));
+          T.toast(`Removed ${n} row${n === 1 ? '' : 's'}`);
+          await load(); render();
+        } catch (e) { T.toast('Couldn’t remove them: ' + (e.message || e), 'bad'); }
       }
 
       async function convertLegacy(products) {

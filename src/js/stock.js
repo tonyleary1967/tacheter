@@ -57,6 +57,7 @@ window.T = window.T || {};
     await store.ensureTable('Stock', 'SourcePrices', T.STOCK_TABLES.SourcePrices, null, null, 'X');
     await store.ensureTable('Stock', 'StockRules', T.STOCK_TABLES.StockRules, null, null, 'AC');
     try { await store.ensureColumns('StockRules', ['LossPct']); } catch (e) { /* view only: the model treats it as blank */ }
+    await T.ensureStockedColumns(store);
     const madeAdj = await store.ensureTable('Stock', 'StockAdjustments', T.STOCK_TABLES.StockAdjustments, null, null, 'AP');
     if (madeAdj) { try { await store.formatColumns('StockAdjustments', { Date: 'dd/mm/yyyy' }); } catch (e) { /* cosmetic */ } }
     await T.ensureStockLossName(store);
@@ -67,6 +68,38 @@ window.T = window.T || {};
       if (adds.length) await store.addRows('SourcePrices', adds);
     } catch (e) { /* not allowed here (view only): T.priceBreaks reads the old columns meanwhile */ }
   };
+
+  // ---------- elements that aren't stock (docs/non-stock-elements-proposal.md) ----------
+  // ElementTypes[Stocked] (Yes/No, blank = Yes) and Elements[Stocked] (blank = its type's). A non-stocked element (a
+  // licence charge, a fee) is always bought for the order when the product ships, and never held, planned or counted.
+  T.NON_STOCK_TYPES = ['Fees', 'Licence Fee'];   // start as not stocked, when the column is first added
+  T.ensureStockedColumns = async function (store) {
+    try {
+      const added = await store.ensureColumns('ElementTypes', ['Stocked']);
+      if (added && added.includes('Stocked')) {
+        const t = await store.loadTables(['ElementTypes']);
+        const ch = t.ElementTypes.rows.filter(r => T.NON_STOCK_TYPES.some(x => x.toLowerCase() === String(r.Type || '').trim().toLowerCase()) && !r.Stocked)
+          .map(r => ({ key: r.Type, values: { Stocked: 'No' } }));
+        const run = T.unguarded || (fn => fn());
+        if (ch.length) await run(() => store.updateRows('ElementTypes', 'Type', ch));
+      }
+    } catch (e) { /* older or view-only workbook: every element counts as stocked */ }
+    try { await store.ensureColumns('Elements', ['Stocked']); } catch (e) { /* as above */ }
+  };
+  const yesNo = v => { const s = String(v ?? '').trim().toLowerCase(); return s === '' ? null : !['no', 'n', 'false', '0'].includes(s); };
+  /** isStocked(elementId): from the element's own Stocked, else its type's, else Yes. tb: { Elements, ElementTypes } rows */
+  T.stockedTest = function (elements, types) {
+    const typeOf = new Map((types || []).filter(t => t.Type).map(t => [String(t.Type).trim().toLowerCase(), yesNo(t.Stocked)]));
+    const byEl = new Map();
+    for (const e of elements || []) {
+      if (!e.ElementID) continue;
+      const own = yesNo(e.Stocked), ty = typeOf.get(String(e.Type || '').trim().toLowerCase());
+      byEl.set(e.ElementID, own !== null ? own : ty !== null && ty !== undefined ? ty : true);
+    }
+    return el => (byEl.has(el) ? byEl.get(el) : true);
+  };
+  /** The type's own setting (true/false), for the Products screen */
+  T.typeStocked = (types, type) => { const t = (types || []).find(x => String(x.Type || '').trim().toLowerCase() === String(type || '').trim().toLowerCase()); const v = t ? yesNo(t.Stocked) : null; return v === null ? true : v; };
 
   /** The business parameter StockLossPct: a named cell above StockAdjustments (the name follows the cell if columns
    *  are inserted). Created once, with a label, when the name is missing; blank reads as 0. */
