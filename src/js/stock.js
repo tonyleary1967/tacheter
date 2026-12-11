@@ -58,6 +58,7 @@ window.T = window.T || {};
     await store.ensureTable('Stock', 'StockRules', T.STOCK_TABLES.StockRules, null, null, 'AC');
     try { await store.ensureColumns('StockRules', ['LossPct']); } catch (e) { /* view only: the model treats it as blank */ }
     await T.ensureStockedColumns(store);
+    await T.repairStretchedStockTables(store);
     const madeAdj = await store.ensureTable('Stock', 'StockAdjustments', T.STOCK_TABLES.StockAdjustments, null, null, 'AP');
     if (madeAdj) { try { await store.formatColumns('StockAdjustments', { Date: 'dd/mm/yyyy' }); } catch (e) { /* cosmetic */ } }
     await T.ensureStockLossName(store);
@@ -67,6 +68,27 @@ window.T = window.T || {};
       const adds = T.breaksToMigrate(d.ElementSources.rows, d.SourcePrices.rows);
       if (adds.length) await store.addRows('SourcePrices', adds);
     } catch (e) { /* not allowed here (view only): T.priceBreaks reads the old columns meanwhile */ }
+  };
+
+  /**
+   * Before 12/12/2026, creating a Stock table beside one that had grown a column (StockRules gained LossPct) made Excel
+   * stretch the neighbour over the new table's headings, and the new table then failed ("A table can't overlap another
+   * table"). This takes such headings back out of the stretched table: ones that belong to another Stock table (Excel
+   * adds a number to a repeated heading, e.g. Scenario2), only while they're empty.
+   */
+  T.repairStretchedStockTables = async function (store) {
+    if (!store.dropEmptyColumns) return [];
+    const removed = [];
+    for (const [name, own] of Object.entries(T.STOCK_TABLES)) {
+      let cols;
+      try { cols = (await store.loadTables([name]))[name].columns || []; } catch (e) { continue; }   // not there yet
+      const others = new Set(Object.entries(T.STOCK_TABLES).filter(([n]) => n !== name).flatMap(([, c]) => c));
+      const stray = cols.filter(c => !own.includes(c) && others.has(String(c).replace(/\d+$/, '')));
+      if (!stray.length) continue;
+      try { const gone = await (T.unguarded || (fn => fn()))(() => store.dropEmptyColumns(name, stray)); removed.push(...gone.map(c => `${name}.${c}`)); } catch (e) { console.warn('Couldn’t tidy ' + name, e); }
+    }
+    if (removed.length) console.info('Stock tables tidied:', removed.join(', '));
+    return removed;
   };
 
   // ---------- elements that aren't stock (docs/non-stock-elements-proposal.md) ----------

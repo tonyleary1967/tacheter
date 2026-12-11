@@ -167,13 +167,46 @@ window.T = window.T || {};
         if (ws.isNullObject) ws = ctx.workbook.worksheets.add(sheetName);
         if (title) { ws.getRange('B2').values = [[title]]; ws.getRange('B2').format.font.size = 16; ws.getRange('B2').format.font.bold = true; }
         if (note) { ws.getRange('B3').values = [[note]]; ws.getRange('B3').format.font.italic = true; }
-        const last = T.colLetter(T.colNumber(startCol) + columns.length - 1);
-        const header = ws.getRange(`${startCol}5:${last}5`);
-        header.values = [columns];
-        const t = ws.tables.add(`'${sheetName}'!${startCol}5:${last}5`, true);
+        // Where: the column asked for, unless a table on the sheet is in the way or right beside it (a table that grew
+        // a column since): then after the last table, with a blank column between
+        const tables = ws.tables.load('items/name');
+        await ctx.sync();
+        const ranges = tables.items.map(t => t.getRange().load('address'));
+        await ctx.sync();
+        const boxes = ranges.map(r => {
+          const m = String(r.address).split('!').pop().replace(/\$/g, '').match(/^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/);
+          return m ? { c1: T.colNumber(m[1]), r1: +m[2], c2: T.colNumber(m[3] || m[1]), r2: +(m[4] || m[2]) } : null;
+        }).filter(Boolean);
+        let start = T.colNumber(startCol);
+        const end = s => s + columns.length - 1;
+        const inTheWay = s => boxes.some(b => b.r2 >= 5 && b.r1 <= 6 && s <= b.c2 + 1 && end(s) >= b.c1 - 1);
+        if (inTheWay(start)) start = Math.max(start, ...boxes.map(b => b.c2 + 2));
+        const first = T.colLetter(start), last = T.colLetter(end(start));
+        // create the table first, then name its headings: headings written beside another table first make Excel
+        // stretch that table over them ("A table can't overlap another table")
+        const t = ws.tables.add(`'${sheetName}'!${first}5:${last}5`, true);
         t.name = tableName;
         await ctx.sync();
+        t.getHeaderRowRange().values = [columns];
+        await ctx.sync();
         return true;
+      });
+    }
+
+    /** Removes table columns by heading, only those with nothing in them; returns the headings removed */
+    async dropEmptyColumns(tableName, names) {
+      return Excel.run(async ctx => {
+        const t = ctx.workbook.tables.getItemOrNullObject(tableName);
+        await ctx.sync();
+        if (t.isNullObject || !names.length) return [];
+        const cols = names.map(n => [n, t.columns.getItemOrNullObject(n)]);
+        await ctx.sync();
+        const bodies = cols.filter(([, c]) => !c.isNullObject).map(([n, c]) => [n, c, c.getDataBodyRange().load('values')]);
+        await ctx.sync();
+        const empty = bodies.filter(([, , b]) => b.values.every(r => r[0] === '' || r[0] === null));
+        for (const [, c] of empty) c.delete();
+        await ctx.sync();
+        return empty.map(([n]) => n);
       });
     }
 
@@ -677,6 +710,7 @@ window.T = window.T || {};
     }
     async ensureNames(map) { this.names = Object.assign({}, map, this.names || {}); }
     async setNames(map) { this.names = Object.assign({}, this.names || {}, map); }
+    async dropEmptyColumns(name, names) { const t = this.tables[name]; if (!t) return []; const gone = names.filter(c => t.columns.includes(c) && t.rows.every(r => r[c] === null || r[c] === undefined || r[c] === '')); t.columns = t.columns.filter(c => !gone.includes(c)); for (const r of t.rows) for (const c of gone) delete r[c]; return gone; }
     async ensureColumns(name, columns) { const t = this.tables[name]; const missing = columns.filter(c => !t.columns.includes(c)); t.columns.push(...missing); return missing; }
     async writeSheet(spec) { this.sheets = this.sheets || {}; this.sheets[spec.sheet] = spec; }
     async activateSheet() {}
