@@ -10,7 +10,7 @@ T.screens = T.screens || {};
 (function (T) {
   'use strict';
   const { h } = T;
-  const TABLES = ['Products', 'ProductElements', 'Elements', 'ElementSources', 'ElementTypes', 'TxStatus', 'Fx', 'AppliedFx', 'Entities', 'Orders'];
+  const TABLES = ['Products', 'ProductElements', 'Elements', 'ElementSources', 'ElementTypes', 'TxStatus', 'Fx', 'AppliedFx', 'Entities', 'Orders', 'Accounts', 'AccountGroups'];
   const MAX_LIST = 200;
   const SRC_NUMS = ['LeadTime'];
   // price breaks: any number per source, in SourcePrices (stock.js); Q1–Q3 in ElementSources keep a copy of the first three
@@ -26,7 +26,7 @@ T.screens = T.screens || {};
       // ---------- data ----------
       let stockChecked = false;
       async function load() {
-        if (!stockChecked) { stockChecked = true; try { await T.ensureStockTables(store); } catch (e) { console.warn('Stock tables not added', e); } }
+        if (!stockChecked) { stockChecked = true; try { await T.ensureStockTables(store); } catch (e) { console.warn('Stock tables not added', e); } try { await T.ensureCogsColumns(store); } catch (e) { /* view only */ } }
         data = await store.loadTables(TABLES);
         try { data.SourcePrices = (await store.loadTables(['SourcePrices'])).SourcePrices; } catch (e) { data.SourcePrices = null; }
         data.breaks = T.priceBreaks(data.ElementSources.rows, data.SourcePrices ? data.SourcePrices.rows : []);
@@ -277,11 +277,11 @@ T.screens = T.screens || {};
             };
           }
         } else if (id === null) {
-          draft = { ElementID: null, Type: typeFilter || '', Name: '', Description: '', Status: 'Active', Stocked: '', sources: [] };
+          draft = { ElementID: null, Type: typeFilter || '', Name: '', Description: '', Status: 'Active', Stocked: '', AccountID: '', sources: [] };
         } else {
           const e = data.Elements.rows.find(r => r.ElementID === id);
           draft = {
-            ElementID: e.ElementID, Type: str(e.Type), Name: str(e.Name), Description: str(e.Description), Status: str(e.Status), Stocked: str(e.Stocked),
+            ElementID: e.ElementID, Type: str(e.Type), Name: str(e.Name), Description: str(e.Description), Status: str(e.Status), Stocked: str(e.Stocked), AccountID: str(e.AccountID),
             sources: (data.sourcesByElement.get(id) || []).map(s => Object.assign({ SourceID: s.SourceID, SupplierID: str(s.SupplierID), Currency: str(s.Currency), Status: str(s.Status) },
               Object.fromEntries(SRC_NUMS.map(k => [k, str(s[k])])),
               { breaks: (data.breaks.get(s.SourceID) || []).map(b => ({ PriceID: b.PriceID, qty: str(b.MinQty), cost: str(b.Cost) })) }))
@@ -545,6 +545,21 @@ T.screens = T.screens || {};
           hint: h('span', own ? 'A physical item: it can be bought for stock, counted and replenished, and orders take it from stock. '
             : 'A charge such as a licence or a fee: it’s never held in stock. Its cost is bought for each order when the product ships, from its supplier. ', toggle) });
       }
+      /** The element's nominal code (cost of sales type and code in the Trading account): its own, else its type's default */
+      function codeField() {
+        const types = data.ElementTypes ? data.ElementTypes.rows : [];
+        const list = T.cogsAccounts(data.Accounts ? data.Accounts.rows : [], data.AccountGroups ? data.AccountGroups.rows : []);
+        const resolve = T.cogsResolver({ Accounts: data.Accounts, AccountGroups: data.AccountGroups, ElementTypes: types, Elements: [{ ElementID: '~', Type: draft.Type }] });
+        const typeAc = resolve('~');
+        const hasCol = !!(data.Elements && (data.Elements.columns || []).includes('AccountID'));
+        if (!hasCol && !list.length) return null;
+        const asType = `As its type (${typeAc.account ? `${typeAc.account} · ${typeAc.line}` : typeAc.line})`;
+        const sel = choose(draft, 'AccountID', 'AccountID', [['', asType], ...list.map(x => [x.account.AccountID, `${T.accountLabel(x.account)} · ${x.group.Name}`])], {}, true);
+        const cur = draft.AccountID ? list.find(x => x.account.AccountID === draft.AccountID) : null;
+        return field('Nominal code', sel, { id: 'el_code', span: true,
+          hint: h('span', `In the Trading account under ${cur ? cur.group.Name : typeAc.line}. `,
+            list.length ? 'Each element type’s default is set under Accounts & groups › Cost of sales.' : 'Set up the cost of sales model under Accounts & groups › Cost of sales to give elements codes.') });
+      }
       function renderElement() {
         const isNew = !draft.ElementID;
         const used = isNew ? [] : (data.linesByElement.get(draft.ElementID) || []);
@@ -559,7 +574,8 @@ T.screens = T.screens || {};
             field('Type *', choose(draft, 'Type', 'Type', [['', 'Choose…'], ...data.elementTypes.map(t => [t, t])]), { id: 'el_type' }),
             field('Status', choose(draft, 'Status', 'Status', data.statuses), { id: 'el_status' }),
             field('Description', input(draft, 'Description', 'Description', { maxlength: 250, placeholder: 'Optional' }), { id: 'el_desc', span: true }),
-            stockField()
+            stockField(),
+            codeField()
           )),
           h('section.card',
             h('h3', 'Supplier sources'),
@@ -796,12 +812,12 @@ T.screens = T.screens || {};
 
       async function saveElement() {
         const isNew = !draft.ElementID;
-        const fields = { Type: draft.Type, Name: draft.Name.trim(), Description: draft.Description.trim() || null, Status: draft.Status || null, Stocked: draft.Stocked || null };
+        const fields = { Type: draft.Type, Name: draft.Name.trim(), Description: draft.Description.trim() || null, Status: draft.Status || null, Stocked: draft.Stocked || null, AccountID: draft.AccountID || null };
         if (isNew) {
           draft.ElementID = T.nextId(data.Elements.rows.map(e => e.ElementID), T.IDS.element.prefix, T.IDS.element.width);
           await store.addRows('Elements', [Object.assign({ ElementID: draft.ElementID }, fields)]);
         } else {
-          const ch = changedFields(fields, { Type: original.Type, Name: original.Name.trim(), Description: original.Description.trim() || null, Status: original.Status || null, Stocked: original.Stocked || null });
+          const ch = changedFields(fields, { Type: original.Type, Name: original.Name.trim(), Description: original.Description.trim() || null, Status: original.Status || null, Stocked: original.Stocked || null, AccountID: original.AccountID || null });
           if (Object.keys(ch).length) await store.updateRows('Elements', 'ElementID', [{ key: draft.ElementID, values: ch }]);
         }
         // the breaks, smallest quantity first, without empty rows; Q1–Q3 keep a copy of the first three

@@ -90,7 +90,19 @@ window.T = window.T || {};
         measures: ['grossProfit', 'volumeSaving', 'capitalTied', 'lowestBank'], by: 'Case', view: view(false, true, true, true, 'bar') }) },
       // stock-takes and adjustments (09/12/2026): Actual and the main plan side by side is a case for the user; this is the main scenario
       { key: 'stockadjust', name: 'Stock adjustments by reason', stock: true, def: def({
-        measures: ['stockAdjust', 'unitsAdjusted', 'shrinkage'], by: 'Adjustment', view: view(false, true, true, true, 'bar') }) }
+        measures: ['stockAdjust', 'unitsAdjusted', 'shrinkage'], by: 'Adjustment', view: view(false, true, true, true, 'bar') }) },
+      // the Trading account (11/12/2026): cost of sales by type (Line) and nominal code (Account), each as % of revenue
+      { key: 'tradehead', name: 'Trading account: key figures', def: def({
+        measures: ['revenue', 'costOfSales', 'grossProfit', 'grossMargin'], view: view(true, true, false, false) }) },
+      { key: 'tradetype', name: 'Cost of sales by type', def: def({
+        measures: ['costOfSales', 'cosPctSales'], by: 'Line', filters: { Case: T.BASE_CASE, Scenario: main, Version: mainVersion[main] || '', Section: ['Cost of sales'] },
+        view: view(false, true, true, true, 'bar') }) },
+      { key: 'tradecode', name: 'Cost of sales by nominal code', def: def({
+        measures: ['costOfSales', 'cosPctSales'], by: 'Account', filters: { Case: T.BASE_CASE, Scenario: main, Version: mainVersion[main] || '', Section: ['Cost of sales'] },
+        view: view(false, false, false, true) }) },
+      { key: 'trademonth', name: 'Cost of sales by type, by month', def: def({
+        measures: ['costOfSales'], by: 'Line', filters: { Case: T.BASE_CASE, Scenario: main, Version: mainVersion[main] || '', Section: ['Cost of sales'] },
+        window: { preset: 'plan', grain: 'month' }, view: view(false, false, false, true) }) }
     ];
   };
 
@@ -112,6 +124,13 @@ window.T = window.T || {};
         items: [{ report: ids.headline, size: 'wide' }, { report: ids.cash, size: 'wide' }, { report: ids.trend, size: 'normal' }, { report: ids.custtype, size: 'normal' },
           { report: ids.overheads, size: 'normal' }, { report: ids.cases, size: 'normal' }] });
       dashboard = true;
+    }
+    if (!saved.dashboards.some(d => d.name.toLowerCase() === 'trading account') && ids.tradehead) {
+      saved = await T.loadSaved(store);
+      await T.saveDashboard(store, saved, { id: null, name: 'Trading account', description: 'Ready-made: sales, cost of sales by type and nominal code (each as a % of revenue), and gross profit. Edit to change.',
+        items: [{ report: ids.tradehead, size: 'wide' }, { report: ids.tradetype, size: 'wide' }, { report: ids.tradecode, size: 'wide' }, { report: ids.trademonth, size: 'wide' }] });
+      dashboard = true;
+      saved = await T.loadSaved(store);
     }
     if (!saved.dashboards.some(d => d.name.toLowerCase() === 'stock')) {
       saved = await T.loadSaved(store);

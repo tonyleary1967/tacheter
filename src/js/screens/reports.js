@@ -99,7 +99,7 @@ T.screens = T.screens || {};
           ledger = result.rows;
           btn.textContent = 'Writing reports…';
           await store.setNames(T.REPORT_NAMES);   // replaced each build, so formula changes reach older workbooks
-          for (const spec of T.reportSheets(ledger, inputs.values, stamp)) {
+          for (const spec of T.reportSheets(ledger, inputs.values, stamp, { cogsOrder: T.cogsLineOrder ? T.cogsLineOrder(inputs.tables.AccountGroups ? inputs.tables.AccountGroups.rows : []) : [] })) {
             btn.textContent = `Writing ${spec.sheet}…`;
             try { await store.writeSheet(spec); }
             catch (e) { throw new Error(`${spec.sheet} sheet: ${e.message || e}`); }

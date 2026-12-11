@@ -102,6 +102,113 @@ window.T = window.T || {};
     caseValue: { prefix: 'CV', width: 3 }
   };
 
+  // ---------- cost of sales by type and nominal code (docs/cogs-nominal-codes-proposal.md) ----------
+  // Types are AccountGroups in the Cost of sales section; nominal codes are their Accounts (Accounts[Code] is the
+  // accounting system's code). ElementTypes[AccountID] is each type's default; Elements[AccountID] overrides it.
+  T.COGS_DEFAULT_TYPE = 'Direct product costs';
+  /** The standard types: an old template group to rename (from), a starter account and code, and which element types default to it */
+  T.COGS_TYPES = [
+    { name: 'Direct product costs', from: 'COGS-MAT', account: 'Materials and bought-in product', code: '5000', match: null },
+    { name: 'Packaging and freight', from: 'COGS-DEL', account: 'Packaging, freight and postage', code: '5100', match: /envelope|packag|cello|bag|box|carton|freight|post|ship|deliver/i },
+    { name: 'Direct sales costs', from: null, account: 'Commission', code: '5200', match: /commission|sales cost/i },
+    { name: 'Fees and licensing', from: null, account: 'Licence fees', code: '5300', match: /licen[cs]e|fee|royalt/i },
+    { name: 'Direct production costs', from: 'COGS-LAB', account: 'Fulfilment', code: '5400', match: /fulfil|labour|labor|assembl|production|print/i }
+  ];
+  T.accountLabel = a => (a ? (String(a.Code ?? '').trim() ? `${String(a.Code).trim()} · ${a.Name}` : String(a.Name ?? a.AccountID ?? '')) : '');
+  const lc = s => String(s ?? '').trim().toLowerCase();
+  /** The Cost of sales accounts, with their group: [{ account, group }] in the groups' table order */
+  T.cogsAccounts = function (accounts, groups) {
+    const out = [];
+    for (const g of groups || []) if (g.GroupID && g.Section === 'Cost of sales') for (const a of accounts || []) if (a.AccountID && a.GroupID === g.GroupID) out.push({ account: a, group: g });
+    return out.sort((x, y) => T.accountLabel(x.account).localeCompare(T.accountLabel(y.account), undefined, { numeric: true }));
+  };
+  /**
+   * accountFor(elementId) → { line: the type (group name), account: the code's label or null, accountId } for an element's cost.
+   * The element's own AccountID, else its type's, else the business default (the first account in "Direct product costs").
+   * Accounts outside Cost of sales are ignored. accountFor(null) is the default (orders with no elements).
+   */
+  T.cogsResolver = function (tb) {
+    const rows = k => (tb[k] ? tb[k].rows || tb[k] : []);
+    const list = T.cogsAccounts(rows('Accounts'), rows('AccountGroups'));
+    const byId = new Map(list.map(x => [x.account.AccountID, x]));
+    const pick = x => ({ line: x.group.Name || T.COGS_DEFAULT_TYPE, account: T.accountLabel(x.account), accountId: x.account.AccountID });
+    const defGroup = rows('AccountGroups').find(g => g.Section === 'Cost of sales' && lc(g.Name) === lc(T.COGS_DEFAULT_TYPE));
+    const defAcc = defGroup ? list.find(x => x.group === defGroup) : null;
+    const dflt = defAcc ? pick(defAcc) : { line: T.COGS_DEFAULT_TYPE, account: null, accountId: null };
+    const typeAcc = new Map(rows('ElementTypes').filter(t => t.Type).map(t => [lc(t.Type), t.AccountID]));
+    const elById = new Map(rows('Elements').filter(e => e.ElementID).map(e => [e.ElementID, e]));
+    const cache = new Map();
+    return function accountFor(el) {
+      if (!el) return dflt;
+      if (cache.has(el)) return cache.get(el);
+      const e = elById.get(el) || {};
+      const id = [e.AccountID, typeAcc.get(lc(e.Type))].find(x => x && byId.has(x));
+      const res = id ? pick(byId.get(id)) : dflt;
+      cache.set(el, res);
+      return res;
+    };
+  };
+  /** Cost of sales types for the P&L line order: the standard types in their order, then any others in the groups' order */
+  T.cogsLineOrder = groups => {
+    const names = (groups || []).filter(g => g.Section === 'Cost of sales' && g.Name).map(g => String(g.Name));
+    const std = T.COGS_TYPES.map(t => names.find(n => lc(n) === lc(t.name))).filter(Boolean);
+    return std.concat(names.filter(n => !std.includes(n)));
+  };
+
+  /**
+   * What "Set up the cost of sales model" will do, without doing it: { renames, groups, accounts, typeDefaults, lines (text) }.
+   * tb: { AccountGroups, Accounts, ElementTypes } rows. Never changes a group or account that's already set up.
+   */
+  T.cogsSetupPlan = function (tb) {
+    const groups = (tb.AccountGroups || []).slice(), accounts = (tb.Accounts || []).slice();
+    const gids = groups.map(g => g.GroupID), aids = accounts.map(a => a.AccountID);
+    const codes = new Set(accounts.map(a => String(a.Code ?? '').trim()).filter(Boolean));
+    const plan = { renames: [], groups: [], accounts: [], typeDefaults: [], lines: [] };
+    const byType = new Map();
+    for (const t of T.COGS_TYPES) {
+      let g = groups.find(x => x.Section === 'Cost of sales' && lc(x.Name) === lc(t.name));
+      if (!g && t.from) {
+        g = groups.find(x => x.Section === 'Cost of sales' && lc(x.Name) === lc(t.from) && !plan.renames.some(r => r.key === x.GroupID));
+        if (g) { plan.renames.push({ key: g.GroupID, values: { Name: t.name }, from: g.Name }); plan.lines.push(`Rename the group ${g.Name} to “${t.name}”`); }
+      }
+      if (!g) {
+        const id = T.nextId(gids, T.IDS.group.prefix, T.IDS.group.width); gids.push(id);
+        g = { GroupID: id, Name: t.name, Section: 'Cost of sales' };
+        plan.groups.push(g); plan.lines.push(`Add the cost of sales type “${t.name}”`);
+      }
+      let a = accounts.find(x => x.GroupID === g.GroupID);
+      if (!a) {
+        const id = T.nextId(aids, T.IDS.account.prefix, T.IDS.account.width); aids.push(id);
+        a = { AccountID: id, Name: t.account, GroupID: g.GroupID, Code: codes.has(t.code) ? null : t.code };
+        if (a.Code) codes.add(a.Code);
+        plan.accounts.push(a); plan.lines.push(`Add the account ${T.accountLabel(a)} under “${t.name}”`);
+      }
+      byType.set(t, a);
+    }
+    for (const et of tb.ElementTypes || []) {
+      if (!et.Type || et.AccountID) continue;
+      const t = T.COGS_TYPES.find(x => x.match && x.match.test(et.Type)) || T.COGS_TYPES[0];
+      const a = byType.get(t);
+      plan.typeDefaults.push({ key: et.Type, values: { AccountID: a.AccountID } });
+      plan.lines.push(`Element type ${et.Type}: default code ${T.accountLabel(a)} (${t.name})`);
+    }
+    return plan;
+  };
+  /** Adds the columns the model needs (Accounts Code, ElementTypes and Elements AccountID). Set-up: allowed whatever the role. */
+  T.ensureCogsColumns = async function (store) {
+    for (const [t, c] of [['Accounts', 'Code'], ['ElementTypes', 'AccountID'], ['Elements', 'AccountID']]) {
+      try { await store.ensureColumns(t, [c]); } catch (e) { /* older workbook without the table */ }
+    }
+  };
+  /** Carries out a plan from T.cogsSetupPlan */
+  T.runCogsSetup = async function (store, plan) {
+    await T.ensureCogsColumns(store);
+    if (plan.renames.length) await store.updateRows('AccountGroups', 'GroupID', plan.renames.map(r => ({ key: r.key, values: r.values })));
+    if (plan.groups.length) await store.addRows('AccountGroups', plan.groups);
+    if (plan.accounts.length) await store.addRows('Accounts', plan.accounts);
+    if (plan.typeDefaults.length) await store.updateRows('ElementTypes', 'Type', plan.typeDefaults);
+  };
+
   // ---------- SKUs: the product code people see and type. ProductID stays the hidden link. ----------
   T.SKU_DIGITS = 4;
   /** Upper case, no spaces */

@@ -24,7 +24,9 @@ window.T = window.T || {};
     // stock (08/12/2026): the element a stock or cost row is for, and a purchase's saving against its first price break
     'Element', 'Saving',
     // stock-takes and adjustments (09/12/2026): the reason a Stock adjustments row was booked
-    'Adjustment'];
+    'Adjustment',
+    // cost of sales by type and code (11/12/2026): 'From stock' or 'Bought for order' on product cost rows
+    'Supply'];
   T.BASE_CASE = 'Base';
   T.SECTIONS_PL = ['Revenue', 'Cost of sales', 'Payroll', 'Overheads', 'Finance', 'Other income'];
 
@@ -113,6 +115,8 @@ window.T = window.T || {};
     };
     /** The elements bought for one order: one part per supplier and currency, each element at the price break its
      *  quantity reaches. buy(elementId, need) = the units to buy (all of them, or what stock didn't cover). */
+    // each element's cost of sales type (Line) and nominal code (Account): docs/cogs-nominal-codes-proposal.md
+    const accountFor = T.cogsResolver ? T.cogsResolver(tb) : () => ({ line: 'Product cost', account: null });
     const orderParts = (needs, absUnits, buy) => {
       const bySup = new Map();
       for (const nd of needs) {
@@ -123,7 +127,8 @@ window.T = window.T || {};
         const p = { amount, cur: curOf(s.Currency), supplierId: s.SupplierID || null, supplier: sup.Name || s.Supplier || null, days: n(sup.PaymentDays),
           gbp: amount * rateOf(s.Currency), qty: q,   // for import duty: the cost in GBP and the element units bought
           saving: (unitAt(s, 0) - unitAt(s, q)) * q, elements: new Set([nd.elementId]) };   // against the first price break
-        const k = `${p.supplierId || p.supplier}|${p.cur}`;
+        const ac = accountFor(nd.elementId); p.line = ac.line; p.account = ac.account;
+        const k = `${p.supplierId || p.supplier}|${p.cur}|${ac.line}|${ac.account || ''}`;
         if (bySup.has(k)) { const x = bySup.get(k); x.amount += p.amount; x.gbp += p.gbp; x.qty += p.qty; x.saving += p.saving; x.elements.add(nd.elementId); } else bySup.set(k, p);
       }
       return [...bySup.values()];
@@ -137,7 +142,7 @@ window.T = window.T || {};
         Case: caseName, Customer: r.Customer || null, CustomerType: r.CustomerType || null, Product: r.Product || null,
         Quantity: r.Quantity ? Math.round(r.Quantity * 1000) / 1000 : null, Supplier: r.Supplier || null, Status: r.Status || null, SKU: r.SKU || null,
         Currency: curOf(r.Currency), Term: r.Term || null, Family: r.Family || null, Options: r.Options || null,
-        Element: r.Element || null, Saving: r.Saving ? round2(r.Saving) : null, Adjustment: r.Adjustment || null
+        Element: r.Element || null, Saving: r.Saving ? round2(r.Saving) : null, Adjustment: r.Adjustment || null, Supply: r.Supply || null
       };
       if (row.Period === null) row.Period = row.CashPeriod;
       if (row.CashPeriod === null) row.CashPeriod = row.Period;
@@ -650,7 +655,8 @@ window.T = window.T || {};
           const al = alloc.get(`${o.ID}|${k}`);
           // from stock: one row per element and lot supplier, with the element units taken (Quantity)
           if (al) for (const x of al.bySupplier.values()) {
-            if (x.gbp) add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Product cost', Account: 'From stock', Period: sh, Amount: -x.gbp, Cash: 0, Balance: 'Stock', Currency: 'GBP',
+            const ac = accountFor(x.el);
+            if (x.gbp) add(Object.assign({}, base, { Section: 'Cost of sales', Line: ac.line, Account: ac.account, Supply: 'From stock', Period: sh, Amount: -x.gbp, Cash: 0, Balance: 'Stock', Currency: 'GBP',
               Supplier: x.supplier || null, Element: elName.get(x.el) || x.el, Quantity: x.qty }));
           }
           // bought for the order: Quantity = the element units bought, Saving = against buying them at the first price break
@@ -658,8 +664,8 @@ window.T = window.T || {};
             const amt = p.amount * sign * cp;
             if (!amt) continue;
             const one = p.elements.size === 1 ? [...p.elements][0] : null;
-            bookSupplier(base, p, amt, od, inv, sh, 'Cost of sales', 'Product cost', liveTerms,
-              { Quantity: p.qty * sign, Saving: p.saving * sign * cp, Element: one ? elName.get(one) || one : null });
+            bookSupplier(Object.assign({}, base, { Supply: 'Bought for order' }), p, amt, od, inv, sh, 'Cost of sales', p.line, liveTerms,
+              { Account: p.account, Quantity: p.qty * sign, Saving: p.saving * sign * cp, Element: one ? elName.get(one) || one : null });
             // import duty (every scenario): the supplier's Import duty term, a % of the cost in GBP (scaled like the cost)
             // plus a charge per element unit, paid to customs in GBP; the supplier is paid the net cost above
             const du = terms && p.supplierId ? terms.duty(p.supplierId, od) : null;
@@ -669,7 +675,7 @@ window.T = window.T || {};
                 CashPeriod: inv + n(du.days), Cash: -duty, Balance: 'Creditors', Currency: 'GBP', Term: du.term.Name }));
             }
           }
-        } else if (C) add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Product cost', Period: sh, Amount: -C, VAT: -C * vatRate, CashPeriod: paySupp, Cash: -C * (1 + vatRate), Balance: 'Creditors' }));
+        } else if (C) add(Object.assign({}, base, { Section: 'Cost of sales', Line: accountFor(null).line, Account: accountFor(null).account, Supply: 'Bought for order', Period: sh, Amount: -C, VAT: -C * vatRate, CashPeriod: paySupp, Cash: -C * (1 + vatRate), Balance: 'Creditors' }));
         // Licence fees: paid to the licensor after the creditor delay
         if (L) add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Licence fees', Period: sh, Amount: -L, CashPeriod: sh + n(v._CreditorDelay), Cash: -L, Balance: 'Creditors' }));
       }

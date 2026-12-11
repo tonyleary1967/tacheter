@@ -32,8 +32,9 @@ window.T = window.T || {};
   };
   const q = s => '"' + String(s).replace(/"/g, '""') + '"';
 
+  let cogsOrder = [];   // the cost of sales types in the account groups' order (set by T.reportSheets)
   function sortLines(section, lines) {
-    const order = LINE_ORDER[section] || [];
+    const order = section === 'Cost of sales' ? cogsOrder.concat(LINE_ORDER[section]) : LINE_ORDER[section] || [];
     return lines.sort((a, b) => {
       const ia = order.indexOf(a), ib = order.indexOf(b);
       if (ia >= 0 || ib >= 0) return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
@@ -130,7 +131,8 @@ window.T = window.T || {};
       autofit: `C${HEAD_ROW}:${lastCol.letter}${row}`, after: { B: 230 } };   // figures fitted; labels fixed (row 3's long note would widen B)
   }
 
-  T.reportSheets = function (ledger, values, stamp) {
+  T.reportSheets = function (ledger, values, stamp, opts = {}) {
+    cogsOrder = opts.cogsOrder || [];
     const plan = columns(values);
     const versions = [...new Set(ledger.map(r => r.Version).filter(Boolean))].sort();
     const note = s => `${s} Built by Antic ${stamp}: change the scenario and version in the yellow cells; rebuild from the Antic panel (Reports) after changing data.`;

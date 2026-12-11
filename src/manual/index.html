@@ -162,7 +162,7 @@
     <header class="cover">
       <h1>Antic</h1>
       <div class="tagline">Business modelling and forecasting in Excel: user manual</div>
-      <div class="meta">Edition 3.4 · December 2026 · Covers the panel version of 10 December 2026</div>
+      <div class="meta">Edition 3.5 · December 2026 · Covers the panel version of 11 December 2026</div>
     </header>
 
     <div id="print-contents"><h2 style="page-break-before:auto">Contents</h2><ol></ol></div>
@@ -671,7 +671,7 @@
       <div class="box note" id="stock-model"><b class="lbl">How stock works in the model</b>
         <ul>
           <li><b>Buying stock</b>: the supplier is owed the cost from the delivery date and paid on their terms (deposit, payment days, end of month, settlement discount, days late). Import duty is paid to customs and becomes part of the stock's cost. The purchase isn't a cost in the P&amp;L: it's money turned into stock, shown under <i>Paid for stock</i> in the cash flow and as <b>Stock (at cost)</b> on the balance sheet.</li>
-          <li><b>Selling from stock</b>: when an order ships, each element is taken from the stock delivered by then, oldest first, at the cost actually paid for it. That is its <i>Product cost</i> (shown with the account <i>From stock</i>), and stock goes down. No cash moves.</li>
+          <li><b>Selling from stock</b>: when an order ships, each element is taken from the stock delivered by then, oldest first, at the cost actually paid for it. That is its cost of sales, under the element's <a href="#cogs-model">type and nominal code</a> with <i>Supply</i> = From stock, and stock goes down. No cash moves.</li>
           <li><b>Not enough stock</b>: whatever stock can't cover is bought for that order, at the price break its quantity reaches, unless the order's Supply or the element's <a href="#stock-rules">stock rule</a> says to replenish.</li>
           <li><b>Opening stock</b> is in every scenario from the plan start, shown with equity as <i>Opening stock</i> (it isn't profit).</li>
           <li>Each scenario and version has its own stock: opening stock, plus the purchases in that scenario (or in All) for that version (or with no version). The <span class="ui">Cost price adjust</span> parameter changes Budget and Forecast purchases.</li>
@@ -873,7 +873,16 @@
       </ol>
 
       <h3 id="accounts">Accounts &amp; groups</h3>
-      <p>The chart of accounts used for overheads. <b>Groups</b> (such as Premises or Professional fees) each belong to a P&amp;L section (Cost of sales, Payroll, Overheads, Finance or Other income). <b>Accounts</b> each belong to a group. Reports total by section, group and account.</p>
+      <p>The chart of accounts used for overheads and for cost of sales. <b>Groups</b> (such as Premises or Professional fees) each belong to a P&amp;L section (Cost of sales, Payroll, Overheads, Finance or Other income). <b>Accounts</b> each belong to a group, and can have a <b>Nominal code</b> (the code in your accounting system, for example 5000), shown before the name. Reports total by section, group and account.</p>
+      <h4 id="cogs-model">Cost of sales: the Trading account</h4>
+      <p>The <b>Cost of sales</b> tab sets up how product costs are split in the Trading account.</p>
+      <ul>
+        <li><b>Types and codes:</b> each group in the Cost of sales section is a <b>type</b> (a line of the Trading account), and its accounts are the <b>nominal codes</b> under it. <span class="ui">Set it up</span> adds the standard types (Direct product costs, Packaging and freight, Direct sales costs, Fees and licensing, Direct production costs) and a starter code under each, listing every change first. It renames the template's old groups COGS-MAT, COGS-DEL and COGS-LAB to the matching types, and never changes a type or code that's already set up.</li>
+        <li><b>Element types:</b> each element type has a <b>default nominal code</b> (and its <a href="#not-stocked">Stock</a> setting). Every element of that type uses it, unless the element has its own code on Products → Elements (<span class="ui">Nominal code</span>: <i>As its type</i>, or a code).</li>
+        <li><b>The default:</b> anything without a code goes to the first code under Direct product costs.</li>
+        <li><b>In the model:</b> each element's cost is booked under its type (the Line) and code (the Account), whether it came from stock or was bought for the order (the new Ledger column <b>Supply</b> says which). Import duty, licence fees typed on an order, royalties, rebates and stock adjustments keep their own lines. Totals don't change: only the split.</li>
+        <li><b>Reports:</b> the P&amp;L and Income &amp; expenditure sheets list Cost of sales by type, in the order above. <span class="ui">Add ready-made reports</span> adds a <b>Trading account</b> dashboard: the key figures, cost of sales by type and by nominal code, each with <i>Cost of sales as % of revenue</i>, and by month. In Analysis, break down by <i>Line</i> for types and <i>Account</i> for codes.</li>
+      </ul>
 
       <h3 id="feedback">Feedback</h3>
       <p>Anyone signed in can note a <b>bug</b>, an <b>improvement</b>, a <b>new feature</b>, a <b>question</b> or an <b>observation</b> in a few seconds, from whatever screen they are on.</p>
@@ -981,6 +990,7 @@
         <tr><td>3.2</td><td>09/12/2026</td><td>Stock-takes and stock adjustments: the Stock-take and Adjustments views, the <i>Stock adjustments</i> line under Cost of sales, and the shrinkage measures.</td></tr>
         <tr><td>3.3</td><td>09/12/2026</td><td>Planned stock loss: the business parameter <i>Stock loss (planned)</i>, a rate on each stock rule, a parameter case for it, and the <i>Stock adjustments by reason</i> chart on the Stock dashboard.</td></tr>
         <tr><td>3.4</td><td>10/12/2026</td><td>Elements that aren't stock: the <i>Stocked</i> setting on element types and elements; licences and fees are always bought for the order.</td></tr>
+        <tr><td>3.5</td><td>11/12/2026</td><td>Cost of sales by type and nominal code: nominal codes on accounts, the Cost of sales tab (set-up and element type defaults), a code on each element, the Trading account on the P&amp;L sheets and a ready-made Trading account dashboard.</td></tr>
       </table>
       <p class="muted">To make a PDF, click <b>Print or save as PDF</b> at the top of the page and choose <i>Save as PDF</i> (or <i>Microsoft Print to PDF</i>) as the printer.</p>
     </section>

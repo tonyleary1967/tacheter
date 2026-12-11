@@ -47,10 +47,10 @@ window.T = window.T || {};
     // so it can be broken down (by element, supplier…). type 'derived': from other measures, f(values, period).
     stockValue:     { label: 'Stock value (at cost)', kind: 'money', type: 'level', calc: (rs, p) => stockAt(rs, p.to) },
     stockBought:    { label: 'Stock bought', kind: 'money', type: 'flow', calc: rs => sumIf(rs, 'Amount', r => r.Section === 'Stock' && r.Balance === 'Stock' && r.Line !== 'Opening stock') },
-    costFromStock:  { label: 'Cost of sales from stock', kind: 'money', type: 'flow', calc: rs => sumIf(rs, 'Amount', r => r.Section === 'Cost of sales' && r.Account === 'From stock') },
-    costBought:     { label: 'Cost of sales bought for orders', kind: 'money', type: 'flow', calc: rs => sumIf(rs, 'Amount', r => r.Section === 'Cost of sales' && r.Line === 'Product cost' && r.Account !== 'From stock') },
-    unitsFromStock: { label: 'Element units from stock', kind: 'number', type: 'flow', calc: rs => sumIf(rs, 'Quantity', r => r.Section === 'Cost of sales' && r.Account === 'From stock') },
-    unitsBought:    { label: 'Element units bought for orders', kind: 'number', type: 'flow', calc: rs => sumIf(rs, 'Quantity', r => r.Section === 'Cost of sales' && r.Line === 'Product cost' && r.Account !== 'From stock') },
+    costFromStock:  { label: 'Cost of sales from stock', kind: 'money', type: 'flow', calc: rs => sumIf(rs, 'Amount', r => r.Section === 'Cost of sales' && fromStock(r)) },
+    costBought:     { label: 'Cost of sales bought for orders', kind: 'money', type: 'flow', calc: rs => sumIf(rs, 'Amount', r => r.Section === 'Cost of sales' && boughtForOrder(r)) },
+    unitsFromStock: { label: 'Element units from stock', kind: 'number', type: 'flow', calc: rs => sumIf(rs, 'Quantity', r => r.Section === 'Cost of sales' && fromStock(r)) },
+    unitsBought:    { label: 'Element units bought for orders', kind: 'number', type: 'flow', calc: rs => sumIf(rs, 'Quantity', r => r.Section === 'Cost of sales' && boughtForOrder(r)) },
     shareFromStock: { label: 'Share of units from stock', kind: 'pct', type: 'derived', needs: ['unitsFromStock', 'unitsBought'], f: v => (v[0] + v[1] ? v[0] / (v[0] + v[1]) : null) },
     volumeSaving:   { label: 'Volume saving (against the first price break)', kind: 'money', type: 'flow', calc: rs => sumIf(rs, 'Saving', r => r.Saving) },
     stockDays:      { label: 'Days of stock cover', kind: 'number', type: 'derived', needs: ['stockValue', 'costOfSales'],
@@ -62,14 +62,19 @@ window.T = window.T || {};
     // stock-takes and adjustments (09/12/2026): losses negative, gains positive, at cost
     stockAdjust:    { label: 'Stock adjustments', kind: 'money', type: 'flow', calc: rs => sumIf(rs, 'Amount', r => r.Line === 'Stock adjustments') },
     unitsAdjusted:  { label: 'Element units adjusted', kind: 'number', type: 'flow', calc: rs => sumIf(rs, 'Quantity', r => r.Line === 'Stock adjustments') },
+    // the Trading account (11/12/2026): a cost of sales line, type or code as a share of revenue (type 'share': ÷ the whole business's revenue)
+    cosPctSales:    { label: 'Cost of sales as % of revenue', kind: 'pct', type: 'share', of: ['costOfSales', 'revenue'], sign: -1 },
     shrinkage:      { label: 'Shrinkage (net loss ÷ cost of sales from stock)', kind: 'pct', type: 'derived', needs: ['stockAdjust', 'costFromStock'], f: v => (v[1] < 0 ? v[0] / v[1] : null) }
   };
   T.MEASURE_GROUPS = [
-    ['Profit', ['revenue', 'sales', 'returns', 'discounts', 'costOfSales', 'grossProfit', 'grossMargin', 'payroll', 'overheads', 'finance', 'otherIncome', 'netProfit', 'netMargin']],
+    ['Profit', ['revenue', 'sales', 'returns', 'discounts', 'costOfSales', 'cosPctSales', 'grossProfit', 'grossMargin', 'payroll', 'overheads', 'finance', 'otherIncome', 'netProfit', 'netMargin']],
     ['Volume', ['units', 'avgPrice', 'orders']],
     ['Cash', ['cashIn', 'cashOut', 'netCash', 'closingBank', 'lowestBank', 'fundingNeed']],
     ['Stock', ['stockValue', 'stockBought', 'costFromStock', 'costBought', 'unitsFromStock', 'unitsBought', 'shareFromStock', 'volumeSaving', 'stockDays', 'stockTurn', 'capitalTied', 'slowStock', 'stockAdjust', 'unitsAdjusted', 'shrinkage']]
   ];
+  // product cost rows: the Supply column (since 11/12/2026), or the old Account 'From stock' / Line 'Product cost'
+  function fromStock(r) { return r.Supply === 'From stock' || (!r.Supply && r.Account === 'From stock'); }
+  function boughtForOrder(r) { return r.Supply === 'Bought for order' || (!r.Supply && r.Line === 'Product cost' && r.Account !== 'From stock'); }
   /** Measures that are a value at the end of a period, not an amount over it */
   T.isLevelMeasure = ms => ['balance', 'level'].includes((T.MEASURES[ms] || {}).type);
   /** stock at cost at the end of `to`: rows with Balance Stock up to then */
@@ -85,7 +90,7 @@ window.T = window.T || {};
     for (const r of rs) {
       if (r.Balance !== 'Stock' || !r.Element || r.Period > to) continue;
       val.set(r.Element, (val.get(r.Element) || 0) + (Number(r.Amount) || 0));
-      if (r.Period >= since && (r.Account === 'From stock' || (Number(r.Amount) > 0 && r.Line !== 'Opening stock'))) used.add(r.Element);
+      if (r.Period >= since && (fromStock(r) || (Number(r.Amount) > 0 && r.Line !== 'Opening stock'))) used.add(r.Element);
     }
     let s = 0;
     for (const [el, v] of val) if (v > 0.005 && !used.has(el)) s += v;
@@ -96,7 +101,7 @@ window.T = window.T || {};
   T.DIMENSIONS = {
     CustomerType: 'Customer type', Customer: 'Customer', Product: 'Product', SKU: 'Product SKU', Supplier: 'Supplier', Status: 'Order status',
     Section: 'P&L section', Line: 'Line / account group', Account: 'Account', Source: 'Source', Scenario: 'Scenario', Version: 'Version', Case: 'Case',
-    Term: 'Contract term', Family: 'Product family', Element: 'Element', Adjustment: 'Stock adjustment reason'
+    Term: 'Contract term', Family: 'Product family', Element: 'Element', Adjustment: 'Stock adjustment reason', Supply: 'Supplied from (stock or bought for order)'
   };
 
   /** Variant options: a Ledger row's Options ("Size=Large; Finish=Gold") become fields "Opt:Size" and "Opt:Finish",
@@ -164,6 +169,8 @@ window.T = window.T || {};
     const m = matcher(def.filters, def.by);
     const pers = periods(def.window);
     const all = ledger.filter(r => m.core(r) && m.dims(r));
+    let core = null;
+    const coreRows = () => core || (core = ledger.filter(r => m.core(r)));
     const keys = def.by ? [...new Set(all.map(r => r[def.by] ?? '(none)'))] : [];
     const caseName = (def.filters && def.filters.Case) || T.BASE_CASE;
     const opening = ctx.openingBank && ctx.openingBank[caseName] !== undefined ? ctx.openingBank[caseName] : (ctx.openingBank ? ctx.openingBank[T.BASE_CASE] || 0 : 0);
@@ -176,6 +183,8 @@ window.T = window.T || {};
       const M = T.MEASURES[measure];
       if (M.type === 'ratio') { const a = calc(rows, M.of[0], p, isRow, rowSeries), b = calc(rows, M.of[1], p, isRow, rowSeries); return a === null || !b ? null : a / b; }
       if (M.type === 'derived') { const vs = M.needs.map(x => calc(rows, x, p, isRow, rowSeries)); return vs.some(x => x === null) ? null : M.f(vs, p); }
+      // share: the rows' value ÷ the base measure over the whole business (scenario, version, case), e.g. a cost line as % of revenue
+      if (M.type === 'share') { const a = calc(rows, M.of[0], p, isRow, rowSeries), b = calc(coreRows(), M.of[1], p, false, null); return a === null || !b ? null : (M.sign || 1) * a / b; }
       if (M.type === 'level') return M.calc(rows, p);
       if (M.type === 'balance') {
         if (isRow && !rowSeries) return null;
