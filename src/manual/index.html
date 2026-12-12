@@ -162,7 +162,7 @@
     <header class="cover">
       <h1>Antic</h1>
       <div class="tagline">Business modelling and forecasting in Excel: user manual</div>
-      <div class="meta">Edition 3.5 · December 2026 · Covers the panel version of 11 December 2026</div>
+      <div class="meta">Edition 3.6 · December 2026 · Covers the panel version of 12 December 2026</div>
     </header>
 
     <div id="print-contents"><h2 style="page-break-before:auto">Contents</h2><ol></ol></div>
@@ -559,7 +559,7 @@
         <tr><th>Type</th><th>Parameters</th><th>What it does in the model</th></tr>
         <tr><td>Payment</td><td>Days to pay · Counted from (Invoice date or End of month)</td><td>When each invoice is paid. <i>60 days, End of month</i> pays an invoice of 15 March on 30 May (31 March + 60 days). Used for customers, suppliers and overheads.</td></tr>
         <tr><td>Returns</td><td>Max returns (%) · Return window (days after shipment)</td><td>Budget and Forecast orders expect this share back, credited when the window closes and taken off what the customer pays.</td></tr>
-        <tr><td>Fee</td><td>Amount per unit (in the order's currency) <i>or</i> Share of sales (%) · Unit name</td><td>Budget and Forecast orders pay the fee, taken off what the customer pays.</td></tr>
+        <tr><td>Fee</td><td>Amount per unit (in the order's currency) <i>or</i> Share of sales (%) · Unit name · Products (optional)</td><td>Budget and Forecast orders pay the fee, taken off what the customer pays. A customer can have <a href="#several-fees">several fees at once</a>; with a Products list, the fee is charged only on those products.</td></tr>
         <tr><td>Discount</td><td>Discount (%)</td><td>A trade discount: Budget and Forecast orders with no discount of their own get this much off the list price. Reports show it as <i>Trade discounts</i> under Revenue.</td></tr>
         <tr><td>Settlement discount</td><td>Discount (%) · Paid within (days after the invoice) · Take-up (% of invoices paid early)</td><td>For Budget and Forecast. The take-up share of each invoice is paid early, less the discount. For a customer, the discount is a finance cost; for a supplier (product purchases), it's finance income. <i>2%, 10 days, 50% take-up</i> on a £1,000 invoice: £490 arrives after 10 days, £500 on the payment term, and £10 is a finance cost.</td></tr>
         <tr><td>Deposit</td><td>Deposit (%) · Days from order (negative = before the order date)</td><td>That share of each order, with its VAT, is paid on the order date plus the days; the rest on the payment term. Applies to every scenario. <i>30%, −14 days</i> on an order of 10 March: 30% on 24 February. Until the order is invoiced, a customer's deposit shows on the balance sheet as negative debtors (money received in advance). A supplier's Deposit term works the same way for product purchases.</td></tr>
@@ -585,7 +585,8 @@
         <li><b>Contract terms</b>: pick terms from the library with <i>Add a term…</i> and remove them with ×. Each term has optional <b>From</b> and <b>To</b> dates; blank means always.</li>
         <li>Under the terms, <i>From the defaults</i> lists the default terms that fill in any kind the contract leaves out.</li>
       </ul>
-      <p id="new-contract"><b>A new contract from a date.</b> Add the new term. If one of that kind already applies, Antic asks whether to <i>Replace it</i> (for every order) or <i>Keep both</i>. Keep both gives the new term a From date of the 1st of next month and the old one a To date of the day before; change the dates to when the new contract starts. Orders dated before the change keep the old term. Two terms of the same kind can't cover the same dates.</p>
+      <p id="new-contract"><b>A new contract from a date.</b> Add the new term. If one of that kind already applies, Antic asks whether to <i>Replace it</i> (for every order) or <i>Keep both</i>. Keep both gives the new term a From date of the 1st of next month and the old one a To date of the day before; change the dates to when the new contract starts. Orders dated before the change keep the old term. Two terms of the same kind can't cover the same dates, except fees (below).</p>
+      <p id="several-fees"><b>Several fees at once.</b> A customer can have any number of Fee terms running together, for example a listing fee per unit, an EPOS data charge as a share of sales and a warehouse charge. Adding a second fee doesn't ask to replace the first. Every fee valid on the order date applies, each as its own <b>Customer fees</b> line in the Ledger, tagged with its term, so <i>Contract term</i> in Analysis shows each one. Give a fee a <b>Products</b> list (SKUs or names, separated by commas) to charge it only on those products. The customer's own fees replace any default fees: default fees (for their type, then for all customers) apply only when the customer has no fee of their own on that date. On an order, <span class="ui">Set for this order</span> replaces all the term fees with the order's own fee.</p>
       <p>Without a Payment term of their own or from the defaults, a customer or supplier is treated as paying immediately, plus any debtor or creditor delay set in the parameters.</p>
 
       <h3 id="products">Products</h3>
@@ -991,6 +992,7 @@
         <tr><td>3.3</td><td>09/12/2026</td><td>Planned stock loss: the business parameter <i>Stock loss (planned)</i>, a rate on each stock rule, a parameter case for it, and the <i>Stock adjustments by reason</i> chart on the Stock dashboard.</td></tr>
         <tr><td>3.4</td><td>10/12/2026</td><td>Elements that aren't stock: the <i>Stocked</i> setting on element types and elements; licences and fees are always bought for the order.</td></tr>
         <tr><td>3.5</td><td>11/12/2026</td><td>Cost of sales by type and nominal code: nominal codes on accounts, the Cost of sales tab (set-up and element type defaults), a code on each element, the Trading account on the P&amp;L sheets and a ready-made Trading account dashboard.</td></tr>
+        <tr><td>3.6</td><td>12/12/2026</td><td>Several fees at once: a customer can have any number of Fee terms together, each its own Customer fees line; fees can be limited to products; the customer's own fees replace the default fees.</td></tr>
       </table>
       <p class="muted">To make a PDF, click <b>Print or save as PDF</b> at the top of the page and choose <i>Save as PDF</i> (or <i>Microsoft Print to PDF</i>) as the printer.</p>
     </section>

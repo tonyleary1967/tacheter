@@ -571,7 +571,7 @@ window.T = window.T || {};
         const dt = !ownDiscount && liveTerms ? terms.discount(cust, od) : null;
         const D = dt ? V * n(dt.pct) : 0;
         const Vn = V - D;   // the invoiced value, after any trade discount
-        let R = 0, retBy = sh, F = 0, rt = null, ft = null;
+        let R = 0, retBy = sh, F = 0, rt = null, fts = [];
         if (ownReturns) {
           R = n(o['Returns Value']) * sp;
           retBy = o['Latest Returns Date'] ? T.addMonths(o['Latest Returns Date'], k * step) : sh;
@@ -581,8 +581,9 @@ window.T = window.T || {};
         }
         if (ownFee) F = n(o['Unit Fees']) * (o['Unit Fee Basis'] === '%' ? sp : 1);
         else if (liveTerms) {
-          ft = terms.fee(cust, od);
-          if (ft) F = ft.pct ? Vn * ft.pct : qty * n(ft.perUnit) * sign;
+          // every fee term that applies (several can run at once), each its own line
+          fts = terms.fees(cust, od, [o['Product ID'], skuOf.get(o['Product ID']), o['Product Ordered']])
+            .map(ft => ({ ft, amt: ft.pct ? Vn * ft.pct : qty * n(ft.perUnit) * sign })).filter(x => x.amt);
         }
         // licence: per unit as the workbook works it out; a % is of the order value less returns
         const L = o['Licence Basis'] === '£/unit' ? n(o['Licence Amount']) : (Vn - R) * n(o['Licence Fee']);
@@ -631,7 +632,8 @@ window.T = window.T || {};
         // Returns: credited when the return window closes, deducted from what the customer pays
         if (R) add(Object.assign({}, base, { Section: 'Revenue', Line: 'Returns', Period: retBy, Amount: -R, VAT: -R * vatRate, CashPeriod: Math.max(settle, retBy), Cash: -R * (1 + vatRate), Balance: 'Debtors', Term: rt ? rt.term.Name : null }));
         // Customer unit fees: deducted from what the customer pays
-        if (F) add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Customer fees', Period: sh, Amount: -F, CashPeriod: settle, Cash: -F, Balance: 'Debtors', Term: ft ? ft.term.Name : null }));
+        if (F) add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Customer fees', Period: sh, Amount: -F, CashPeriod: settle, Cash: -F, Balance: 'Debtors', Term: null }));
+        for (const { ft, amt } of fts) add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Customer fees', Period: sh, Amount: -amt, CashPeriod: settle, Cash: -amt, Balance: 'Debtors', Term: ft.term.Name }));
         // Customer rebate: collected here, worked out per period below (net sales = invoiced less returns)
         if (liveTerms) {
           const rb = terms.rebate(cust, od);

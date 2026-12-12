@@ -62,7 +62,8 @@ T.screens = T.screens || {};
         if (!d.CustomerID) return null;
         const od = T.isoToSerial(d.orderDate) || T.dateToSerial(new Date());
         const t = data.terms;
-        return { pay: t.payment(d.CustomerID, od), returns: t.returns(d.CustomerID, od), fee: t.fee(d.CustomerID, od),
+        const p = data.productById.get(d.ProductID);
+        return { pay: t.payment(d.CustomerID, od), returns: t.returns(d.CustomerID, od), fees: t.fees(d.CustomerID, od, p ? [p.ProductID, p.SKU, p.Name] : null),
           discount: t.discount(d.CustomerID, od), settlement: t.settlement(d.CustomerID, od), rebate: t.rebate(d.CustomerID, od),
           deposit: t.deposit(d.CustomerID, od), factoring: t.factoring(d.CustomerID, od),
           marketing: t.marketing(d.CustomerID, od), late: t.late(d.CustomerID, od) };
@@ -72,7 +73,8 @@ T.screens = T.screens || {};
       const rebateText = r => `${T.formatPct(r.pct, 2)} rebate, paid ${r.months === 1 ? 'monthly' : r.months === 3 ? 'quarterly' : 'yearly'}${r.threshold ? ` once sales pass ${T.formatMoney(r.threshold, 0)} in the period` : ''}`;
       const fromText = t => `${t.term.Name}${t.source !== 'contract' ? ', ' + T.termSourceText(t.source) : ''}`;
       const returnsText = r => (r ? `${T.formatPct(r.pct, 1)} within ${r.days} days (${fromText(r)})` : 'none');
-      const feeText = (f, cur) => (f ? (f.pct ? `${T.formatPct(f.pct, 2)} of the order value` : `${T.formatMoney(f.perUnit, 2, cur)} per ${f.unitName ? f.unitName.toLowerCase() : 'unit'}`) + ` (${fromText(f)})` : 'none');
+      const oneFee = (f, cur) => (f.pct ? `${T.formatPct(f.pct, 2)} of the order value` : `${T.formatMoney(f.perUnit, 2, cur)} per ${f.unitName ? f.unitName.toLowerCase() : 'unit'}`) + ` (${fromText(f)})`;
+      const feeText = (fs, cur) => (!fs || !fs.length ? 'none' : fs.length === 1 ? oneFee(fs[0], cur) : `${fs.length} fees: ${fs.map(f => oneFee(f, cur)).join('; ')}`);
 
       // ---------- currencies: the order is kept in its own currency; a product priced in another is converted ----------
       const prodCur = d => ((data.productById.get(d.ProductID) || {}).Currency) || data.base;
@@ -107,7 +109,10 @@ T.screens = T.screens || {};
         if (d.feeMode === 'own') {
           const fee = d.unitFeeBasis === '%' ? (T.num(d.unitFee) || 0) / 100 : T.num(d.unitFee) || 0;
           unitFees = d.unitFeeBasis === '%' ? (value === null ? null : value * fee) : qty * fee * sign;
-        } else if (plan && lt && lt.fee) unitFees = lt.fee.pct ? (value === null ? null : value * lt.fee.pct) : qty * lt.fee.perUnit * sign;
+        } else if (plan && lt && lt.fees.length) {
+          // every fee that applies, added together (a % is of the order value after any discount)
+          unitFees = lt.fees.some(f => f.pct) && value === null ? null : lt.fees.reduce((s, f) => s + (f.pct ? value * f.pct : qty * f.perUnit * sign), 0);
+        }
         const lic = d.licenceBasis === '£/unit' ? T.num(d.licence) || 0 : (T.num(d.licence) || 0) / 100;
         let licence = d.licenceBasis === '£/unit' ? qty * lic * sign : (value === null ? null : (value - returns) * lic);
         // no licence of its own: the licensors' royalty terms on this product (plans only)
@@ -458,7 +463,15 @@ T.screens = T.screens || {};
       /** Unit fee: the customer's terms (live) or this order's own */
       function feeChoice() {
         const sel = h('select', { id: 'o_feeMode', 'aria-label': 'Unit fee from', onchange: ev => { draft.feeMode = ev.target.value;
-          if (draft.feeMode === 'own' && draft.unitFee === '') { const lt = liveTerms(draft); const f = lt && lt.fee; draft.unitFeeBasis = f && f.pct ? '%' : '£/unit'; draft.unitFee = f ? (f.pct ? pct(f.pct) : str(f.perUnit)) : '0'; }
+          if (draft.feeMode === 'own' && draft.unitFee === '') {
+            // start from what the terms charge: the fees added up (all %, or all per unit), else their total per unit
+            const lt = liveTerms(draft), fs = (lt && lt.fees) || [];
+            if (!fs.length) { draft.unitFeeBasis = '£/unit'; draft.unitFee = '0'; }
+            else if (fs.every(f => f.pct)) { draft.unitFeeBasis = '%'; draft.unitFee = pct(fs.reduce((s, f) => s + f.pct, 0)); }
+            else if (fs.every(f => !f.pct)) { draft.unitFeeBasis = '£/unit'; draft.unitFee = str(+fs.reduce((s, f) => s + f.perUnit, 0).toFixed(4)); }
+            else { const c = calc(Object.assign({}, draft, { feeMode: 'terms' })), q = T.num(draft.Quantity) || 0;
+              draft.unitFeeBasis = '£/unit'; draft.unitFee = q && c.unitFees !== null ? str(+(Math.abs(c.unitFees) / q).toFixed(4)) : '0'; }
+          }
           validate(); renderDetail(); } },
           [['terms', 'From the customer’s terms'], ['own', 'Set for this order']].map(([v, l]) => h('option', { value: v, selected: draft.feeMode === v }, l)));
         if (draft.feeMode !== 'own') return h('div.field', h('label', { for: 'o_feeMode' }, 'Unit fee'), sel, h('span.hint#o_fee_hint'));
@@ -475,7 +488,7 @@ T.screens = T.screens || {};
         const live = what => (!draft.CustomerID ? 'Choose a customer to see their terms' : !plan ? `Actual orders use only what’s on the order: their ${what} terms aren’t applied` : null);
         set('o_returns_hint', draft.returnsMode !== 'terms' ? (draft.returnsMode === 'none' ? 'No returns on this order, whatever the terms say' : 'This order’s own returns, whatever the terms say')
           : live('returns') || `Currently ${returnsText(lt.returns)}. Changes to the terms update this order.`);
-        set('o_fee_hint', live('fee') || `Currently ${feeText(lt.fee, orderCur(draft))}. Changes to the terms update this order.`);
+        set('o_fee_hint', live('fee') || `Currently ${feeText(lt.fees, orderCur(draft))}. Changes to the terms update this order.`);
         set('o_discount_hint', draft.SPOverride ? 'The sell price is overridden, so no discount applies' : live('discount') || `Currently ${discountText(lt.discount)}. Changes to the terms update this order.`);
         const cur = orderCur(draft);
         const money = v => (v === null || v === undefined ? '—' : T.formatMoney(v, 2, cur));

@@ -312,8 +312,9 @@ window.T = window.T || {};
     Currency: [['Currency', 'text']]
   };
 
-  /** Term types where only one term applies at a time (several are fine if their dates don't overlap) */
-  T.SINGLE_TERM_TYPES = ['Payment', 'Currency', 'Returns', 'Fee', 'Discount', 'Settlement discount', 'Rebate', 'Deposit', 'Factoring', 'Marketing contribution', 'Interest', 'Import duty'];
+  /** Term types where only one term applies at a time (several are fine if their dates don't overlap).
+   *  Fee isn't: a customer can have several fees running at once, and they all apply. */
+  T.SINGLE_TERM_TYPES = ['Payment', 'Currency', 'Returns', 'Discount', 'Settlement discount', 'Rebate', 'Deposit', 'Factoring', 'Marketing contribution', 'Interest', 'Import duty'];
   /** Kinds that can be set as defaults for a type or for everyone (Commercial terms → Default terms).
    *  Royalty isn't: it belongs to one licensor's contract, and a licensor can have several. */
   T.DEFAULTABLE_KINDS = ['Payment', 'Returns', 'Fee', 'Discount', 'Settlement discount', 'Rebate', 'Deposit', 'Factoring', 'Marketing contribution', 'Interest', 'Import duty'];
@@ -331,8 +332,9 @@ window.T = window.T || {};
         { name: 'Counted from', unit: 'text', choices: ['Invoice date', 'End of month'], help: 'End of month: for example 30 days EOM is paid 30 days after the end of the invoice month' }] },
     Returns: { for: 'Customer', used: true, effect: 'Budget and Forecast orders expect this share back, credited when the return window closes and taken off what the customer pays.',
       params: [{ name: 'Max returns', unit: '%', required: true }, { name: 'Return window', unit: 'days', required: true, help: 'Days after shipment' }] },
-    Fee: { for: 'Customer', used: true, effect: 'Budget and Forecast orders pay this fee (per unit, in the order’s currency, or a % of the order value), taken off what the customer pays.',
-      params: [{ name: 'Amount per unit', unit: '£' }, { name: 'Share of sales', unit: '%' }, { name: 'Unit name', unit: 'text' }], oneOf: ['£', '%'] },
+    Fee: { for: 'Customer', used: true, effect: 'Budget and Forecast orders pay this fee (per unit, in the order’s currency, or a % of the order value), taken off what the customer pays. A customer can have several fees at once and they all apply; their own fees replace any default fees.',
+      params: [{ name: 'Amount per unit', unit: '£' }, { name: 'Share of sales', unit: '%' }, { name: 'Unit name', unit: 'text' },
+        { name: 'Products', unit: 'text', optional: true, help: 'SKUs or product names, separated by commas. Leave blank for every product' }], oneOf: ['£', '%'] },
     Discount: { for: 'Customer', used: true, effect: 'Budget and Forecast orders with no discount of their own get this much off the list price. Shown as Trade discounts under Revenue.',
       params: [{ name: 'Discount', unit: '%', required: true, help: 'Off the list price' }] },
     'Settlement discount': { for: 'All', used: true, effect: 'Budget and Forecast invoices that are paid early get this discount. The share that takes it is paid on the early date, less the discount: a finance cost on sales, finance income on purchases.',
@@ -353,7 +355,7 @@ window.T = window.T || {};
       params: [{ name: 'Currency', unit: 'text', required: true }] },
     Royalty: { for: 'Supplier', used: true, effect: 'A royalty or licence owed to this licensor on Budget and Forecast sales of the products listed (without a Products parameter, every product): a % of net sales or an amount per unit, in the order’s currency. Built up month by month under Cost of sales and paid after each period. An order with its own licence fee uses that instead.',
       params: [{ name: 'Royalty', unit: '%', help: 'Of net sales (sales less returns)' }, { name: 'Amount per unit', unit: '£' },
-        { name: 'Products', unit: 'text', optional: true, help: 'SKUs or product names, separated by commas. Leave this parameter out for every product' },
+        { name: 'Products', unit: 'text', optional: true, help: 'SKUs or product names, separated by commas. Leave blank for every product' },
         { name: 'Paid', unit: 'text', choices: ['Quarterly', 'Yearly', 'Monthly'], help: 'Periods are counted from the plan start' },
         { name: 'Days after period end', unit: 'days', help: 'When it’s paid (blank = 30)' }], oneOf: ['%', '£'] },
     'Marketing contribution': { for: 'Customer', used: true, effect: 'A share of the customer’s Budget and Forecast net sales that you pay towards their marketing. Built up month by month under Overheads and paid after each period.',
@@ -483,12 +485,41 @@ window.T = window.T || {};
         const p = byUnit(f.params, '%'), d = byUnit(f.params, 'days');
         return { pct: p ? num(p.ParameterValue) : 0, days: d ? num(d.ParameterValue) : 0, term: f.term, source: f.source };
       },
-      /** { perUnit, pct, unitName, term, source } or null (one of perUnit / pct) */
-      fee(entityId, date) {
-        const f = find(entityId, 'Fee', date); if (!f) return null;
-        const pu = byUnit(f.params, '£'), pc = byUnit(f.params, '%'), un = byName(f.params, 'Unit name');
-        return { perUnit: pu ? num(pu.ParameterValue) : 0, pct: pu ? 0 : (pc ? num(pc.ParameterValue) : 0), unitName: un ? String(un.ParameterValue || '') : '', term: f.term, source: f.source };
+      /** Every fee that applies: [{ perUnit, pct, unitName, products, term, source }] (one of perUnit / pct each).
+       *  The first level with any Fee term valid on the date supplies them all (the customer's own fees replace the
+       *  defaults). keys (ProductID, SKU, name): fees with a Products list keep only those that list one of them;
+       *  without keys, every fee of that level is returned. */
+      fees(entityId, date, keys) {
+        const ck = `fees|${entityId}|${date || ''}`;
+        let all = cache.get(ck);
+        if (!all) {
+          all = [];
+          const e = ent.get(entityId) || {};
+          for (const key of ['E|' + entityId, e.TypeID ? 'T|' + e.TypeID : null, 'R|' + (e.Relationship || 'Customer')]) {
+            if (!key) continue;
+            const ok = (links.get(key) || []).filter(l => l.term.kind === 'Fee' && valid(l, date));
+            if (!ok.length) continue;
+            const seen = new Set();
+            for (const l of ok) {
+              if (seen.has(l.term.TermID)) continue; seen.add(l.term.TermID);
+              const ps = params.get(l.term.TermID) || [];
+              const pu = byName(ps, 'Amount per unit') || byUnit(ps, '£'), pc = byName(ps, 'Share of sales') || byUnit(ps, '%');
+              const un = byName(ps, 'Unit name'), pr = byName(ps, 'Products');
+              const perUnit = pu && num(pu.ParameterValue) !== null ? num(pu.ParameterValue) : 0;
+              all.push({ perUnit, pct: perUnit ? 0 : (pc ? num(pc.ParameterValue) || 0 : 0), unitName: un ? String(un.ParameterValue || '') : '',
+                products: String(pr ? pr.ParameterValue || '' : '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean),
+                term: l.term, source: l.source });
+            }
+            break;
+          }
+          cache.set(ck, all);
+        }
+        if (!keys) return all;
+        const want = new Set(keys.filter(Boolean).map(k => String(k).trim().toLowerCase()));
+        return all.filter(f => !f.products.length || f.products.some(x => want.has(x)));
       },
+      /** The first fee that applies, or null (older callers; use fees for all of them) */
+      fee(entityId, date) { return this.fees(entityId, date)[0] || null; },
       /** trade discount { pct, term, source } or null */
       discount(entityId, date) {
         const f = find(entityId, 'Discount', date); if (!f) return null;
