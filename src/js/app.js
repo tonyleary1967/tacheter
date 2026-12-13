@@ -125,7 +125,7 @@ window.T = window.T || {};
         T.clear(main);
       }
     } catch (e) { console.error(e); T.workbookState = null; }
-    await T.signIn(main, T.store);
+    if (T.store.online) await T.signInOnline(T.store); else await T.signIn(main, T.store);
     renderUser();
     T.go('home');
     // feedback dealt with in this version (src/fixes.json): marked done, in the background
@@ -142,9 +142,10 @@ window.T = window.T || {};
       return;
     }
     const mode = document.getElementById('mode');
-    mode.textContent = inExcel ? 'Live' : /[?&]demo\b/.test(location.search) ? 'Demo data' : 'Sample data';
-    mode.title = inExcel ? 'Connected to this workbook' : 'Browser preview using sample data - nothing is saved to Excel';
-    mode.className = 'mode ' + (inExcel ? 'live' : 'sample');
+    const online = !!T.store.online;
+    mode.textContent = inExcel ? 'Live' : online ? 'Online (local)' : /[?&]demo\b/.test(location.search) ? 'Demo data' : 'Sample data';
+    mode.title = inExcel ? 'Connected to this workbook' : online ? `Antic online on this PC: business "${T.store.tenant}", saved in the local database` : 'Browser preview using sample data - nothing is saved to Excel';
+    mode.className = 'mode ' + (inExcel || online ? 'live' : 'sample');
     document.getElementById('back').addEventListener('click', () => T.go('home'));
     document.getElementById('fb').addEventListener('click', () => T.openFeedback());
     document.addEventListener('click', ev => {

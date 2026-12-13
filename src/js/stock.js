@@ -151,8 +151,10 @@ window.T = window.T || {};
   };
 
   // ---------- price breaks ----------
-  /** A source's breaks from its old Q1–Q3 columns: [{ PriceID: null, MinQty, Cost }] */
-  T.oldBreaks = s => [1, 2, 3].map(i => ({ PriceID: null, MinQty: num(s['Q' + i]) || 0, Cost: num(s['CostQ' + i]) })).filter(b => b.Cost !== null);
+  /** A source's breaks from its old Q1–Q3 columns: [{ PriceID: null, MinQty, Cost }]. Q2 and Q3 count only with a
+   *  quantity: old rows often hold 0 and £0 there, which would otherwise become a "0 units at £0" first break. */
+  T.oldBreaks = s => [1, 2, 3].map(i => ({ i, PriceID: null, MinQty: num(s['Q' + i]) || 0, Cost: num(s['CostQ' + i]) }))
+    .filter(b => b.Cost !== null && (b.i === 1 || b.MinQty > 0)).map(({ i, ...b }) => b);
   /** SourcePrices rows for the sources that have none yet, from their Q1–Q3 */
   T.breaksToMigrate = function (sources, prices) {
     const have = new Set((prices || []).map(p => p.SourceID));

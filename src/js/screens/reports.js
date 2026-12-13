@@ -67,7 +67,7 @@ T.screens = T.screens || {};
             ? [`Last built ${built.when}. `, fresh ? h('span.badge.customer', 'Up to date') : h('span.badge.warn', 'Out of date - data or parameters have changed')]
             : 'Not built yet.'),
           message ? h('p.small' + (kind === 'bad' ? '.status.bad' : '.muted'), message) : null,
-          built && built.when ? h('div.report-links', h('span.muted.small', 'Open: '),
+          built && built.when && !store.online ? h('div.report-links', h('span.muted.small', 'Open: '),
             ['P&L', 'Income & expenditure', 'Cash flow', 'Balance sheet', 'Ledger'].map(s => h('button.link', { onclick: () => store.activateSheet(s).catch(e => T.toast(e.message || String(e), 'bad')) }, s))) : null].filter(Boolean));
       }
 
@@ -76,6 +76,18 @@ T.screens = T.screens || {};
         // each step is shown, with a pause so the panel redraws before a long step starts
         const step = text => { btn.textContent = text; return new Promise(r => setTimeout(r, 30)); };
         try {
+          if (store.serverBuild) {
+            // Antic online: the model is built on the server, then the Ledger is read back for the summary
+            const job = await store.serverBuild(step);
+            await step('Reading the Ledger…');
+            inputs = await readInputs(step);
+            ledger = await loadLedger();
+            built = await readBuildInfo();
+            renderStatus(`${job.rows.toLocaleString('en-GB')} rows written on the server for ${job.cases.length === 1 ? 'Base only' : job.cases.join(', ')} in ${job.seconds.toFixed(1)} s.`);
+            T.toast('Model built');
+            renderPickers(); renderSummary();
+            return;
+          }
           inputs = await readInputs(step);
           // Base (the Dashboard values) and every active case
           await step('Modelling Base…');

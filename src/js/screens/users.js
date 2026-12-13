@@ -207,8 +207,18 @@ T.screens = T.screens || {};
     }
   };
 
+  // Antic online: people sign in with their Microsoft account, so there's no PIN list to keep here
+  const usersOnline = {
+    async mount(root, store) {
+      root.replaceChildren(h('div.card',
+        h('p', 'Online, people sign in with their own Microsoft account, and each person’s role is kept with their membership of this business.'),
+        h('p.small.muted', `This development copy signs you in as ${store.user}, a System admin. Inviting people and choosing their roles arrives with Microsoft sign-in. Roles and what each can do are on the Roles tab.`)));
+      return { isDirty: () => false };
+    }
+  };
+
   T.screens.users = T.tabbedScreen([
-    { id: 'users', label: 'Users', view: users },
+    { id: 'users', label: 'Users', view: { mount: (root, store) => (store.online ? usersOnline : users).mount(root, store) } },
     { id: 'roles', label: 'Roles', view: roles }
   ]);
 })(window.T);

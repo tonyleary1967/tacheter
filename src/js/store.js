@@ -719,6 +719,9 @@ window.T = window.T || {};
 
   T.createStore = function (inExcel) {
     if (inExcel) return new ExcelStore();
+    // Antic online (development): the API's own page, taskpane.html?online
+    const online = T.onlineStore && T.onlineStore();
+    if (online) return online;
     // preview of a new, empty workbook: taskpane.html?blank
     if (/[?&]blank\b/.test(location.search)) return new MockStore({ tables: {}, names: {} });
     // the demonstration business (tools/demo): taskpane.html?demo

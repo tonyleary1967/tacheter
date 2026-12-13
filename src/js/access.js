@@ -99,6 +99,11 @@ window.T = window.T || {};
 
   T.loadAccess = async function (store) {
     await T.ensureAccessTables(store);
+    if (store.online) {
+      // online, people sign in with their Microsoft account (stage 2); until then the stand-in person is a System admin
+      const t = await store.loadTables(['Roles', 'RolePermissions']);
+      return { roles: t.Roles.rows.filter(r => r.RoleID), perms: t.RolePermissions.rows.filter(r => r.RoleID), users: [T.onlineUser(store)] };
+    }
     const t = await store.loadTables(['Roles', 'RolePermissions', 'Users']);
     return { roles: t.Roles.rows.filter(r => r.RoleID), perms: t.RolePermissions.rows.filter(r => r.RoleID), users: t.Users.rows.filter(r => r.UserID) };
   };
@@ -136,6 +141,14 @@ window.T = window.T || {};
     const access = await T.loadAccess(store);
     const user = access.users.find(u => u.UserID === T.session.user.UserID);
     if (user && isYes(user.Active)) startSession(access, user); else T.session = null;
+  };
+
+  /** Online (development): the person named by the stand-in sign-in, as a Users row */
+  T.onlineUser = store => ({ UserID: 'online', Name: store.user, Email: store.user, RoleID: T.ADMIN_ROLE, PinHash: null, Active: 'Yes' });
+  /** Online (development): signs the stand-in person straight in, with no PIN */
+  T.signInOnline = async function (store) {
+    const access = await T.loadAccess(store);
+    startSession(access, access.users[0]);
   };
 
   // ---------- PINs ----------
