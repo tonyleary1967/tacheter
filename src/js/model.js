@@ -18,34 +18,10 @@ window.T = window.T || {};
       ]
     },
     {
-      title: 'Trading (revenue and cost of sales)', items: [
-        { ref: 'SP_Adjust', label: 'Sell price adjust', kind: 'pct', signed: true, help: 'Adjusts all product sell prices: changes revenue and gross margin' },
-        { ref: 'CP_Adjust', label: 'Cost price adjust', kind: 'pct', signed: true, help: 'Adjusts all product costs: changes direct costs and gross margin' },
+      title: 'Trading', items: [
         { ref: 'StockLossPct', label: 'Stock loss (planned)', kind: 'pct', optional: true,
-          help: 'A year’s loss of stock held (damage, theft, waste) in the Budget and Forecast. At the end of each month, stock held × this ÷ 12 is written off at cost as “Stock adjustments” (oldest stock first), and stock rules buy it back. A stock rule can have its own rate.' }
-      ]
-    },
-    {
-      title: 'Overheads', items: [
-        { ref: 'OOC_Adjust', label: 'Overheads adjust', kind: 'pct', signed: true, help: 'General adjustment to other operating costs' },
-        { ref: 'Mktg_Adjust', label: 'Marketing adjust', kind: 'pct', signed: true, help: 'Adjustment to marketing costs' },
+          help: 'A year’s loss of stock held (damage, theft, waste) in the Budget and Forecast. At the end of each month, stock held × this ÷ 12 is written off at cost as “Stock adjustments” (oldest stock first), and stock rules buy it back. A stock rule can have its own rate.' },
         { ref: 'MarketingSpendPct', label: 'Marketing spend', kind: 'pct', help: 'Share of revenue spent on marketing' }
-      ]
-    },
-    {
-      title: 'Payroll', items: [
-        { ref: 'Pay_Adjust', label: 'Pay review', kind: 'pct', signed: true, help: 'Annual salary review' },
-        { ref: '_NILower', label: 'NI primary threshold (weekly)', kind: 'money', pair: '_NILowerRate' },
-        { ref: '_NIUpper', label: 'NI upper threshold (weekly)', kind: 'money', pair: '_NIUpperRate' },
-        { ref: '_NIEmployer', label: 'Employer NI threshold (weekly)', kind: 'money', pair: '_NIEmployerRate' }
-      ]
-    },
-    {
-      title: 'Cash flow', items: [
-        { ref: '_DebtorDelay', label: 'Debtor delay', kind: 'days', help: "Added to each customer's contract payment days" },
-        { ref: '_CreditorDelay', label: 'Creditor delay', kind: 'days', help: "Added to each supplier's contract payment days" },
-        { ref: 'Factor_OnDelivery', label: 'Factored on delivery', kind: 'pct', help: 'Share of revenue received when the customer is invoiced. For customers with no Factoring term of their own (or from the default terms)' },
-        { ref: 'Factor_OnSettlement', label: 'Factored on settlement', kind: 'pct', help: 'Further share received when the customer pays; the rest is the factor’s fee. For customers with no Factoring term' }
       ]
     },
     {
@@ -56,22 +32,40 @@ window.T = window.T || {};
     }
   ];
 
+  /** Payroll settings (Payroll screen, Payroll settings tab) */
+  T.PAYROLL_PARAMETER_GROUPS = [
+    {
+      title: 'National Insurance (weekly thresholds)', items: [
+        { ref: '_NILower', label: 'NI primary threshold', kind: 'money', pair: '_NILowerRate' },
+        { ref: '_NIUpper', label: 'NI upper threshold', kind: 'money', pair: '_NIUpperRate' },
+        { ref: '_NIEmployer', label: 'Employer NI threshold', kind: 'money', pair: '_NIEmployerRate', help: 'The model works out employer NI on pay above this threshold, at its rate' }
+      ]
+    }
+  ];
+
+  /** Adjusters: what-if changes to values that come from elsewhere (prices, costs, overheads, pay, contract payment days).
+   *  Edited on the Adjusters screen: a Base plan value (the named cell) and a value per case (CaseValues).
+   *  The price, cost, overhead and pay adjusters change Budget and Forecast only; the delays move cash timing in every scenario. */
+  T.ADJUSTERS = [
+    { ref: 'SP_Adjust', label: 'Sell price adjust', kind: 'pct', group: 'Prices and costs', help: 'Changes every product sell price: revenue and gross margin' },
+    { ref: 'CP_Adjust', label: 'Cost price adjust', kind: 'pct', group: 'Prices and costs', help: 'Changes every product cost: direct costs and gross margin' },
+    { ref: 'OOC_Adjust', label: 'Overheads adjust', kind: 'pct', group: 'Overheads and pay', help: 'Changes every overhead' },
+    { ref: 'Mktg_Adjust', label: 'Marketing adjust', kind: 'pct', group: 'Overheads and pay', help: 'Changes marketing costs (overheads in a marketing group, and the marketing spend)' },
+    { ref: 'Pay_Adjust', label: 'Pay review', kind: 'pct', group: 'Overheads and pay', help: 'Changes every salary; employer NI and pension follow' },
+    { ref: '_DebtorDelay', label: 'Debtor delay', kind: 'days', group: 'Payment timing', help: 'Days added to every customer’s contract payment days' },
+    { ref: '_CreditorDelay', label: 'Creditor delay', kind: 'days', group: 'Payment timing', help: 'Days added to every supplier’s contract payment days' }
+  ];
+  /** The old Dashboard factoring, now replaced by a Factoring default term (Business parameters offers the move) */
+  T.FACTORING_PARAMS = ['Factor_OnDelivery', 'Factor_OnSettlement'];
+
   /** Parameters a case can override - the ones the model (ledger.js) reads. ref = defined name. */
   T.CASE_PARAMS = [
-    { ref: 'SP_Adjust', label: 'Sell price adjust', kind: 'pct', group: 'Trading' },
-    { ref: 'CP_Adjust', label: 'Cost price adjust', kind: 'pct', group: 'Trading' },
-    { ref: 'OOC_Adjust', label: 'Overheads adjust', kind: 'pct', group: 'Overheads' },
-    { ref: 'Mktg_Adjust', label: 'Marketing adjust', kind: 'pct', group: 'Overheads' },
-    { ref: 'MarketingSpendPct', label: 'Marketing spend (% of revenue)', kind: 'pct', group: 'Overheads' },
-    { ref: 'Pay_Adjust', label: 'Pay review', kind: 'pct', group: 'Payroll' },
-    { ref: '_NIEmployer', label: 'Employer NI threshold (weekly)', kind: 'money', group: 'Payroll' },
-    { ref: '_NIEmployerRate', label: 'Employer NI rate', kind: 'pct', group: 'Payroll' },
-    { ref: '_DebtorDelay', label: 'Debtor delay', kind: 'days', group: 'Cash flow' },
-    { ref: '_CreditorDelay', label: 'Creditor delay', kind: 'days', group: 'Cash flow' },
-    { ref: 'Factor_OnDelivery', label: 'Factored on delivery', kind: 'pct', group: 'Cash flow' },
-    { ref: 'Factor_OnSettlement', label: 'Factored on settlement', kind: 'pct', group: 'Cash flow' },
-    { ref: 'OPENING_BANK', label: 'Opening bank', kind: 'money', group: 'Cash flow' },
-    { ref: 'VatRate', label: 'VAT rate (sales and product cost)', kind: 'pct', group: 'General' }
+    ...T.ADJUSTERS.map(x => ({ ref: x.ref, label: x.label, kind: x.kind, group: 'Adjusters' })),
+    { ref: 'MarketingSpendPct', label: 'Marketing spend (% of revenue)', kind: 'pct', group: 'Business parameters' },
+    { ref: 'OPENING_BANK', label: 'Opening bank', kind: 'money', group: 'Business parameters' },
+    { ref: 'VatRate', label: 'VAT rate (sales and product cost)', kind: 'pct', group: 'Business parameters' },
+    { ref: '_NIEmployer', label: 'Employer NI threshold (weekly)', kind: 'money', group: 'Payroll settings' },
+    { ref: '_NIEmployerRate', label: 'Employer NI rate', kind: 'pct', group: 'Payroll settings' }
   ];
   T.CASE_TABLES = {
     Cases: ['CaseID', 'Name', 'Description', 'Active'],
@@ -348,7 +342,7 @@ window.T = window.T || {};
     Deposit: { for: 'All', used: true, effect: 'Part of each order (with its VAT) is paid around the order date; the rest is paid on the payment term. Applies to every scenario, like the payment term. A customer’s deposit shows as negative debtors until the order is invoiced; a deposit to a supplier is on product purchases.',
       params: [{ name: 'Deposit', unit: '%', required: true, help: 'Share of the order paid up front' },
         { name: 'Days from order', unit: 'days', required: true, default: '0', signed: true, help: 'When it’s paid, in days after the order date (negative = before it)' }] },
-    Factoring: { for: 'Customer', used: true, effect: 'The customer’s invoices are factored: the factor pays the advance when you invoice, and the balance less its fee when the customer pays. Replaces the Dashboard factoring for this customer; an advance and fee of 0 means not factored. Applies to every scenario.',
+    Factoring: { for: 'Customer', used: true, effect: 'The customer’s invoices are factored: the factor pays the advance when you invoice, and the balance less its fee when the customer pays. Replaces the default factoring for this customer; an advance and fee of 0 means not factored. Applies to every scenario.',
       params: [{ name: 'Advance', unit: '%', required: true, help: 'Share of each invoice (with VAT) paid by the factor when you invoice' },
         { name: 'Fee', unit: '%', required: true, help: 'Share of each invoice the factor keeps' }] },
     Currency: { for: 'All', used: true, effect: 'The default currency for orders, element sources and overheads. Each entry can still choose another.',

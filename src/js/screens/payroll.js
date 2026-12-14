@@ -1,4 +1,4 @@
-/* Antic add-in: Payroll screen - the Employees table. The monthly cost shown mirrors the
+/* Antic add-in: Payroll screen - the Employees table, and the Payroll settings (NI thresholds and rates). The monthly cost shown mirrors the
  * Employees calculated columns: salary after Pay_Adjust, employer NI above the weekly threshold,
  * employer pension, and bonus and benefits spread over the year. */
 window.T = window.T || {};
@@ -17,7 +17,7 @@ T.screens = T.screens || {};
     return { salary, ni, pension, benefits, total: salary + ni + pension + benefits };
   }
 
-  T.screens.payroll = T.recordView({
+  const employees = T.recordView({
     table: 'Employees', key: 'EmployeeID', idFmt: T.IDS.employee, noun: 'employee', listLabel: 'Employees',
     tables: ['Employees', 'Scenarios', 'Fx'],
     ensureColumns: ['Currency'],
@@ -46,7 +46,7 @@ T.screens = T.screens || {};
       { k: 'StartDate', label: 'Start date', kind: 'date', required: true },
       { k: 'EndDate', label: 'End date', kind: 'date', hint: 'Blank while employed' },
       { k: 'Currency', label: 'Currency', kind: 'select', rerender: true, options: data => data.currencies.map(c => [c, c]), hint: 'Kept as entered; reports convert it' },
-      { k: 'Salary', label: 'Salary', kind: 'money', currencyKey: 'Currency', required: true, min: 0, hint: 'Before the pay review parameter' },
+      { k: 'Salary', label: 'Salary', kind: 'money', currencyKey: 'Currency', required: true, min: 0, hint: 'Before the pay review (Modelling › Adjusters)' },
       { k: 'Bonus', label: 'Bonus', kind: 'money', currencyKey: 'Currency', min: 0 },
       { k: 'PensionPct', label: 'Employer pension', kind: 'pct', min: 0, max: 100 },
       { k: 'Healthcare', label: 'Healthcare', kind: 'money', currencyKey: 'Currency', min: 0 },
@@ -67,4 +67,11 @@ T.screens = T.screens || {};
     },
     onDuplicate: copy => { copy.Name = ''; }
   });
+
+  T.screens.payroll = T.tabbedScreen([
+    { id: 'employees', label: 'Employees', view: employees },
+    { id: 'settings', label: 'Payroll settings', view: T.parameterForm({
+      groups: T.PAYROLL_PARAMETER_GROUPS,
+      lead: 'Statutory settings the model uses for every employee. The annual pay review is an adjuster: Modelling › Adjusters.' }) }
+  ]);
 })(window.T);

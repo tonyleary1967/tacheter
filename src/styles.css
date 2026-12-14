@@ -450,3 +450,20 @@ table.count-table td { vertical-align: top; }
 label.scope-pick select { min-width: 13em; }
 .toolbar.wrap-bar { flex-wrap: wrap; row-gap: 6px; }
 .toolbar.wrap-bar input[type=search] { flex: 1 1 10em; min-width: 8em; }
+
+/* Adjusters grid */
+table.data.adjusters { min-width: 0; }
+table.data.adjusters th, table.data.adjusters td { vertical-align: top; }
+table.data.adjusters .adj-label { text-align: left; white-space: normal; min-width: 150px; max-width: 220px; position: sticky; left: 0; background: var(--surface, #fff); }
+.adjusters-wrap + .hint + .action-bar, .adjusters-wrap ~ .action-bar { z-index: 2; }
+@media (max-width: 520px) {
+  table.data.adjusters .adj-label { min-width: 118px; max-width: 140px; }
+  table.data.adjusters td.adj-cell .input-wrap { width: 78px; }
+  table.data.adjusters th, table.data.adjusters td { padding: 4px 5px; }
+}
+table.data.adjusters .adj-label span { display: block; }
+table.data.adjusters .adj-label .help { color: var(--muted); font-size: 11px; }
+table.data.adjusters tr.adj-group th { text-align: left; color: var(--muted); font-weight: 600; padding-top: 10px; }
+table.data.adjusters td.adj-cell .input-wrap { width: 96px; }
+table.data.adjusters td.adj-cell input { text-align: right; min-width: 0; }
+table.data.adjusters input::placeholder { color: var(--muted); opacity: .7; }

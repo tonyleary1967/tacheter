@@ -32,7 +32,8 @@ window.T = window.T || {};
     { id: 'overheads', group: 'costs', form: true, title: 'Overheads', text: 'Operating costs by account', icon: '🏢' },
     { id: 'payroll', group: 'costs', form: true, title: 'Payroll', text: 'Employees, salaries, pension and benefits', icon: '🧑‍💼' },
     { id: 'funding', group: 'costs', form: true, title: 'Funding', text: 'Equity, loans and grants', icon: '💷' },
-    { id: 'parameters', group: 'modelling', form: true, title: 'Business parameters', text: 'Plan dates, price and cost adjustments, payment delays, VAT', icon: '⚙' },
+    { id: 'parameters', group: 'modelling', form: true, title: 'Business parameters', text: 'Plan dates, opening bank, stock loss, marketing spend, currency and VAT', icon: '⚙' },
+    { id: 'adjusters', group: 'modelling', form: true, inherit: 'cases', title: 'Adjusters', text: 'What-if changes to prices, costs, overheads, pay and payment timing, for the base plan and each case', icon: '🎚' },
     { id: 'cases', group: 'modelling', form: true, title: 'Parameter cases', text: 'Named sets of parameter changes to model and compare', icon: '🧪' },
     { id: 'reports', group: 'output', title: 'Build model & financial reports', text: 'P&L, cash flow, balance sheet and funding needed', icon: '📊' },
     { id: 'analysis', group: 'output', title: 'Analysis', text: 'Any figure, any breakdown, any period - with summary and comparison', icon: '🔎' },
@@ -52,7 +53,8 @@ window.T = window.T || {};
     dashboards: 'Edit or Manage: can create and change dashboards', users: 'Only for administrators',
     import: 'Edit or Manage: can import (also needs Edit on the screen of what is imported, and on Customers and suppliers to create them)',
     setup: 'Edit or Manage: can add missing tables to the workbook',
-    payroll: 'None also hides individual employees in Analysis',
+    payroll: 'None also hides individual employees in Analysis. Edit also changes the NI thresholds (Payroll settings)',
+    adjusters: 'The base plan values and each case’s values of the adjusters',
     feedback: 'Anyone signed in can add feedback with the 💬 button. Edit: can change its status; Manage: can also delete it'
   };
 
@@ -119,6 +121,8 @@ window.T = window.T || {};
     const preset = T.PRESET_ROLES.find(r => r.RoleID === roleId);
     if (preset) for (const m of T.MENU) out[m.id] = Math.max(0, T.LEVELS.indexOf(preset.levels[m.id]));
     for (const p of access.perms) if (p.RoleID === roleId && p.Area in out) out[p.Area] = Math.max(0, T.LEVELS.indexOf(p.Level));
+    // a screen split from another (inherit) takes that screen's level until the role is saved with its own
+    for (const m of T.MENU) if (m.inherit && !preset && !access.perms.some(p => p.RoleID === roleId && p.Area === m.id)) out[m.id] = out[m.inherit];
     return out;
   };
   const isYes = v => String(v || '').toLowerCase() === 'yes';

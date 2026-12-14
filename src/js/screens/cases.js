@@ -67,7 +67,7 @@ T.screens = T.screens || {};
       const detail = h('div.detail');
       const layout = h('div.master-detail',
         h('div.master',
-          h('p.small.muted', 'A case changes some parameters. Build model works out Base (the Dashboard values) and every active case, so reports can compare them.'),
+          h('p.small.muted', 'A case changes some parameters. Build model works out Base (the Dashboard values) and every active case, so reports can compare them. ', h('button.link', { onclick: () => T.go('adjusters') }, 'Adjusters'), ' shows the adjusters for every case side by side.'),
           h('div.toolbar', h('button.primary.small', { onclick: () => select(null) }, '+ New case')),
           count, list),
         detail);
