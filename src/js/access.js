@@ -40,6 +40,7 @@ window.T = window.T || {};
     { id: 'dashboards', group: 'output', title: 'Dashboards', text: 'Saved reports together on one page', icon: '📈' },
     { id: 'users', group: 'admin', form: true, title: 'Users & roles', text: 'Who can use Antic and what each role may do', icon: '🔐' },
     { id: 'accounts', group: 'admin', form: true, title: 'Accounts & groups', text: 'The chart of accounts and its P&L sections', icon: '🗂' },
+    { id: 'licence', group: 'admin', form: true, title: 'Licence', text: 'Who this copy of Antic is licensed to, the days left, and entering a new code', icon: '🔑' },
     { id: 'feedback', group: 'admin', title: 'Feedback', text: 'Bugs, ideas and observations noted with the 💬 button', icon: '💬' },
     { id: 'setup', group: 'admin', title: 'Workbook set-up', text: 'Check this workbook has every Antic table, and add any that are missing', icon: '🧱' }
   ];
@@ -53,6 +54,7 @@ window.T = window.T || {};
     dashboards: 'Edit or Manage: can create and change dashboards', users: 'Only for administrators',
     import: 'Edit or Manage: can import (also needs Edit on the screen of what is imported, and on Customers and suppliers to create them)',
     setup: 'Edit or Manage: can add missing tables to the workbook',
+    licence: 'Edit or Manage: can enter a new licence code (needed when a trial or licence ends)',
     payroll: 'None also hides individual employees in Analysis. Edit also changes the NI thresholds (Payroll settings)',
     adjusters: 'The base plan values and each case’s values of the adjusters',
     feedback: 'Anyone signed in can add feedback with the 💬 button. Edit: can change its status; Manage: can also delete it'
@@ -132,7 +134,8 @@ window.T = window.T || {};
   // ---------- the session ----------
   T.session = null;            // { user, role, levels }
   T.currentArea = null;        // the screen on show (set by app.js)
-  T.level = area => (T.session ? (T.session.levels[area] || 0) : 3);
+  // a licence that has ended makes every screen view-only, except the Licence screen itself
+  T.level = area => { const lv = T.session ? (T.session.levels[area] || 0) : 3; return T.licence && T.licence.readOnly && area !== 'licence' ? Math.min(lv, 1) : lv; };
   T.can = (area, need = 'View') => T.level(area) >= T.LEVELS.indexOf(need);
   T.isAdmin = () => !!T.session && T.session.admin;
 
@@ -293,7 +296,7 @@ window.T = window.T || {};
       const orig = store[m].bind(store);
       store[m] = function (...args) {
         if (!unguarded && T.session && T.currentArea && !T.can(T.currentArea, 'Edit')) {
-          return Promise.reject(new Error('Your role can view this screen but not change it'));
+          return Promise.reject(new Error(T.licence && T.licence.readOnly ? T.licence.message : 'Your role can view this screen but not change it'));
         }
         return orig(...args);
       };

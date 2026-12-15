@@ -83,7 +83,7 @@
       else if (b.type === 'table') main.append(h('div', {}, b.heading ? h('h3', {}, b.heading) : null, drawTable(b, landscape)));
       else if (b.type === 'note') main.append(h('p', { class: 'note' }, b.text));
     }
-    main.append(h('div', { class: 'foot' }, h('span', {}, 'Antic' + (doc.version ? ' · version ' + doc.version : '')), h('span', {}, doc.printed || '')));
+    main.append(h('div', { class: 'foot' }, h('span', {}, 'Antic' + (doc.version ? ' · version ' + doc.version : '') + (doc.licensedTo ? ' · licensed to ' + doc.licensedTo : '')), h('span', {}, doc.printed || '')));
   }
 
   function show(d) {

@@ -467,3 +467,14 @@ table.data.adjusters tr.adj-group th { text-align: left; color: var(--muted); fo
 table.data.adjusters td.adj-cell .input-wrap { width: 96px; }
 table.data.adjusters td.adj-cell input { text-align: right; min-width: 0; }
 table.data.adjusters input::placeholder { color: var(--muted); opacity: .7; }
+
+/* Business parameters: live notes and a card-wide note */
+.param-row .param-note { color: var(--text); font-weight: 600; }
+.card .group-help { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+
+/* Licence */
+.licence-bar { background: var(--bad, #b3261e); color: #fff; padding: 8px 12px; font-size: 12.5px; }
+.licence-bar button.link { color: #fff; text-decoration: underline; padding: 0; font-size: inherit; }
+textarea.licence-code { width: 100%; font-family: Consolas, Menlo, monospace; font-size: 11.5px; word-break: break-all; }
+.licence-card.grace, .licence-card.ending { border-left: 4px solid var(--warn, #b26b00); }
+.licence-card.ended, .licence-card.withdrawn { border-left: 4px solid var(--bad, #b3261e); }

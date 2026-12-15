@@ -25,6 +25,14 @@ window.T = window.T || {};
       ]
     },
     {
+      title: 'Cash flow: invoice factoring', items: [
+        { ref: 'Factor_OnDelivery', label: 'Factored on delivery', kind: 'pct', help: 'The factor’s advance: the share of each invoice (with VAT) it pays when you invoice. 0 and 0 = no factoring.' },
+        { ref: 'Factor_OnSettlement', label: 'Factored on settlement', kind: 'pct', help: 'The further share the factor pays when the customer pays.',
+          note: v => { const f = 1 - (Number(v.Factor_OnDelivery) || 0) - (Number(v.Factor_OnSettlement) || 0); return (Number(v.Factor_OnDelivery) || 0) + (Number(v.Factor_OnSettlement) || 0) <= 0 ? 'Not factored' : f < -1e-9 ? 'These add up to more than 100%' : 'The factor’s fee is the rest: ' + T.formatPct(f, 2); } }
+      ],
+      help: 'Applies to every customer and every scenario. A customer with its own Factoring contract term (Customers and suppliers) uses that instead, for example Advance 0 and Fee 0 to leave them out of the facility.'
+    },
+    {
       title: 'General', items: [
         { ref: 'ReportingCurrency', label: 'Reporting currency', kind: 'currency', help: 'The default for new customers, suppliers, products and reports. Amounts stay in the currency they were entered in; reports convert them.' },
         { ref: 'VatRate', label: 'VAT rate', kind: 'pct' }
@@ -55,8 +63,6 @@ window.T = window.T || {};
     { ref: '_DebtorDelay', label: 'Debtor delay', kind: 'days', group: 'Payment timing', help: 'Days added to every customer’s contract payment days' },
     { ref: '_CreditorDelay', label: 'Creditor delay', kind: 'days', group: 'Payment timing', help: 'Days added to every supplier’s contract payment days' }
   ];
-  /** The old Dashboard factoring, now replaced by a Factoring default term (Business parameters offers the move) */
-  T.FACTORING_PARAMS = ['Factor_OnDelivery', 'Factor_OnSettlement'];
 
   /** Parameters a case can override - the ones the model (ledger.js) reads. ref = defined name. */
   T.CASE_PARAMS = [
@@ -64,6 +70,8 @@ window.T = window.T || {};
     { ref: 'MarketingSpendPct', label: 'Marketing spend (% of revenue)', kind: 'pct', group: 'Business parameters' },
     { ref: 'OPENING_BANK', label: 'Opening bank', kind: 'money', group: 'Business parameters' },
     { ref: 'VatRate', label: 'VAT rate (sales and product cost)', kind: 'pct', group: 'Business parameters' },
+    { ref: 'Factor_OnDelivery', label: 'Factored on delivery', kind: 'pct', group: 'Business parameters' },
+    { ref: 'Factor_OnSettlement', label: 'Factored on settlement', kind: 'pct', group: 'Business parameters' },
     { ref: '_NIEmployer', label: 'Employer NI threshold (weekly)', kind: 'money', group: 'Payroll settings' },
     { ref: '_NIEmployerRate', label: 'Employer NI rate', kind: 'pct', group: 'Payroll settings' }
   ];
@@ -310,8 +318,9 @@ window.T = window.T || {};
    *  Fee isn't: a customer can have several fees running at once, and they all apply. */
   T.SINGLE_TERM_TYPES = ['Payment', 'Currency', 'Returns', 'Discount', 'Settlement discount', 'Rebate', 'Deposit', 'Factoring', 'Marketing contribution', 'Interest', 'Import duty'];
   /** Kinds that can be set as defaults for a type or for everyone (Commercial terms → Default terms).
-   *  Royalty isn't: it belongs to one licensor's contract, and a licensor can have several. */
-  T.DEFAULTABLE_KINDS = ['Payment', 'Returns', 'Fee', 'Discount', 'Settlement discount', 'Rebate', 'Deposit', 'Factoring', 'Marketing contribution', 'Interest', 'Import duty'];
+   *  Royalty isn't: it belongs to one licensor's contract, and a licensor can have several.
+   *  Factoring isn't: the business's facility is on Business parameters, and a customer's own term is the exception. */
+  T.DEFAULTABLE_KINDS = ['Payment', 'Returns', 'Fee', 'Discount', 'Settlement discount', 'Rebate', 'Deposit', 'Marketing contribution', 'Interest', 'Import duty'];
   /** Term types added to TermTypes when a workbook lacks them (steps 3 to 5, import duty) */
   T.NEW_TERM_TYPES = ['Discount', 'Settlement discount', 'Rebate', 'Deposit', 'Factoring', 'Royalty', 'Marketing contribution', 'Import duty'];
   /** Import duty parameters by name: the workbook's ElementSources[DutyPct] and [DutyUnit] read them */
@@ -342,7 +351,7 @@ window.T = window.T || {};
     Deposit: { for: 'All', used: true, effect: 'Part of each order (with its VAT) is paid around the order date; the rest is paid on the payment term. Applies to every scenario, like the payment term. A customer’s deposit shows as negative debtors until the order is invoiced; a deposit to a supplier is on product purchases.',
       params: [{ name: 'Deposit', unit: '%', required: true, help: 'Share of the order paid up front' },
         { name: 'Days from order', unit: 'days', required: true, default: '0', signed: true, help: 'When it’s paid, in days after the order date (negative = before it)' }] },
-    Factoring: { for: 'Customer', used: true, effect: 'The customer’s invoices are factored: the factor pays the advance when you invoice, and the balance less its fee when the customer pays. Replaces the default factoring for this customer; an advance and fee of 0 means not factored. Applies to every scenario.',
+    Factoring: { for: 'Customer', used: true, effect: 'The customer’s invoices are factored: the factor pays the advance when you invoice, and the balance less its fee when the customer pays. Replaces the business’s factoring (Business parameters) for this customer, as an exception to the facility; an advance and fee of 0 means not factored. Applies to every scenario.',
       params: [{ name: 'Advance', unit: '%', required: true, help: 'Share of each invoice (with VAT) paid by the factor when you invoice' },
         { name: 'Fee', unit: '%', required: true, help: 'Share of each invoice the factor keeps' }] },
     Currency: { for: 'All', used: true, effect: 'The default currency for orders, element sources and overheads. Each entry can still choose another.',

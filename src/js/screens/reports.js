@@ -72,6 +72,7 @@ T.screens = T.screens || {};
       }
 
       async function build() {
+        if (T.licenceStops()) return;
         const btn = status.querySelector('#build'); btn.disabled = true;
         // each step is shown, with a pause so the panel redraws before a long step starts
         const step = text => { btn.textContent = text; return new Promise(r => setTimeout(r, 30)); };

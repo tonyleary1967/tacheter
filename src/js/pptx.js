@@ -118,7 +118,7 @@
   function build(doc, charts) {
     charts = charts || new Map();
     const slides = [];       // { shapes: [xml], images: [png] }
-    const footer = `Antic · ${doc.title || ''} · ${doc.printed || ''}`;
+    const footer = `Antic${doc.licensedTo ? ' (licensed to ' + doc.licensedTo + ')' : ''} · ${doc.title || ''} · ${doc.printed || ''}`;
     function slide(title, section) {
       const s = { shapes: [], images: [], id: 2 };
       s.add = xml => { s.shapes.push(xml); };

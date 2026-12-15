@@ -118,6 +118,7 @@ T.screens = T.screens || {};
 
       // ---------- import and undo ----------
       async function runImport() {
+        if (T.licenceStops()) return;
         const c = checked.counts;
         const skipped = c.error ? ` ${c.error} row${c.error > 1 ? 's' : ''} with problems will be left out.` : '';
         if (!(await T.confirm(`Add ${c.add} and update ${c.update} ${c.add + c.update === 1 ? target.one : target.many}${target.created(checked, def)}?${skipped} You can undo the whole import afterwards.`, { title: 'Import', ok: 'Import' }))) return;

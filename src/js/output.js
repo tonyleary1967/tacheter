@@ -146,7 +146,7 @@ window.T = window.T || {};
   /** Shows the document on the print page */
   T.openOutput = async function (doc) {
     if (!doc || !doc.blocks || !doc.blocks.length) { T.toast('There is nothing to print here yet', 'bad'); return; }
-    doc = Object.assign({ printed: printedStamp(), version: (document.body.dataset.version || 'preview') }, doc);
+    doc = Object.assign({ printed: printedStamp(), version: (document.body.dataset.version || 'preview'), licensedTo: T.licence && T.licence.holder ? T.licence.holder : null }, doc);
     const packed = await encode(doc);
     if (T.inExcel && window.Office && Office.context && Office.context.ui && Office.context.ui.displayDialogAsync) openDialog(packed);
     else if (!openInBrowser(packed)) T.toast('Your browser blocked the new window: allow pop-ups for this site', 'bad');

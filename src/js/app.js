@@ -37,7 +37,7 @@ window.T = window.T || {};
     if (id === 'home' || !item) { current = null; renderHome(main); return; }
     const level = T.level(id);
     if (level < 1) { current = null; main.append(h('p.empty', 'Your role doesn’t include this screen.')); return; }
-    if (level < 2) { main.classList.add('ro'); title.append(h('span.badge.type.ro-badge', 'View only')); }
+    if (level < 2) { main.classList.add('ro'); title.append(h('span.badge.type.ro-badge', T.licence && T.licence.readOnly && id !== 'licence' ? 'Read-only (licence)' : 'View only')); }
     if (level < 3) main.classList.add('no-del');
     const screen = T.screens[id];
     if (!screen) { current = null; main.append(h('p.empty', 'This screen is coming next.')); return; }
@@ -77,6 +77,7 @@ window.T = window.T || {};
     const st = T.workbookState;
     main.append(...[
       h('p.lead', `Hello ${T.session ? T.session.user.Name : ''}. Choose what to enter, change or report on. Everything you save goes straight into the Antic workbook.`),
+      T.licence && T.licence.message && !(T.licence.status === 'grace' || T.licence.readOnly) ? h('div.notice', T.licence.message + ' ', h('button.link', { onclick: () => T.go('licence') }, 'Licence')) : null,
       st && !st.complete && T.can('setup', 'Edit') ? h('div.notice', st.missingTables.length ? `This workbook is missing ${st.missingTables.length} Antic table${st.missingTables.length === 1 ? '' : 's'}. `
           : st.missingNames.length ? 'This workbook is missing some Antic names. '
           : `${st.repairs.length} table${st.repairs.length === 1 ? ' needs' : 's need'} updating (new columns, missing calculations or hard-to-read headings). `,
@@ -125,6 +126,7 @@ window.T = window.T || {};
         T.clear(main);
       }
     } catch (e) { console.error(e); T.workbookState = null; }
+    try { await T.loadLicence(T.store); } catch (e) { console.warn('Licence check skipped', e); T.licence = null; }
     if (T.store.online) await T.signInOnline(T.store); else await T.signIn(main, T.store);
     renderUser();
     T.go('home');
