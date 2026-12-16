@@ -10,13 +10,13 @@
            xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
            xsi:type="TaskPaneApp">
   <Id>80e166db-71b4-4215-bcfb-c1dae6ab2b50</Id>
-  <Version>1.2.0.0</Version>
+  <Version>1.3.0.0</Version>
   <ProviderName>Antic</ProviderName>
   <DefaultLocale>en-GB</DefaultLocale>
   <DisplayName DefaultValue="Antic"/>
   <Description DefaultValue="Business forecasting and scenario modelling in Excel: customers, suppliers, contract terms, products, orders, costs and funding, with P&amp;L, cash flow and balance sheet reports."/>
-  <IconUrl DefaultValue="https://tonyleary1967.github.io/tacheter/assets/antic-32.png"/>
-  <HighResolutionIconUrl DefaultValue="https://tonyleary1967.github.io/tacheter/assets/antic-64.png"/>
+  <IconUrl DefaultValue="https://tonyleary1967.github.io/tacheter/assets/antic-ant-32.png"/>
+  <HighResolutionIconUrl DefaultValue="https://tonyleary1967.github.io/tacheter/assets/antic-ant-64.png"/>
   <SupportUrl DefaultValue="https://tonyleary1967.github.io/tacheter/src/manual/index.html"/>
   <AppDomains>
     <AppDomain>https://tonyleary1967.github.io</AppDomain>
@@ -76,9 +76,9 @@
     </Hosts>
     <Resources>
       <bt:Images>
-        <bt:Image id="Icon.16" DefaultValue="https://tonyleary1967.github.io/tacheter/assets/antic-16.png"/>
-        <bt:Image id="Icon.32" DefaultValue="https://tonyleary1967.github.io/tacheter/assets/antic-32.png"/>
-        <bt:Image id="Icon.80" DefaultValue="https://tonyleary1967.github.io/tacheter/assets/antic-80.png"/>
+        <bt:Image id="Icon.16" DefaultValue="https://tonyleary1967.github.io/tacheter/assets/antic-ant-16.png"/>
+        <bt:Image id="Icon.32" DefaultValue="https://tonyleary1967.github.io/tacheter/assets/antic-ant-32.png"/>
+        <bt:Image id="Icon.80" DefaultValue="https://tonyleary1967.github.io/tacheter/assets/antic-ant-80.png"/>
       </bt:Images>
       <bt:Urls>
         <bt:Url id="Taskpane.Url" DefaultValue="https://tonyleary1967.github.io/tacheter/src/taskpane.html"/>

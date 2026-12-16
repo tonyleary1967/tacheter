@@ -186,6 +186,7 @@ window.T = window.T || {};
     btn.addEventListener('blur', () => setTimeout(() => { if (!box.contains(document.activeElement)) close(); }, 0));
     Object.defineProperty(box, 'value', { get: () => cur, set: v => { cur = v == null ? '' : String(v); show(); } });
     box.setOptions = (options2, v) => { opts_ = options2; cur = v == null ? '' : String(v); close(); show(); };
+    box.optionList = () => opts_.slice();   // [[value, label]] (read by the demo recorder)
     show();
     return box;
   };
