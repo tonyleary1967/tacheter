@@ -162,7 +162,7 @@
     <header class="cover">
       <h1>Antic</h1>
       <div class="tagline">Business modelling and forecasting in Excel: user manual</div>
-      <div class="meta">Edition 3.9 · December 2026 · Covers the panel version of 15 December 2026</div>
+      <div class="meta">Edition 4.0 · December 2026 · Covers the panel version of 18 December 2026</div>
     </header>
 
     <div id="print-contents"><h2 style="page-break-before:auto">Contents</h2><ol></ol></div>
@@ -705,6 +705,7 @@
         <tr><td>Orders</td><td>Source reference (your chosen columns, such as invoice number, plus product)</td><td>Importing the same file again updates those orders instead of adding them twice. Products are found by SKU (from an SKU column, if there is one) or by name.</td></tr>
         <tr><td>Customers and suppliers</td><td>Relationship and name</td><td>Payment terms such as "Net 45" or "Due on receipt", and currency, become contract terms. Missing terms can be created.</td></tr>
         <tr><td>Products</td><td>SKU, if given; otherwise name</td><td>A product matched by SKU can be renamed by the import, and one matched by name can be given an SKU. Margin from a margin column, or from price and cost, or a default. A cost creates one element with one supplier source.</td></tr>
+        <tr><td>Product structure</td><td>SKU (then name) for products; element code (then name) for elements; supplier name</td><td>Everything a product’s cost depends on, in one go: suppliers, element types, elements, sources, price breaks, products with their variants, the bill of materials and opening stock. See <a href="#structure-import">Importing whole product structures</a>.</td></tr>
       </table>
       <ol class="steps">
         <li id="import-what"><b>What to import</b>: choose the target and the source (file, pasted cells or the Excel selection). Saved mappings can be picked here.</li>
@@ -715,6 +716,19 @@
       </ol>
       <p id="import-undo"><b>Previous imports</b> lists every import with its counts. <span class="ui">Undo</span> removes what it added, puts back what it changed, and keeps any customer or term that something else now uses.</p>
       <p>Importing needs Edit permission on Import and on the screen being imported into.</p>
+
+      <h4 id="structure-import">Importing whole product structures</h4>
+      <p>Choose <span class="ui">Product structure (elements, sources, BOM, variants)</span> to bring in products together with everything their cost, lead time and payment timing depend on. Use your own codes and names: never Antic’s IDs (P001, E012…). Antic matches what’s already there and gives new records their IDs, so importing the same file again changes nothing.</p>
+      <p><b>Two ways to give the data:</b></p>
+      <ul>
+        <li><b>An import pack</b>: one tab per table, as an .xlsx file, several CSV files (named after the tables) or the <i>Import</i> sheets in this workbook. The tables, in the order Antic loads them: <i>Suppliers</i> (Supplier, Supplier type, Status); <i>Element types</i> (Element type, Stocked, Nominal code); <i>Elements</i> (Element code, Element, Element type, Description, Status, Stocked, Nominal code); <i>Sources</i> (Element, Supplier, Lead time, Currency, Status); <i>Price breaks</i> (Element, Supplier, Min qty, Cost); <i>Products</i> (SKU, Product, Description, Status, Currency, Margin %, Sell price, Parent SKU, Option names, Option values, Pack qty, Cost in source system); <i>Bill of materials</i> (SKU, Element, Qty per product); <i>Opening stock</i> (Element, Qty, Unit cost, Currency). A pack can have only some of the tabs.</li>
+        <li><b>One flat sheet</b>: a row per product × element × supplier (× price break), as most people keep it. Antic splits it into the tables and reports any value that differs between two rows for the same record.</li>
+      </ul>
+      <p>In Excel, <span class="ui">Add blank Import sheets</span> puts an empty sheet per table in the workbook, with the right headings; <span class="ui">Export products to the Import sheets</span> fills them with what’s in Antic now, so a bulk change can be made in Excel; <span class="ui">Use the Import sheets</span> reads them back.</p>
+      <p><b>Replacing, not adding.</b> For a product in the file, its bill of materials becomes exactly the file’s lines; for a source in the file, its price breaks become exactly the file’s. A line deleted in the file is removed in Antic (the check warns when lines or breaks go). Products and sources that aren’t in the file are left alone.</p>
+      <p><b>Variants.</b> Give the variant’s <i>Parent SKU</i> and <i>Option values</i>, and the parent’s <i>Option names</i>. With <i>Full lists</i> (the default), give each variant’s complete element list: Antic keeps only the lines that differ from the parent (times the pack size), and stores an element of the parent that the variant doesn’t list with Qty 0, so it isn’t inherited. With <i>Differences only</i>, the lines are stored as given. A variant always takes its parent’s currency, and a variant can’t be the parent of another.</p>
+      <p><b>Before importing</b>, the <span class="ui">Check</span> lists problems (left out) and warnings by table and line, and the <span class="ui">Cost preview</span> shows the cost, lead time, margin and selling price Antic will work out for every product touched. When the file has a <i>Cost in source system</i>, differences over the tolerance (2% unless you change it) are flagged: a product with a missing element shows up there. A <i>Sell price</i> with no margin sets the margin from that cost.</p>
+      <p>The whole pack is one import: <span class="ui">Undo</span> reverses all of it, keeping products, elements and suppliers that something else has started using since.</p>
     </section>
 
     <!-- ================================================================== 6 -->
@@ -1028,6 +1042,7 @@
         <tr><td>3.6</td><td>12/12/2026</td><td>Several fees at once: a customer can have any number of Fee terms together, each its own Customer fees line; fees can be limited to products; the customer's own fees replace the default fees.</td></tr>
         <tr><td>3.7</td><td>14/12/2026</td><td>Business parameters split: the what-if adjustments move to the new Adjusters screen (Base plan and every case side by side) and the NI thresholds to Payroll › Payroll settings. Invoice factoring stays a business parameter, with the factor's fee shown; a customer's Factoring term is the exception.</td></tr>
         <tr><td>3.8</td><td>15/12/2026</td><td>Licence: licence codes, the trial period, the notices, and read-only when a licence ends (Administration › Licence).</td></tr>
+        <tr><td>4.0</td><td>18/12/2026</td><td>Importing whole product structures (elements, sources, price breaks, variants, bill of materials, opening stock) from an import pack, a flat sheet or the Import sheets, with a check, a cost preview and one undo. Elements can have their own Element code.</td></tr>
         <tr><td>3.9</td><td>15/12/2026</td><td>New Antic icon: the pie ant (an ant whose body is a pie chart) replaces the white "A" on the Excel ribbon and in the add-ins list. Reinstall the add-in if Excel still shows the old icon.</td></tr>
       </table>
       <p class="muted">To make a PDF, click <b>Print or save as PDF</b> at the top of the page and choose <i>Save as PDF</i> (or <i>Microsoft Print to PDF</i>) as the printer.</p>

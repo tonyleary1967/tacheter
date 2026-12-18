@@ -30,20 +30,24 @@ T.screens = T.screens || {};
         return Object.assign({ target: targetKey, map: {}, refCols: [], dateFormat: 'auto', headerRow: null, groups: null }, target.fresh(d));
       }
       async function setTarget(key) {
+        const wasCustom = !!target.custom;
         targetKey = key; target = T.IMPORT_TARGETS[key];
+        if (!!target.custom !== wasCustom) src = null;
         try { localStorage.setItem(LAST_TARGET, key); } catch (e) { /* storage blocked */ }
         d = await target.load(store);
         mapId = ''; def = freshDef();
-        if (src) reparse(true); else render();
+        if (src && !target.custom) reparse(true); else if (src) recheck(); else render();
       }
 
       const body = h('div.import');
       root.replaceChildren(
-        h('p.lead', 'Bring in orders, customers and suppliers, or products from QuickBooks Online, a CSV or text file, or cells in Excel. Nothing is written until you click Import, and an import can be undone.'),
+        h('p.lead', 'Bring in orders, customers and suppliers, products or whole product structures from QuickBooks Online, a CSV or text file, or cells in Excel. Nothing is written until you click Import, and an import can be undone.'),
         body);
 
       // ---------- reading the source ----------
+      function useTabs(name, tabs) { src = { name, tabs }; recheck(); }
       function useRows(name, rows, keepLayout) {
+        if (target.custom) { useTabs(name, [{ name, rows }]); return; }
         src = { name, rows: rows.map(r => r.map(v => (v === undefined ? null : v))) };
         if (!keepLayout || !def.headerRow) headerRow = T.guessHeaderRow(src.rows); else headerRow = def.headerRow;
         groups = keepLayout && def.groups !== null && def.groups !== undefined ? def.groups : (targetKey === 'Orders' && T.looksGrouped(src.rows, headerRow));
@@ -58,10 +62,39 @@ T.screens = T.screens || {};
         recheck();
       }
       function recheck() {
-        checked = src ? target.check(parsed.records, def, d) : null;
+        checked = !src ? null : target.custom ? T.checkStructureSource(src, def, d) : target.check(parsed.records, def, d);
         render();
       }
 
+      async function readFiles(files) {
+        files = [...(files || [])];
+        if (!files.length) return;
+        if (!target.custom) return readFile(files[0]);
+        try {
+          const tabs = [];
+          for (const file of files) {
+            if (/\.xlsx$/i.test(file.name)) tabs.push(...await T.readXlsx(await file.arrayBuffer()));
+            else tabs.push({ name: file.name, rows: T.parseDelimited(await file.text()).rows });
+          }
+          useTabs(files.length === 1 ? files[0].name : `${files.length} files`, tabs);
+          T.toast(`Read ${tabs.length} tab${tabs.length === 1 ? '' : 's'} from ${files.length === 1 ? files[0].name : files.length + ' files'}`);
+        } catch (e) { T.toast('Couldn’t read the file: ' + (e.message || e), 'bad'); }
+      }
+      async function readImportSheets() {
+        try {
+          const tabs = await T.readStructureSheets(store);
+          if (!tabs) { T.toast('No filled-in Import sheets in this workbook yet: add the template or export first', 'bad'); return; }
+          useTabs('Import sheets in this workbook', tabs);
+          T.toast(`Read ${tabs.length} Import sheet${tabs.length === 1 ? '' : 's'}`);
+        } catch (e) { T.toast(e.message || String(e), 'bad'); }
+      }
+      async function writeImportSheets(filled) {
+        if (filled && !(await T.confirm('Put every product, element, source, price break and bill of materials in Antic now on the Import sheets, ready to change and import back? What’s on the Import sheets now is replaced.', { title: 'Export to the Import sheets', ok: 'Export' }))) return;
+        try {
+          await T.writeStructureSheets(store, d, filled);
+          T.toast(filled ? 'Exported to the Import sheets: change them, then Use the Import sheets' : 'Added the Import sheets (one per table): fill them in, then Use the Import sheets');
+        } catch (e) { T.toast('Couldn’t write the Import sheets: ' + (e.message || e), 'bad'); }
+      }
       async function readFile(file) {
         if (!file) return;
         try {
@@ -94,6 +127,7 @@ T.screens = T.screens || {};
         const fresh = target.fresh(d);
         def.aliases = Object.assign({}, fresh.aliases, def.aliases || {});
         def.fixed = Object.assign({}, fresh.fixed, def.fixed || {});
+        if (target.custom) { if (src) recheck(); else render(); return; }
         if (src) { if (m && def.headerRow) headerRow = def.headerRow; if (m && def.groups !== null && def.groups !== undefined) groups = def.groups; reparse(!m); }
         else render();
       }
@@ -145,11 +179,16 @@ T.screens = T.screens || {};
       // ---------- drawing ----------
       function render() {
         T.clear(body);
+        if (target.custom) {
+          const cards = src && checked ? T.structureImportCards({ d, def, src, checked, recheck, render, store }) : { before: [], after: [] };
+          body.append(...[sourceCard(), ...cards.before, src ? unknownCard() : null, ...cards.after, src ? actionBar() : null, historyCard()].filter(Boolean));
+          return;
+        }
         body.append(...[sourceCard(), src ? layoutCard() : null, src ? mapCard() : null, src ? unknownCard() : null, src ? checkCard() : null, src ? actionBar() : null, historyCard()].filter(Boolean));
       }
 
       function sourceCard() {
-        const file = h('input', { type: 'file', accept: '.csv,.txt,.tsv,text/csv,text/plain', hidden: true, onchange: ev => readFile(ev.target.files[0]) });
+        const file = h('input', { type: 'file', accept: target.accept || '.csv,.txt,.tsv,text/csv,text/plain', multiple: target.multiFile || null, hidden: true, onchange: ev => readFiles(ev.target.files) });
         const paste = h('textarea.paste', { rows: 4, placeholder: 'Copy the cells (with their headings) in Excel or another program, then paste here' });
         const pasteBox = h('div.paste-box', { hidden: true }, paste, h('button.small', { onclick: () => readPaste(paste.value) }, 'Use pasted cells'));
         const maps = myMaps();
@@ -165,10 +204,14 @@ T.screens = T.screens || {};
             h('button.primary.small', { onclick: () => file.click() }, 'Choose a file…'), file,
             store.isLive ? h('button.small', { onclick: readSelection, title: 'Open the export in Excel, select its cells including the headings, then click here' }, 'Use selected cells in Excel') : null,
             h('button.small', { onclick: () => { pasteBox.hidden = !pasteBox.hidden; if (!pasteBox.hidden) paste.focus(); } }, 'Paste cells')),
+          target.custom ? h('div.toolbar',
+            h('button.small', { onclick: readImportSheets, title: 'The Import sheets in this workbook, one per table' }, 'Use the Import sheets'),
+            h('button.small', { onclick: () => writeImportSheets(false), 'data-write': '', title: 'Adds an empty Import sheet for each table, with the right column headings' }, 'Add blank Import sheets'),
+            h('button.small', { onclick: () => writeImportSheets(true), 'data-write': '', title: 'Fills the Import sheets with what’s in Antic now, to change and import back' }, 'Export products to the Import sheets')) : null,
           pasteBox,
           h('p.hint', target.hint),
           !canTarget() ? h('p.status.bad', `Your role can’t change ${target.many}, so it can check a file but not import it.`) : null,
-          src ? h('p.small', h('strong', src.name), ` · ${src.rows.length} lines read`) : null);
+          src ? h('p.small', h('strong', src.name), src.tabs ? ` · ${src.tabs.length} tab${src.tabs.length === 1 ? '' : 's'} read` : ` · ${src.rows.length} lines read`) : null);
       }
 
       function layoutCard() {
@@ -296,7 +339,7 @@ T.screens = T.screens || {};
       function blockedReason() {
         if (!canTarget()) return `Your role can’t change ${target.many}`;
         if (targetKey === 'Orders' && def.createCustomers && checked.newCustomers.length && !def.newCustomerType) return 'Choose a type for new customers';
-        if (targetKey === 'Products' && def.createSuppliers && checked.newSuppliers.length && !def.newSupplierType) return 'Choose a type for new suppliers';
+        if ((targetKey === 'Products' || targetKey === 'Structure') && def.createSuppliers && checked.newSuppliers.length && !def.newSupplierType) return 'Choose a type for new suppliers';
         return null;
       }
       function actionBar() {

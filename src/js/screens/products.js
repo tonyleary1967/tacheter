@@ -26,7 +26,7 @@ T.screens = T.screens || {};
       // ---------- data ----------
       let stockChecked = false;
       async function load() {
-        if (!stockChecked) { stockChecked = true; try { await T.ensureStockTables(store); } catch (e) { console.warn('Stock tables not added', e); } try { await T.ensureCogsColumns(store); } catch (e) { /* view only */ } }
+        if (!stockChecked) { stockChecked = true; try { await T.ensureStockTables(store); } catch (e) { console.warn('Stock tables not added', e); } try { await T.ensureCogsColumns(store); } catch (e) { /* view only */ } try { await store.ensureColumns('Elements', ['Code']); } catch (e) { /* view only */ } }
         data = await store.loadTables(TABLES);
         try { data.SourcePrices = (await store.loadTables(['SourcePrices'])).SourcePrices; } catch (e) { data.SourcePrices = null; }
         data.breaks = T.priceBreaks(data.ElementSources.rows, data.SourcePrices ? data.SourcePrices.rows : []);
@@ -112,6 +112,8 @@ T.screens = T.screens || {};
         return { base, complete, ssp, lead, pay: pay || 0 };
       }
       const supplierName = id => (data.entityById.get(id) || {}).Name || id || '';
+      /** the workbook has the Elements Code column (added when the screen opens, if the role allows) */
+      const hasElementCode = () => (data.Elements.columns || []).includes('Code');
       // ---------- variants ----------
       const packOf = v => { const n = T.num(v); return n && n > 0 ? n : 1; };
       /** the lines a saved product is costed from: its own, plus (a variant) its parent's not replaced, times the pack size */
@@ -193,7 +195,7 @@ T.screens = T.screens || {};
       const productRows = () => data.Products.rows.filter(p => !query || [p.Name, p.SKU, p.ProductID, p.OptionValues].some(v => v && String(v).toLowerCase().includes(query)))
         .sort((a, b) => familyName(a).localeCompare(familyName(b)) || (a.ParentID ? 1 : 0) - (b.ParentID ? 1 : 0) || String(a.Name).localeCompare(String(b.Name)));
       const elementRows = () => data.Elements.rows.filter(e => (!typeFilter || e.Type === typeFilter) &&
-        (!query || String(e.Name).toLowerCase().includes(query) || String(e.ElementID).toLowerCase().includes(query)))
+        (!query || String(e.Name).toLowerCase().includes(query) || String(e.ElementID).toLowerCase().includes(query) || String(e.Code || '').toLowerCase().includes(query)))
         .sort((a, b) => String(a.Type).localeCompare(String(b.Type)) || String(a.Name).localeCompare(String(b.Name)));
       /** print: every product (with cost, price and margin) or element the list shows */
       function printDoc() {
@@ -246,7 +248,7 @@ T.screens = T.screens || {};
             const active = draft && draft.ElementID === e.ElementID;
             list.append(h('li', { role: 'option', 'aria-selected': active ? 'true' : 'false', class: active ? 'active' : null, onclick: () => select(e.ElementID) },
               h('span.li-main', h('strong', e.Name),
-                h('span.muted', `${e.ElementID} · ${srcs} active source${srcs === 1 ? '' : 's'} · ${used ? 'in ' + used + ' product' + (used === 1 ? '' : 's') : 'not used'}`)),
+                h('span.muted', `${e.Code ? e.Code + ' · ' : ''}${e.ElementID} · ${srcs} active source${srcs === 1 ? '' : 's'} · ${used ? 'in ' + used + ' product' + (used === 1 ? '' : 's') : 'not used'}`)),
               srcs ? h('span.badge.type', e.Type || '—') : h('span.badge.warn', 'No source')));
           }
         }
@@ -277,11 +279,11 @@ T.screens = T.screens || {};
             };
           }
         } else if (id === null) {
-          draft = { ElementID: null, Type: typeFilter || '', Name: '', Description: '', Status: 'Active', Stocked: '', AccountID: '', sources: [] };
+          draft = { ElementID: null, Code: '', Type: typeFilter || '', Name: '', Description: '', Status: 'Active', Stocked: '', AccountID: '', sources: [] };
         } else {
           const e = data.Elements.rows.find(r => r.ElementID === id);
           draft = {
-            ElementID: e.ElementID, Type: str(e.Type), Name: str(e.Name), Description: str(e.Description), Status: str(e.Status), Stocked: str(e.Stocked), AccountID: str(e.AccountID),
+            ElementID: e.ElementID, Code: str(e.Code), Type: str(e.Type), Name: str(e.Name), Description: str(e.Description), Status: str(e.Status), Stocked: str(e.Stocked), AccountID: str(e.AccountID),
             sources: (data.sourcesByElement.get(id) || []).map(s => Object.assign({ SourceID: s.SourceID, SupplierID: str(s.SupplierID), Currency: str(s.Currency), Status: str(s.Status) },
               Object.fromEntries(SRC_NUMS.map(k => [k, str(s[k])])),
               { breaks: (data.breaks.get(s.SourceID) || []).map(b => ({ PriceID: b.PriceID, qty: str(b.MinQty), cost: str(b.Cost) })) }))
@@ -571,6 +573,7 @@ T.screens = T.screens || {};
             (productNames.length > 8 ? ` and ${productNames.length - 8} more` : '') + '. Changing its sources changes their costs.') : null,
           h('section.card', h('div.grid2',
             field('Name *', input(draft, 'Name', 'Name', { maxlength: 120 }), { id: 'el_name', span: true }),
+            hasElementCode() ? field('Element code', input(draft, 'Code', 'Code', { maxlength: 40, placeholder: 'Optional, e.g. CB-350' }), { id: 'el_code', hint: 'Your own code for it (from your stock or accounts system). Imports match on it first.' }) : null,
             field('Type *', choose(draft, 'Type', 'Type', [['', 'Choose…'], ...data.elementTypes.map(t => [t, t])]), { id: 'el_type' }),
             field('Status', choose(draft, 'Status', 'Status', data.statuses), { id: 'el_status' }),
             field('Description', input(draft, 'Description', 'Description', { maxlength: 250, placeholder: 'Optional' }), { id: 'el_desc', span: true }),
@@ -704,6 +707,9 @@ T.screens = T.screens || {};
           }
         } else {
           if (!draft.Type) errors.Type = 'Choose a type';
+          const code = String(draft.Code || '').trim().toUpperCase();
+          const twin = code && data.Elements.rows.find(r => r.ElementID !== draft.ElementID && String(r.Code || '').trim().toUpperCase() === code);
+          if (twin) errors.Code = `Already used by ${twin.Name}`;
           draft.sources.forEach((s, i) => {
             const k = key => `s${i}.${key}`;
             if (!s.SupplierID) errors[k('SupplierID')] = 'Choose a supplier';
@@ -812,12 +818,12 @@ T.screens = T.screens || {};
 
       async function saveElement() {
         const isNew = !draft.ElementID;
-        const fields = { Type: draft.Type, Name: draft.Name.trim(), Description: draft.Description.trim() || null, Status: draft.Status || null, Stocked: draft.Stocked || null, AccountID: draft.AccountID || null };
+        const fields = Object.assign(hasElementCode() ? { Code: String(draft.Code || '').trim().toUpperCase() || null } : {}, { Type: draft.Type, Name: draft.Name.trim(), Description: draft.Description.trim() || null, Status: draft.Status || null, Stocked: draft.Stocked || null, AccountID: draft.AccountID || null });
         if (isNew) {
           draft.ElementID = T.nextId(data.Elements.rows.map(e => e.ElementID), T.IDS.element.prefix, T.IDS.element.width);
           await store.addRows('Elements', [Object.assign({ ElementID: draft.ElementID }, fields)]);
         } else {
-          const ch = changedFields(fields, { Type: original.Type, Name: original.Name.trim(), Description: original.Description.trim() || null, Status: original.Status || null, Stocked: original.Stocked || null, AccountID: original.AccountID || null });
+          const ch = changedFields(fields, { Code: String(original.Code || '').trim().toUpperCase() || null, Type: original.Type, Name: original.Name.trim(), Description: original.Description.trim() || null, Status: original.Status || null, Stocked: original.Stocked || null, AccountID: original.AccountID || null });
           if (Object.keys(ch).length) await store.updateRows('Elements', 'ElementID', [{ key: draft.ElementID, values: ch }]);
         }
         // the breaks, smallest quantity first, without empty rows; Q1–Q3 keep a copy of the first three

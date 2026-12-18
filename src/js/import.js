@@ -855,7 +855,8 @@ window.T = window.T || {};
   };
 
   // key column of each table an import can change, in the order rows are removed (dependants first)
-  const UNDO_KEYS = [['Orders', 'ID'], ['ProductElements', 'ProductElementID'], ['SourcePrices', 'PriceID'], ['ElementSources', 'SourceID'], ['Elements', 'ElementID'], ['Products', 'ProductID'],
+  const UNDO_KEYS = [['Orders', 'ID'], ['ProductElements', 'ProductElementID'], ['SourcePrices', 'PriceID'], ['ElementSources', 'SourceID'], ['OpeningStock', 'OpeningID'],
+    ['Elements', 'ElementID'], ['ElementTypes', 'Type'], ['Products', 'ProductID'],
     ['EntityContracts', 'ContractTermID'], ['TermParameters', 'TermParamID'], ['CommercialTerms', 'TermID'], ['Entities', 'EntityID']];
 
   /** Reverses an import: removes the rows it added, puts back what it changed or removed. Customers, suppliers and
@@ -868,7 +869,11 @@ window.T = window.T || {};
     const need = new Set(tables);
     if (need.has('Entities')) ['Orders', 'ElementSources', 'Overheads', 'EntityContracts'].forEach(n => need.add(n));
     if (need.has('CommercialTerms')) need.add('EntityContracts');
-    const t = await store.loadTables([...need]);
+    if (need.has('Elements')) ['ProductElements', 'ElementSources'].forEach(n => need.add(n));
+    if (need.has('ElementTypes')) need.add('Elements');
+    if (need.has('Products')) ['Orders', 'ProductElements'].forEach(n => need.add(n));
+    const t = {};
+    for (const n of need) { try { Object.assign(t, await store.loadTables([n])); } catch (e) { /* a table this workbook doesn't have */ } }
     const keyOf = Object.fromEntries(UNDO_KEYS);
     const exists = (table, id) => t[table] && t[table].rows.some(r => r[keyOf[table]] === id);
     const added = table => new Set(mine.filter(c => c.TableName === table && c.Action === 'Added' && exists(table, c.RecordID)).map(c => c.RecordID));
@@ -894,6 +899,15 @@ window.T = window.T || {};
         }
       }
     }
+    // products, elements and element types it added: keep any that something left behind still uses
+    // (an order, a variant or a product line entered since; an element of a remaining type)
+    const keepIf = (table, test) => { for (const id of [...del[table]]) if (test(id)) { del[table].delete(id); kept++; } };
+    if (del.Products.size) keepIf('Products', id => (t.Orders && t.Orders.rows.some(o => o['Product ID'] === id && !del.Orders.has(o.ID))) ||
+      t.Products.rows.some(p => p.ParentID === id && !del.Products.has(p.ProductID)));
+    for (const id of del.Products) for (const l of (t.ProductElements ? t.ProductElements.rows : [])) if (l.ProductID === id) del.ProductElements.add(l.ProductElementID);
+    if (del.Elements.size) keepIf('Elements', id => (t.ProductElements && t.ProductElements.rows.some(l => l.ElementID === id && !del.ProductElements.has(l.ProductElementID))) ||
+      (t.ElementSources && t.ElementSources.rows.some(s => s.ElementID === id && !del.ElementSources.has(s.SourceID))));
+    if (del.ElementTypes.size) keepIf('ElementTypes', id => t.Elements && t.Elements.rows.some(e => e.Type === id && !del.Elements.has(e.ElementID)));
     let removed = 0, restored = 0;
     for (const [table, key] of UNDO_KEYS) if (del[table].size) { await store.deleteRows(table, key, [...del[table]]); removed += del[table].size; }
     for (const [table, key] of UNDO_KEYS) {
@@ -914,4 +928,7 @@ window.T = window.T || {};
     return nid;
   };
   T.deleteImportMap = async function (store, id) { await store.deleteRows('ImportMaps', 'MapID', [id]); };
+
+  /** The engine's helpers, for targets defined in other files (import-structure.js) */
+  T._imp = { startLog, finishLog, createEntities, lookup, norm, same, importPct, fxCurrency, getter, text, filled, countActions, nowText };
 })(window.T);
