@@ -968,9 +968,9 @@ window.T = window.T || {};
 
   // ======================================================================= the target
   T.IMPORT_TARGETS.Structure = {
-    label: 'Product structure (elements, sources, BOM, variants)', area: 'products', one: 'record', many: 'records', custom: true, multiFile: true,
+    label: 'Product structure', area: 'products', one: 'record', many: 'records', custom: true, multiFile: true,
     accept: '.xlsx,.csv,.txt,.tsv,text/csv,text/plain',
-    hint: 'An import pack (one tab per table: Suppliers, Element types, Elements, Sources, Price breaks, Products, Bill of materials, Opening stock) as an .xlsx file, several CSV files or the Import sheets in this workbook; or one flat sheet with a row per product × element × supplier. Use your own codes and names. For a product or source in the file, its bill of materials or price breaks are replaced by the file’s.',
+    hint: 'Products with everything their cost depends on (elements, sources, price breaks, bill of materials, variants). Use an import pack (one tab per table: Suppliers, Element types, Elements, Sources, Price breaks, Products, Bill of materials, Opening stock) as an .xlsx file, several CSV files or the Import sheets in this workbook; or one flat sheet with a row per product × element × supplier. Use your own codes and names. For a product or source in the file, its bill of materials or price breaks are replaced by the file’s.',
     fields: T.STRUCT_FLAT_FIELDS,
     load: T.loadStructureImportData, run: (store, checked, def, d, source) => T.runStructureImport(store, checked, def, d, source),
     fresh: d => ({ fixed: { Margin: '50', ElementType: (d.ElementTypes.rows[0] || {}).Type || '', Currency: d.base || 'GBP', Status: 'Active' }, createSuppliers: false,

@@ -421,6 +421,7 @@ main.ro button.danger, main.no-del button.danger { display: none; }
 
 /* ---------- import ---------- */
 .import .toolbar { flex-wrap: wrap; margin-bottom: 8px; }
+.import .toolbar select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
 .paste-box { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
 .paste-box[hidden] { display: none; }
 textarea.paste { width: 100%; font: 12px/1.4 Consolas, Menlo, monospace; }
