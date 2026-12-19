@@ -1,7 +1,8 @@
 /* Antic add-in: bulk import engine - reading delimited text or Excel cells, finding the header row and
  * report group headings (QuickBooks "Sales by Customer Detail" style), mapping columns to Antic
  * fields, checking every row, writing it in one go, and undoing a whole import later.
- * Targets (T.IMPORT_TARGETS): Orders, Entities (customers and suppliers), Products.
+ * Targets (T.IMPORT_TARGETS): Orders, Entities (customers and suppliers), Products; import-structure.js adds product
+ * structures and import-data.js accounts, terms, overheads, payroll, funding and stock purchases.
  *
  * Tables on the Imports sheet (created when first needed):
  *   ImportMaps(MapID, Name, Target, Definition)        saved mappings, Definition = JSON
@@ -72,7 +73,11 @@ window.T = window.T || {};
     const width = Math.max(0, ...rows.slice(0, 60).map(r => r.filter(filled).length));
     for (let i = 0; i < Math.min(rows.length, 25); i++) {
       const cells = rows[i].filter(filled);
-      if (cells.length >= Math.max(2, Math.ceil(width * 0.6)) && cells.every(c => !isNumberLike(c))) return i + 1;
+      if (cells.length < Math.max(2, Math.ceil(width * 0.6))) continue;
+      if (cells.every(c => !isNumberLike(c))) return i + 1;
+      // a budget with a column per month can have real dates as its headings
+      const dates = cells.filter(c => typeof c === 'number' && c > 36526 && c < 73050);
+      if (!isNumberLike(cells[0]) && dates.length > 1 && dates.every((v, j) => !j || (v - dates[j - 1] >= 28 && v - dates[j - 1] <= 31)) && cells.every(c => dates.includes(c) || !isNumberLike(c))) return i + 1;
     }
     return 1;
   };
@@ -855,9 +860,10 @@ window.T = window.T || {};
   };
 
   // key column of each table an import can change, in the order rows are removed (dependants first)
-  const UNDO_KEYS = [['Orders', 'ID'], ['ProductElements', 'ProductElementID'], ['SourcePrices', 'PriceID'], ['ElementSources', 'SourceID'], ['OpeningStock', 'OpeningID'],
-    ['Elements', 'ElementID'], ['ElementTypes', 'Type'], ['Products', 'ProductID'],
-    ['EntityContracts', 'ContractTermID'], ['TermParameters', 'TermParamID'], ['CommercialTerms', 'TermID'], ['Entities', 'EntityID']];
+  const UNDO_KEYS = [['Orders', 'ID'], ['Overheads', 'OverheadID'], ['Employees', 'EmployeeID'], ['Funding', 'FundingID'], ['StockPurchases', 'PurchaseID'],
+    ['ProductElements', 'ProductElementID'], ['SourcePrices', 'PriceID'], ['ElementSources', 'SourceID'], ['OpeningStock', 'OpeningID'],
+    ['Elements', 'ElementID'], ['ElementTypes', 'Type'], ['Products', 'ProductID'], ['Accounts', 'AccountID'], ['AccountGroups', 'GroupID'],
+    ['EntityContracts', 'ContractTermID'], ['DefaultTerms', 'DefaultTermID'], ['TermParameters', 'TermParamID'], ['CommercialTerms', 'TermID'], ['Entities', 'EntityID']];
 
   /** Reverses an import: removes the rows it added, puts back what it changed or removed. Customers, suppliers and
    *  terms it created are kept if something else now uses them. */
@@ -868,7 +874,10 @@ window.T = window.T || {};
     // what the checks below need, besides the tables changed
     const need = new Set(tables);
     if (need.has('Entities')) ['Orders', 'ElementSources', 'Overheads', 'EntityContracts'].forEach(n => need.add(n));
-    if (need.has('CommercialTerms')) need.add('EntityContracts');
+    if (need.has('CommercialTerms')) ['EntityContracts', 'DefaultTerms'].forEach(n => need.add(n));
+    if (need.has('Accounts')) ['Overheads', 'Elements', 'ElementTypes'].forEach(n => need.add(n));
+    if (need.has('AccountGroups')) need.add('Accounts');
+    if (need.has('ElementSources')) need.add('StockPurchases');
     if (need.has('Elements')) ['ProductElements', 'ElementSources'].forEach(n => need.add(n));
     if (need.has('ElementTypes')) need.add('Elements');
     if (need.has('Products')) ['Orders', 'ProductElements'].forEach(n => need.add(n));
@@ -885,7 +894,7 @@ window.T = window.T || {};
       for (const id of [...del.Entities]) {
         const used = (t.Orders && t.Orders.rows.some(o => o['Customer ID'] === id && !del.Orders.has(o.ID))) ||
           (t.ElementSources && t.ElementSources.rows.some(s => s.SupplierID === id && !del.ElementSources.has(s.SourceID))) ||
-          (t.Overheads && t.Overheads.rows.some(o => o.SupplierID === id)) ||
+          (t.Overheads && t.Overheads.rows.some(o => o.SupplierID === id && !del.Overheads.has(o.OverheadID))) ||
           t.EntityContracts.rows.some(c => c.EntityID === id && !del.EntityContracts.has(c.ContractTermID));
         if (used) { del.Entities.delete(id); kept++; for (const c of t.EntityContracts.rows) if (c.EntityID === id) del.EntityContracts.delete(c.ContractTermID); }
       }
@@ -893,7 +902,8 @@ window.T = window.T || {};
     // terms: keep any a remaining contract uses (their parameters stay with them)
     if (del.CommercialTerms.size) {
       for (const id of [...del.CommercialTerms]) {
-        if (t.EntityContracts.rows.some(c => c.TermID === id && !del.EntityContracts.has(c.ContractTermID))) {
+        if (t.EntityContracts.rows.some(c => c.TermID === id && !del.EntityContracts.has(c.ContractTermID)) ||
+          (t.DefaultTerms && t.DefaultTerms.rows.some(c => c.TermID === id && !del.DefaultTerms.has(c.DefaultTermID)))) {
           del.CommercialTerms.delete(id); kept++;
           if (t.TermParameters) for (const p of t.TermParameters.rows) if (p.TermID === id) del.TermParameters.delete(p.TermParamID);
         }
@@ -902,12 +912,16 @@ window.T = window.T || {};
     // products, elements and element types it added: keep any that something left behind still uses
     // (an order, a variant or a product line entered since; an element of a remaining type)
     const keepIf = (table, test) => { for (const id of [...del[table]]) if (test(id)) { del[table].delete(id); kept++; } };
+    if (del.ElementSources.size) keepIf('ElementSources', id => t.StockPurchases && t.StockPurchases.rows.some(p => p.SourceID === id && !del.StockPurchases.has(p.PurchaseID)));
     if (del.Products.size) keepIf('Products', id => (t.Orders && t.Orders.rows.some(o => o['Product ID'] === id && !del.Orders.has(o.ID))) ||
       t.Products.rows.some(p => p.ParentID === id && !del.Products.has(p.ProductID)));
     for (const id of del.Products) for (const l of (t.ProductElements ? t.ProductElements.rows : [])) if (l.ProductID === id) del.ProductElements.add(l.ProductElementID);
     if (del.Elements.size) keepIf('Elements', id => (t.ProductElements && t.ProductElements.rows.some(l => l.ElementID === id && !del.ProductElements.has(l.ProductElementID))) ||
       (t.ElementSources && t.ElementSources.rows.some(s => s.ElementID === id && !del.ElementSources.has(s.SourceID))));
     if (del.ElementTypes.size) keepIf('ElementTypes', id => t.Elements && t.Elements.rows.some(e => e.Type === id && !del.Elements.has(e.ElementID)));
+    const uses = (table, col, id, key) => t[table] && t[table].rows.some(r => r[col] === id && !del[table].has(r[key]));
+    if (del.Accounts.size) keepIf('Accounts', id => uses('Overheads', 'AccountID', id, 'OverheadID') || uses('Elements', 'AccountID', id, 'ElementID') || uses('ElementTypes', 'AccountID', id, 'Type'));
+    if (del.AccountGroups.size) keepIf('AccountGroups', id => uses('Accounts', 'GroupID', id, 'AccountID'));
     let removed = 0, restored = 0;
     for (const [table, key] of UNDO_KEYS) if (del[table].size) { await store.deleteRows(table, key, [...del[table]]); removed += del[table].size; }
     for (const [table, key] of UNDO_KEYS) {
@@ -930,5 +944,5 @@ window.T = window.T || {};
   T.deleteImportMap = async function (store, id) { await store.deleteRows('ImportMaps', 'MapID', [id]); };
 
   /** The engine's helpers, for targets defined in other files (import-structure.js) */
-  T._imp = { startLog, finishLog, createEntities, lookup, norm, same, importPct, fxCurrency, getter, text, filled, countActions, nowText };
+  T._imp = { startLog, finishLog, createEntities, lookup, norm, same, importPct, fxCurrency, getter, text, filled, countActions, nowText, standardTerms };
 })(window.T);

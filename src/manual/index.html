@@ -162,7 +162,7 @@
     <header class="cover">
       <h1>Antic</h1>
       <div class="tagline">Business modelling and forecasting in Excel: user manual</div>
-      <div class="meta">Edition 4.0 · December 2026 · Covers the panel version of 18 December 2026</div>
+      <div class="meta">Edition 4.1 · December 2026 · Covers the panel version of 19 December 2026</div>
     </header>
 
     <div id="print-contents"><h2 style="page-break-before:auto">Contents</h2><ol></ol></div>
@@ -699,13 +699,21 @@
       <div class="box note"><b class="lbl">Excel's own columns</b>The Orders sheet's Order Value, Returns Value, Unit Fees, Gross Profit and Customer Settlement Date columns show only what's typed on the order (so a discount from the terms isn't in Order Value). Build model works out the terms (with end-of-month, dated contracts and defaults), so the reports are the place to see their full effect. The same goes for product cost: Order Cost uses the first price break, while Build model takes stock and price breaks into account.</div>
 
       <h3 id="import">Import data</h3>
-      <p>Import data brings records in from QuickBooks Online, a CSV or text file, or cells selected in Excel. Nothing is written until you click <span class="ui">Import</span>, and every import can be undone.</p>
+      <p>Import data brings records in from QuickBooks Online, an Excel (.xlsx), CSV or text file, or cells selected in Excel. If an Excel file has several sheets, choose the one to read. Nothing is written until you click <span class="ui">Import</span>, and every import can be undone.</p>
       <table>
         <tr id="import-targets"><th>You can import</th><th>Matched on</th><th>Notes</th></tr>
         <tr><td>Orders</td><td>Source reference (your chosen columns, such as invoice number, plus product)</td><td>Importing the same file again updates those orders instead of adding them twice. Products are found by SKU (from an SKU column, if there is one) or by name.</td></tr>
         <tr><td>Customers and suppliers</td><td>Relationship and name</td><td>Payment terms such as "Net 45" or "Due on receipt", and currency, become contract terms. Missing terms can be created.</td></tr>
         <tr><td>Products</td><td>SKU, if given; otherwise name</td><td>A product matched by SKU can be renamed by the import, and one matched by name can be given an SKU. Margin from a margin column, or from price and cost, or a default. A cost creates one element with one supplier source.</td></tr>
         <tr><td>Product structure</td><td>SKU (then name) for products; element code (then name) for elements; supplier name</td><td>Everything a product’s cost depends on, in one go: suppliers, element types, elements, sources, price breaks, products with their variants, the bill of materials and opening stock. See <a href="#structure-import">Importing whole product structures</a>.</td></tr>
+        <tr><td>Accounts structure</td><td>Nominal code, then name</td><td>Accounts, their groups and P&amp;L sections. A QuickBooks chart of accounts works as it is: account types become sections, and bank, asset, liability, equity and income accounts are left out.</td></tr>
+        <tr><td>Commercial terms</td><td>Name</td><td>One line per parameter (Term, Type, Parameter, Value), or one line per term with a column for each parameter (Days to pay, Discount, Rebate…). A change applies to everyone using the term.</td></tr>
+        <tr><td>Customer and supplier terms</td><td>Customer or supplier, and term</td><td>Which terms apply to whom, with From and To dates. Where only one of a kind can apply, the new term replaces the current one; with a From date, the current one ends the day before.</td></tr>
+        <tr><td>Default terms</td><td>Customer or supplier type, and term</td><td>Terms used when a contract has none of that kind. A blank type means all of them.</td></tr>
+        <tr><td>Overheads</td><td>Scenario, version, account, supplier, description, frequency and start date</td><td>One line per cost, or a budget with a line per account and a column per month (each month becomes a single cost). Choose the scenario each time.</td></tr>
+        <tr><td>Payroll</td><td>Name and scenario, then start date</td><td>Salaries can be a year or a month. Shown only to roles that can see Payroll.</td></tr>
+        <tr><td>Funding</td><td>Scenario, version, lender, type and date</td><td>Equity, loans and grants. A loan needs the months it is repaid over.</td></tr>
+        <tr><td>Stock purchases</td><td>Reference and element (or order date)</td><td>Purchases of elements for stock, such as open purchase orders. The element and its supplier must already be in Antic.</td></tr>
       </table>
       <ol class="steps">
         <li id="import-what"><b>What to import</b>: choose the target and the source (file, pasted cells or the Excel selection). Saved mappings can be picked here.</li>
@@ -715,6 +723,9 @@
         <li id="import-preview">Check the preview (new, updated, unchanged, problems) and click <span class="ui">Import</span>.</li>
       </ol>
       <p id="import-undo"><b>Previous imports</b> lists every import with its counts. <span class="ui">Undo</span> removes what it added, puts back what it changed, and keeps any customer or term that something else now uses.</p>
+      <p id="import-order"><b>For a new business, import in the order of the list</b>: accounts, commercial terms, default terms, customers and suppliers, their terms, product structure, stock purchases, orders, then overheads, payroll and funding. Each one uses the names set up before it.</p>
+      <p id="import-sheet"><b>Import sheets.</b> In Excel, <span class="ui">Add a blank Import sheet</span> gives you a sheet with the right headings to fill in, and <span class="ui">Export to an Import sheet</span> fills it with what’s in Antic now, to change in bulk. <span class="ui">Use the Import sheet</span> reads it back.</p>
+      <p id="import-rules"><b>What an import changes.</b> A blank cell leaves what’s in Antic alone, and importing the same file again changes nothing. Records that aren’t in the file stay, unless you tick <i>Remove overheads in the same scenario and version that aren’t in the file</i> (nothing is removed while the file has problems). Percentages can be 5% or 5; a plain number up to 1, such as 0.05, is read as a fraction, so check the Details column.</p>
       <p>Importing needs Edit permission on Import and on the screen being imported into.</p>
 
       <h4 id="structure-import">Importing whole product structures</h4>
@@ -1042,6 +1053,7 @@
         <tr><td>3.6</td><td>12/12/2026</td><td>Several fees at once: a customer can have any number of Fee terms together, each its own Customer fees line; fees can be limited to products; the customer's own fees replace the default fees.</td></tr>
         <tr><td>3.7</td><td>14/12/2026</td><td>Business parameters split: the what-if adjustments move to the new Adjusters screen (Base plan and every case side by side) and the NI thresholds to Payroll › Payroll settings. Invoice factoring stays a business parameter, with the factor's fee shown; a customer's Factoring term is the exception.</td></tr>
         <tr><td>3.8</td><td>15/12/2026</td><td>Licence: licence codes, the trial period, the notices, and read-only when a licence ends (Administration › Licence).</td></tr>
+        <tr><td>4.1</td><td>19/12/2026</td><td>Import data also brings in the accounts structure, commercial terms, customer and supplier terms, default terms, overheads (including budgets with a column per month), payroll, funding and stock purchases, with Import sheets for each. Excel (.xlsx) files can be read directly.</td></tr>
         <tr><td>4.0</td><td>18/12/2026</td><td>Importing whole product structures (elements, sources, price breaks, variants, bill of materials, opening stock) from an import pack, a flat sheet or the Import sheets, with a check, a cost preview and one undo. Elements can have their own Element code.</td></tr>
         <tr><td>3.9</td><td>15/12/2026</td><td>New Antic icon: the pie ant (an ant whose body is a pie chart) replaces the white "A" on the Excel ribbon and in the add-ins list. Reinstall the add-in if Excel still shows the old icon.</td></tr>
       </table>

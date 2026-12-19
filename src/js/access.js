@@ -28,7 +28,7 @@ window.T = window.T || {};
     { id: 'products', group: 'trading', form: true, title: 'Products', text: 'Products, their elements and supplier costs', icon: '📦' },
     { id: 'stock', group: 'trading', form: true, title: 'Stock', text: 'Stock purchases, opening stock and what’s in stock', icon: '🏷' },
     { id: 'terms', group: 'trading', form: true, title: 'Commercial terms', text: 'The library of payment, returns, fee and other terms', icon: '📄' },
-    { id: 'import', group: 'trading', title: 'Import data', text: 'Bring in orders, customers, suppliers and products from QuickBooks, CSV files or Excel', icon: '📥' },
+    { id: 'import', group: 'trading', title: 'Import data', text: 'Bring in orders, products, customers, terms, accounts, overheads, payroll and more from QuickBooks, Excel or CSV files', icon: '📥' },
     { id: 'overheads', group: 'costs', form: true, title: 'Overheads', text: 'Operating costs by account', icon: '🏢' },
     { id: 'payroll', group: 'costs', form: true, title: 'Payroll', text: 'Employees, salaries, pension and benefits', icon: '🧑‍💼' },
     { id: 'funding', group: 'costs', form: true, title: 'Funding', text: 'Equity, loans and grants', icon: '💷' },
