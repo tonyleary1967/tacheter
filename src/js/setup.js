@@ -90,6 +90,8 @@ T.screens = T.screens || {};
       try { await store.buildTable(t, t.rows && !(t.optional && leaveOut.has(t.optional)) ? t.rows : []); }
       catch (e) { throw new Error(`table ${t.name} on ${t.sheet} (${t.at}): ${e.message || e}`); }
     }
+    // 3a. the VAT settings: a workbook from before them gets the cells with their labels, then the names below
+    if (!newSheetNames.has(DASH)) await T.ensureVat(store);
     // 3. the workbook names (parameters, drop-down lists, TERMVALUE)
     if (st.missingNames.length) {
       say('Adding the parameter and list names…');

@@ -19,9 +19,11 @@ T.screens = T.screens || {};
       // ---------- data ----------
       async function load() {
         await T.ensureTermTables(store);   // contract Start/End columns
+        await T.ensureVat(store);          // VAT status and rate
         data = await store.loadTables(TABLES);
         try { data.DefaultTerms = (await store.loadTables(['DefaultTerms'])).DefaultTerms; } catch (e) { data.DefaultTerms = null; }
         data.base = (await store.readValues(['ReportingCurrency'])).ReportingCurrency || 'GBP';
+        data.vatValues = await T.readVat(store);
         data.currencies = [...new Set([data.base, ...data.Fx.rows.map(r => r.Currency).filter(Boolean)])];
         data.typeById = T.byKey(data.EntityTypes.rows, 'TypeID');
         data.termById = T.byKey(data.CommercialTerms.rows, 'TermID');
@@ -86,7 +88,8 @@ T.screens = T.screens || {};
           subtitle: query ? `Matching "${query}"` : '',
           meta: [`${rows.length} record${rows.length === 1 ? '' : 's'}`],
           blocks: [T.listBlock(rows, [['ID', e => e.EntityID], ['Name', e => e.Name], ['Relationship', e => e.Relationship], ['Type', e => e.Type || ''],
-            ['Status', e => e.Status || ''], ['Currency', e => currencyOf(entityTerms(e.EntityID))], ['Contract terms', terms]])]
+            ['Status', e => e.Status || ''], ['Currency', e => currencyOf(entityTerms(e.EntityID))],
+            ['VAT', e => { const r = T.num(e.VATRate); return T.vatStatus(e.VATRegistered) + (r === null ? '' : ' ' + T.formatPct(r, 1)); }], ['Contract terms', terms]])]
         };
       }
 
@@ -108,7 +111,7 @@ T.screens = T.screens || {};
         if (isDirty() && !(await T.confirmDiscard('Discard your unsaved changes to this record?'))) return;
         errors = {};
         if (id === null) {
-          draft = { EntityID: null, Name: '', Relationship: show === 'Supplier' ? 'Supplier' : 'Customer', TypeID: '', Status: '', terms: [], currency: data.base };
+          draft = { EntityID: null, Name: '', Relationship: show === 'Supplier' ? 'Supplier' : 'Customer', TypeID: '', Status: '', VATRegistered: 'Yes', VATRate: '', terms: [], currency: data.base };
           // New customers start with the standard payment term, if it exists, and the reporting currency
           for (const t of data.CommercialTerms.rows) {
             if (/^Payment Terms - 30 days$/.test(t.Name)) draft.terms.push(link(t.TermID));
@@ -116,12 +119,33 @@ T.screens = T.screens || {};
           const ct = T.currencyTermId(data, draft.currency); if (ct) draft.terms.push(link(ct));
         } else {
           const e = data.Entities.rows.find(r => r.EntityID === id);
-          draft = { EntityID: e.EntityID, Name: e.Name || '', Relationship: e.Relationship, TypeID: e.TypeID || '', Status: e.Status || '', terms: entityTerms(id) };
+          draft = { EntityID: e.EntityID, Name: e.Name || '', Relationship: e.Relationship, TypeID: e.TypeID || '', Status: e.Status || '',
+            VATRegistered: T.vatStatus(e.VATRegistered), VATRate: T.num(e.VATRate) === null ? '' : String(+(T.num(e.VATRate) * 100).toFixed(4)), terms: entityTerms(id) };
           draft.currency = currencyOf(draft.terms);
         }
         original = JSON.parse(JSON.stringify(draft));
         layout.classList.add('show-detail');
         renderList(); renderDetail();
+      }
+
+      /** the typed VAT rate as stored: blank = the business's default (null) */
+      const vatRateOf = d => { const x = T.num(d.VATRate); return x === null ? null : +(x / 100).toFixed(6); };
+      /** what the VAT choices mean, in a sentence (as of today) */
+      function vatNote() {
+        const v = T.vatRules(data.vatValues, [{ EntityID: 'x', VATRegistered: draft.VATRegistered, VATRate: vatRateOf(draft) }]);
+        const today = T.dateToSerial(new Date()), us = v.us(today), st = draft.VATRegistered, pct = r => T.formatPct(r, 1);
+        if (draft.Relationship === 'Supplier') {
+          if (st === 'No') return 'Charges you no VAT.';
+          if (st === 'Overseas') return us ? 'Charges no UK VAT. Import VAT is declared and reclaimed on the same return, so it isn’t shown.'
+            : `Charges no UK VAT, but on goods you pay ${pct(v.importVat('x', today))} import VAT, which you can’t reclaim, so it’s part of the cost.`;
+          const r = v.bought('x', today).charged;
+          return r ? `Charges you ${pct(r)} VAT, which ${us ? 'you reclaim' : 'you can’t reclaim, so it’s part of the cost'}.` : 'Charges you no VAT (0%).';
+        }
+        const r = v.sale('x', today);
+        const sale = !us ? 'Your business isn’t VAT registered, so there’s no VAT on their invoices.'
+          : r ? `You charge them ${pct(r)} VAT${st === 'No' ? ' even though they aren’t registered: your registration decides' : ''}.` : st === 'Overseas' ? 'Treated as an export: no VAT on their invoices.' : 'No VAT on their invoices (0%).';
+        const f = v.bought('x', today).charged;
+        return `${sale} Any fees or marketing contributions they charge you ${f ? `carry ${pct(f)} VAT` : 'carry no VAT'}.`;
       }
 
       function isDirty() { return !!draft && JSON.stringify(draft) !== JSON.stringify(original); }
@@ -143,6 +167,11 @@ T.screens = T.screens || {};
 
         const curIn = h('select', { id: 'e_cur', onchange: ev => setCurrency(ev.target.value) },
           [...new Set([draft.currency, ...data.currencies])].map(c => h('option', { value: c, selected: draft.currency === c }, c)));
+        const vatIn = h('select', { id: 'e_vat', onchange: ev => { draft.VATRegistered = ev.target.value; vatHint.textContent = vatNote(); refresh(); } },
+          T.VAT_STATUSES.map(([v, l]) => h('option', { value: v, selected: draft.VATRegistered === v }, l)));
+        const vatRateIn = h('input', { id: 'e_vatrate', inputmode: 'decimal', value: draft.VATRate, placeholder: String(+((T.num(data.vatValues.VatRate) || 0) * 100).toFixed(2)),
+          oninput: ev => { draft.VATRate = ev.target.value; validate(); if (!errors.VATRate) vatHint.textContent = vatNote(); refresh(); } });
+        const vatHint = h('p.hint.span2', vatNote());
         const u = isNew ? { orders: 0, sources: 0 } : usage(draft.EntityID);
         // (DOM append would print null as text, so empty slots are filtered out)
         detail.append(...[
@@ -158,7 +187,11 @@ T.screens = T.screens || {};
               h('div.field', h('label', { for: 'e_type' }, 'Type *'), typeIn, h('span.field-error', errors.TypeID || '')),
               h('div.field', h('label', { for: 'e_status' }, 'Status'), statusIn),
               h('div.field', h('label', { for: 'e_cur' }, 'Currency'), curIn,
-                h('span.hint', `The default for this ${draft.Relationship.toLowerCase()}'s ${draft.Relationship === 'Supplier' ? 'element sources and overheads' : 'orders'}: each entry can still choose another`))
+                h('span.hint', `The default for this ${draft.Relationship.toLowerCase()}'s ${draft.Relationship === 'Supplier' ? 'element sources and overheads' : 'orders'}: each entry can still choose another`)),
+              h('div.field', h('label', { for: 'e_vat' }, 'VAT registered'), vatIn),
+              h('div.field', h('label', { for: 'e_vatrate' }, 'VAT rate'), h('div.input-wrap', vatRateIn, h('span.affix', '%')), h('span.field-error', errors.VATRate || ''),
+                h('span.hint', 'Blank uses the business’s default')),
+              vatHint
             )
           ),
           renderTerms(),
@@ -272,6 +305,7 @@ T.screens = T.screens || {};
         if (!name) errors.Name = 'Enter a name';
         else if (data.Entities.rows.some(e => e.EntityID !== draft.EntityID && String(e.Name).trim().toLowerCase() === name.toLowerCase())) errors.Name = 'That name is already used';
         if (!draft.TypeID) errors.TypeID = 'Choose a type';
+        if (String(draft.VATRate).trim() !== '') { const x = T.num(draft.VATRate); if (x === null) errors.VATRate = 'Enter a number'; else if (x < 0 || x > 100) errors.VATRate = 'Between 0 and 100'; }
         if (overlaps(draft.terms).length) errors.terms = 'Two terms of the same kind cover the same dates';
         if (draft.terms.some(l => l.start && l.end && l.end < l.start)) errors.terms = 'A term ends before it starts';
         return Object.keys(errors).length === 0;
@@ -279,10 +313,10 @@ T.screens = T.screens || {};
       function refresh() {
         const msg = detail.querySelector('#e_status_msg');
         const saveBtn = detail.querySelector('#e_save'); const undo = detail.querySelector('#e_undo');
-        for (const [k, sel] of [['Name', '#e_name'], ['TypeID', '#e_type']]) {
+        for (const [k, sel] of [['Name', '#e_name'], ['TypeID', '#e_type'], ['VATRate', '#e_vatrate']]) {
           const el = detail.querySelector(sel); if (!el) continue;
           el.classList.toggle('invalid', !!errors[k]);
-          el.parentElement.querySelector('.field-error').textContent = errors[k] || '';
+          el.closest('.field').querySelector('.field-error').textContent = errors[k] || '';
         }
         if (saveBtn) saveBtn.disabled = !isDirty() && !!draft.EntityID;
         if (undo && draft.EntityID) undo.disabled = !isDirty();
@@ -295,13 +329,14 @@ T.screens = T.screens || {};
         const msg = detail.querySelector('#e_status_msg'); msg.textContent = 'Saving…';
         try {
           const isNew = !draft.EntityID;
-          const fields = { Name: draft.Name.trim(), TypeID: draft.TypeID, Status: draft.Status || null };
+          const stored = d => ({ Name: String(d.Name).trim(), TypeID: d.TypeID, Status: d.Status || null, VATRegistered: d.VATRegistered, VATRate: vatRateOf(d) });
+          const fields = stored(draft), was = stored(original);
           if (isNew) {
             const fmt = draft.Relationship === 'Supplier' ? T.IDS.supplier : T.IDS.customer;
             draft.EntityID = T.nextId(data.Entities.rows.map(e => e.EntityID), fmt.prefix, fmt.width);
             await store.addRows('Entities', [Object.assign({ EntityID: draft.EntityID, Relationship: draft.Relationship }, fields)]);
           } else {
-            const changed = Object.fromEntries(Object.entries(fields).filter(([k, v]) => String(v ?? '') !== String(original[k] ?? '')));
+            const changed = Object.fromEntries(Object.entries(fields).filter(([k, v]) => String(v ?? '') !== String(was[k] ?? '') || (k === 'Name' && v !== original.Name)));
             if (Object.keys(changed).length) await store.updateRows('Entities', 'EntityID', [{ key: draft.EntityID, values: changed }]);
           }
           // the default currency is always held as the contract's Currency term (made if it's a new currency)

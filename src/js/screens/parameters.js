@@ -22,6 +22,14 @@ T.screens = T.screens || {};
       const currencies = fx.Fx.rows.map(r => r.Currency).filter(Boolean);
       const kinds = Object.assign({}, ...items.map(i => ({ [i.ref]: i.kind })), T.PARAMETER_PAIRS);
 
+      // a yes/no is held as YES or NO; a blank setting shows its default
+      for (const it of items) {
+        if ((values[it.ref] === null || values[it.ref] === undefined || values[it.ref] === '') && it.dflt !== undefined) values[it.ref] = it.dflt;
+        if (it.kind === 'yesno') values[it.ref] = T.vatYes(values[it.ref]) ? 'YES' : 'NO';
+        if (it.blankOk && (values[it.ref] === undefined || values[it.ref] === null)) values[it.ref] = '';
+      }
+      const blankOk = new Set(items.filter(it => it.blankOk).map(it => it.ref));
+
       const original = Object.assign({}, values);
       const edited = Object.assign({}, values);
       const errors = {};
@@ -30,12 +38,13 @@ T.screens = T.screens || {};
       const toInput = (ref, v) => {
         switch (kinds[ref]) {
           case 'pct': return v === null || v === '' ? '' : +(Number(v) * 100).toFixed(4);
-          case 'date': return T.serialToIso(v);
+          case 'date': return v === '' ? '' : T.serialToIso(v);
           default: return v ?? '';
         }
       };
       const fromInput = (ref, raw) => {
         const kind = kinds[ref];
+        if (blankOk.has(ref) && String(raw).trim() === '') return '';
         if (kind === 'date') { const s = T.isoToSerial(raw); if (s === null) throw new Error('Enter a date'); return s; }
         if (kind === 'yesno' || kind === 'currency') return raw;
         const n = T.num(raw);
@@ -126,6 +135,7 @@ T.screens = T.screens || {};
         saveBtn.disabled = true; status.textContent = 'Saving…';
         try {
           await store.writeValues(Object.fromEntries(changed.map(r => [r, edited[r]])));
+          if (opts.saved) await opts.saved(store, changed, edited);
           Object.assign(original, edited);
           refresh();
           T.toast(`Saved ${changed.length} parameter${changed.length > 1 ? 's' : ''}`);
@@ -145,7 +155,13 @@ T.screens = T.screens || {};
   T.screens.parameters = T.parameterForm({
     groups: T.PARAMETER_GROUPS,
     lead: 'The settings of the business that the whole forecast uses. What-if changes to prices, costs, pay and payment timing are on Modelling › Adjusters, and the NI thresholds are on Payroll › Payroll settings.',
-    async prepare(store) { if (T.ensureStockTables) { try { await T.ensureStockTables(store); } catch (e) { /* view only or older workbook */ } } }
+    /** a change of VAT registration changes product costs: bring an older workbook's cost formulas up to date */
+    async saved(store, changed, values) {
+      if (!changed.some(r => r === 'VatRegistered' || r === 'VatRegisteredFrom')) return;
+      try { const found = await T.costFormulaGaps(store); if (found.length) await T.updateCostFormulas(store, found); }
+      catch (e) { console.warn('Cost formulas not updated', e); T.toast('Saved, but the product cost formulas couldn’t be updated: open Products and click “Update it now”', 'bad'); }
+    },
+    async prepare(store) { await T.ensureVat(store); if (T.ensureStockTables) { try { await T.ensureStockTables(store); } catch (e) { /* view only or older workbook */ } } }
   });
 
 })(window.T);

@@ -17,7 +17,8 @@ T.screens = T.screens || {};
   const SCENARIOS = ['Budget', 'Forecast', 'Actual'];
   const BASE_TABLES = ['StockPurchases', 'OpeningStock', 'SourcePrices', 'StockRules', 'StockAdjustments', 'ElementTypes', 'ElementSources', 'Elements', 'Products', 'ProductElements',
     'Entities', 'AppliedFx', 'Fx', 'Orders', 'CommercialTerms', 'TermParameters', 'TermTypes', 'EntityContracts', 'DefaultTerms'];
-  const ensure = async store => { await T.ensureTermTables(store); await T.ensureStockTables(store); };
+  let vatValues = {};   // the business's VAT settings, read as each view opens
+  const ensure = async store => { await T.ensureTermTables(store); await T.ensureStockTables(store); vatValues = await T.readVat(store); };
   const today = () => T.dateToSerial(new Date());
   const num = v => (v === null || v === undefined || String(v).trim() === '' ? null : T.num(v));
 
@@ -35,8 +36,9 @@ T.screens = T.screens || {};
     const rate = cur => { const r = data.AppliedFx.rows.find(x => x.Curr === cur); const n = r ? T.num(r.RatetoGBP) : null; return n === null ? 1 : n; };
     data.rateOf = rate;
     data.terms = T.termResolver(data);
-    data.landedAt = (s, qty, date) => { const b = T.breakFor(data.breaks.get(s.SourceID), qty); return b ? T.landedCost(s, rate, data.terms, date ?? today(), b.Cost).landed : 0; };
-    data.ctx = { sourceById: data.sourceById, breaks: data.breaks, rateOf: rate, terms: data.terms, base: data.base,
+    data.vat = T.vatRules(vatValues, data.Entities.rows);   // VAT that can't be reclaimed is part of the cost
+    data.landedAt = (s, qty, date) => { const b = T.breakFor(data.breaks.get(s.SourceID), qty); return b ? T.landedCost(s, rate, data.terms, date ?? today(), b.Cost, data.vat).landed : 0; };
+    data.ctx = { sourceById: data.sourceById, breaks: data.breaks, rateOf: rate, terms: data.terms, vat: data.vat, base: data.base,
       // opening stock without a cost of its own: the element's worst-case cost now
       openingCost: el => { const s = T.chooseSource(data.sourcesByElement.get(el), '@worst', 0, data.landedAt); return s ? data.landedAt(s, 0) : 0; } };
     data.elements = data.Elements.rows.filter(e => e.Status !== 'Deleted').sort((a, b) => String(a.Name).localeCompare(String(b.Name)));
@@ -174,7 +176,7 @@ T.screens = T.screens || {};
         });
         return h('section.card', h('h3', 'What will be bought'),
           h('div.table-wrap', h('table.data.left-text', h('thead', h('tr', ['Element', 'Qty', 'Supplier', 'Price break', 'Landed £', 'Due'].map(x => h('th', x)))), h('tbody', rows))),
-          h('div.stats', stat('Total landed cost', T.formatMoney(total, 2, 'GBP'), 'In GBP at today’s rates, with any import duty')));
+          h('div.stats', stat('Total landed cost', T.formatMoney(total, 2, 'GBP'), 'In GBP at today’s rates, with any import duty and VAT you can’t reclaim')));
       }
       const s = currentSource(d, data), q = val('Qty');
       if (!s || q === null) return null;
@@ -186,7 +188,7 @@ T.screens = T.screens || {};
         h('div.stats',
           stat('Supplier', data.supplierOf(s), `${T.num(s.LeadTime) || 0} days lead time`),
           stat('Unit cost', c.unit === null ? '—' : T.formatMoney(c.unit, 4, s.Currency || data.base), val('UnitCost') !== null ? 'Entered' : (c.brk ? 'Price break ' + T.breakText(c.brk, s.Currency || data.base) : '')),
-          stat('Landed per unit', c.landed === null ? '—' : T.formatMoney(c.landed, 4, 'GBP'), 'GBP, with any import duty'),
+          stat('Landed per unit', c.landed === null ? '—' : T.formatMoney(c.landed, 4, 'GBP'), 'GBP, with any import duty and VAT you can’t reclaim'),
           stat('Total', c.total === null ? '—' : T.formatMoney(c.total, 2, 'GBP'), atFirst !== null && c.total !== null && atFirst - c.total > 0.005 ? `Saves ${T.formatMoney(atFirst - c.total, 2, 'GBP')} against the first break` : null),
           stat('Due', T.formatDate(c.delivery))));
     },

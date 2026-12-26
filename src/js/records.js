@@ -78,6 +78,7 @@ window.T = window.T || {};
           data.values = cfg.values && cfg.values.length ? await store.readValues(cfg.values) : {};
           data.base = (await store.readValues(['ReportingCurrency'])).ReportingCurrency || 'GBP';   // money without a currency of its own
           data.currencies = [...new Set([data.base, ...((data.Fx && data.Fx.rows) || []).map(r => r.Currency).filter(Boolean)])];
+          if (cfg.loadMore) await cfg.loadMore(store, data);
           if (cfg.prepare) cfg.prepare(data);
         }
 

@@ -468,9 +468,21 @@ window.T = window.T || {};
     { k: 'type', label: 'Type', guess: ['customer type', 'vendor type', 'supplier type', 'type', 'category'], hint: 'Matched to Antic’s customer and supplier types' },
     { k: 'status', label: 'Status', guess: ['status'] },
     { k: 'terms', label: 'Payment terms', guess: ['terms', 'payment terms', 'payment term'], hint: 'e.g. Net 30, Due on receipt' },
-    { k: 'currency', label: 'Currency', guess: ['currency', 'currency code'] }
+    { k: 'currency', label: 'Currency', guess: ['currency', 'currency code'] },
+    { k: 'vat', label: 'VAT registered', guess: ['vat registered', 'vat status', 'vat number', 'vat no', 'vat no.', 'vat registration no', 'vat registration no.', 'vat registration number', 'tax reg no.', 'tax registration number'], hint: 'Yes, No or Overseas; a VAT number counts as Yes' },
+    { k: 'vatRate', label: 'VAT rate', guess: ['vat rate', 'vat %', 'tax rate'], hint: 'Only if it differs from the business’s default' }
   ];
+  /** A VAT status from a file: Yes, No, Overseas, or a VAT number (Yes); null = blank; undefined = not understood */
+  T.importVatStatus = function (v) {
+    const s = text(v).toLowerCase();
+    if (!s) return null;
+    if (/^(overseas|non[- ]?uk|foreign|export|outside)/.test(s)) return 'Overseas';
+    if (/^(no|n|false|not registered|unregistered|none|exempt)$/.test(s)) return 'No';
+    if (/^(yes|y|true|registered)$/.test(s) || /^(gb|xi)?[\s-]*\d[\d\s-]{8,}$/.test(s)) return 'Yes';
+    return undefined;
+  };
   T.loadEntityImportData = async function (store) {
+    await T.ensureVat(store);
     const d = await store.loadTables(['Entities', 'EntityTypes', 'EntityStatus', 'CommercialTerms', 'TermParameters', 'TermTypes', 'EntityContracts', 'Fx']);
     // the term type from its ID (the TermType column is a formula, not yet worked out for a row just added)
     const typeName = new Map(d.TermTypes.rows.map(t => [t.TermTypeID, t.TermType]));
@@ -563,12 +575,19 @@ window.T = window.T || {};
       row.termText = [terms.Payment ? (newTerms.get(terms.Payment) ? `${newTerms.get(terms.Payment).days} days (new term)` : d.termById.get(terms.Payment).Name) : '',
         terms.Currency ? (newTerms.get(terms.Currency) ? `${newTerms.get(terms.Currency).cur} (new term)` : d.termById.get(terms.Currency).Name) : ''].filter(Boolean).join(' · ');
       row.values = { Name: name, Relationship: rel, TypeID: typeId, Status: status };
+      // VAT status and rate (blank cells leave them alone)
+      const vat = T.importVatStatus(get(rec, 'vat')), rateRaw = get(rec, 'vatRate');
+      if (vat === undefined) msgs.push(`VAT registered “${text(get(rec, 'vat'))}”: use Yes, No, Overseas or a VAT number`);
+      else if (vat) row.values.VATRegistered = vat;
+      if (filled(rateRaw)) { const r = importPct(rateRaw); if (r === null || r < 0 || r > 1) msgs.push(`VAT rate “${text(rateRaw)}” is not a percentage`); else row.values.VATRate = r; }
       if (msgs.length) { row.action = 'error'; out.push(row); continue; }
       if (existing) {
         row.id = existing.EntityID;
         const changes = {};
         if (typeId && !same(existing.TypeID, typeId)) changes.TypeID = typeId;
         if (status && !same(existing.Status, status)) changes.Status = status;
+        if (row.values.VATRegistered && T.vatStatus(existing.VATRegistered) !== row.values.VATRegistered) changes.VATRegistered = row.values.VATRegistered;
+        if (row.values.VATRate !== undefined && !same(existing.VATRate, row.values.VATRate)) changes.VATRate = row.values.VATRate;
         if (existing.Name !== name) changes.Name = name;   // same name, different spacing or capitals
         // a term replaces the entity's term of the same type
         const links = d.linksByEntity.get(existing.EntityID) || [];

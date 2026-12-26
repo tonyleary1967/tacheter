@@ -34,9 +34,20 @@ window.T = window.T || {};
     },
     {
       title: 'General', items: [
-        { ref: 'ReportingCurrency', label: 'Reporting currency', kind: 'currency', help: 'The default for new customers, suppliers, products and reports. Amounts stay in the currency they were entered in; reports convert them.' },
-        { ref: 'VatRate', label: 'VAT rate', kind: 'pct' }
+        { ref: 'ReportingCurrency', label: 'Reporting currency', kind: 'currency', help: 'The default for new customers, suppliers, products and reports. Amounts stay in the currency they were entered in; reports convert them.' }
       ]
+    },
+    {
+      title: 'VAT', items: [
+        { ref: 'VatRegistered', label: 'Business is VAT registered', kind: 'yesno', optional: true, dflt: 'YES',
+          help: 'Registered: VAT is charged on sales, reclaimed on costs and paid over each quarter. Not registered: no VAT on sales, and VAT that suppliers charge becomes part of the cost.' },
+        { ref: 'VatRegisteredFrom', label: 'Registered from', kind: 'date', optional: true, blankOk: true,
+          help: 'Only for a business that registers during the plan (choose Yes above): before this date it counts as not registered. Leave blank if it’s registered throughout.' },
+        { ref: 'VatRate', label: 'Default VAT rate', kind: 'pct', help: 'Used wherever a customer, supplier or overhead has no rate of its own' },
+        { ref: 'VatThreshold', label: 'Registration threshold', kind: 'money', optional: true, dflt: 90000,
+          help: 'Reports warns when an unregistered business’s sales in 12 months pass this (£90,000 in the UK since April 2024)' }
+      ],
+      help: 'Each customer and supplier can have its own VAT status and rate on Customers and suppliers. The seller’s registration decides: a customer who isn’t registered is still charged VAT.'
     }
   ];
 
@@ -69,7 +80,9 @@ window.T = window.T || {};
     ...T.ADJUSTERS.map(x => ({ ref: x.ref, label: x.label, kind: x.kind, group: 'Adjusters' })),
     { ref: 'MarketingSpendPct', label: 'Marketing spend (% of revenue)', kind: 'pct', group: 'Business parameters' },
     { ref: 'OPENING_BANK', label: 'Opening bank', kind: 'money', group: 'Business parameters' },
-    { ref: 'VatRate', label: 'VAT rate (sales and product cost)', kind: 'pct', group: 'Business parameters' },
+    { ref: 'VatRegistered', label: 'Business is VAT registered', kind: 'yesno', group: 'Business parameters', dflt: 'YES' },
+    { ref: 'VatRegisteredFrom', label: 'VAT registered from', kind: 'date', group: 'Business parameters' },
+    { ref: 'VatRate', label: 'Default VAT rate', kind: 'pct', group: 'Business parameters' },
     { ref: 'Factor_OnDelivery', label: 'Factored on delivery', kind: 'pct', group: 'Business parameters' },
     { ref: 'Factor_OnSettlement', label: 'Factored on settlement', kind: 'pct', group: 'Business parameters' },
     { ref: '_NIEmployer', label: 'Employer NI threshold (weekly)', kind: 'money', group: 'Payroll settings' },
@@ -299,12 +312,116 @@ window.T = window.T || {};
   /** An element source's cost per unit in GBP: net (CostQ1 × rate), duty (from the supplier's Import duty term on
    *  `date`) and landed = net + duty, as ElementSources[LandedQ1GBP] works it out. The most expensive landed cost
    *  sets the element's cost. rateOf(currency) = AppliedFx rate to GBP; terms = T.termResolver(...) or null.
-   *  unit: a cost per unit in the source's currency to use instead of break 1 (a price break, or a purchase's own cost). */
-  T.landedCost = function (s, rateOf, terms, date, unit) {
+   *  unit: a cost per unit in the source's currency to use instead of break 1 (a price break, or a purchase's own cost).
+   *  vat: T.vatRules(...): adds the VAT that can't be reclaimed (the supplier's, or import VAT on goods plus duty). */
+  T.landedCost = function (s, rateOf, terms, date, unit, vat) {
     const net = (T.num(unit ?? s.CostQ1) || 0) * rateOf(s.Currency);
     const du = terms && s.SupplierID ? terms.duty(s.SupplierID, date) : null;
     const duty = du ? net * (du.pct || 0) + (du.perUnit || 0) : 0;
-    return { net, duty, landed: net + duty, term: du };
+    const tax = vat ? net * vat.bought(s.SupplierID, date).cost + (net + duty) * vat.importVat(s.SupplierID, date) : 0;
+    return { net, duty, vat: tax, landed: net + duty + tax, term: du };
+  };
+
+  // ---------- VAT (docs/vat-proposal.md) ----------
+  T.VAT_COLUMNS = ['VATRegistered', 'VATRate'];   // on Entities; blank = Yes, and the business's default rate
+  T.VAT_STATUSES = [['Yes', 'Yes'], ['No', 'No'], ['Overseas', 'Overseas (no UK VAT)']];
+  T.VAT_NAMES = ['VatRegistered', 'VatRegisteredFrom', 'VatThreshold'];
+  /** A cell or case value as registered or not: blank counts as Yes (workbooks from before the setting) */
+  T.vatYes = v => !['no', 'n', 'false', '0'].includes(String(v ?? '').trim().toLowerCase());
+  T.vatStatus = v => { const s = String(v ?? '').trim().toLowerCase(); return /^(over|non.?uk|foreign)/.test(s) ? 'Overseas' : T.vatYes(s) ? 'Yes' : 'No'; };
+  /**
+   * The VAT rules: the seller's registration decides whether there's any VAT.
+   * values: { VatRegistered, VatRegisteredFrom, VatRate }; entities: Entities rows (VATRegistered, VATRate).
+   *   us(date)                  is the business registered on the date?
+   *   sale(customerId, date)    the rate on our invoice: 0 if we aren't registered; else the customer's rate, else the
+   *                             default (an overseas customer: 0, unless they have a rate). Their own status changes nothing else.
+   *   bought(partyId, date, own) what whoever charges us adds: { charged, vat (reclaimed), cost (part of our cost) }.
+   *                             0 if they aren't registered; else own (an overhead's rate) → their rate → the default.
+   *   income(partyId, date, own) our own charge entered as Other income, in the same shape
+   *   importVat(supplierId, date) the rate of import VAT that's a real cost: goods from overseas while we aren't registered
+   */
+  T.vatRules = function (values, entities) {
+    const v = values || {}, num = x => (x === null || x === undefined || x === '' ? null : T.num(x));
+    const rate = num(v.VatRate) || 0, registered = T.vatYes(v.VatRegistered), from = num(v.VatRegisteredFrom) || 0;
+    const byId = new Map((entities || []).map(e => [e.EntityID, { status: T.vatStatus(e.VATRegistered), rate: num(e.VATRate) }]));
+    const UNKNOWN = { status: 'Yes', rate: null };
+    const of = id => byId.get(id) || UNKNOWN;
+    const us = date => registered && (!from || (date !== null && date !== undefined && date >= from));
+    const split = (charged, date) => (us(date) ? { charged, vat: charged, cost: 0 } : { charged, vat: 0, cost: charged });
+    return {
+      us, rate, status: id => of(id).status, rateOf: id => of(id).rate ?? rate,
+      sale(id, date) { if (!us(date)) return 0; const e = of(id); return e.rate ?? (e.status === 'Overseas' ? 0 : rate); },
+      bought(id, date, own) { const e = of(id); return split(e.status === 'Yes' ? num(own) ?? e.rate ?? rate : 0, date); },
+      income(id, date, own) { const r = us(date) ? num(own) ?? this.sale(id, date) : 0; return { charged: r, vat: r, cost: 0 }; },
+      importVat(id, date) { const e = of(id); return e.status === 'Overseas' && !us(date) ? e.rate ?? rate : 0; }
+    };
+  };
+  /** Adds the VAT settings (named cells on the Dashboard) and the Entities columns to a workbook that lacks them.
+   *  Blank or YES = registered, so nothing changes until someone changes it. Safe to call often. */
+  T.ensureVat = async function (store) {
+    const run = T.unguarded || (fn => fn());   // set-up, like ensureTable: allowed whatever the user's role
+    try { await store.ensureColumns('Entities', T.VAT_COLUMNS); } catch (e) { /* no Entities table, or view only */ }
+    try { await store.readValues(T.VAT_NAMES); return; } catch (e) { /* Excel: a name is missing */ }
+    try {
+      await run(async () => {
+        const at = (c, r) => `'Model Parameters Dashboard'!${c}${r}`;
+        // the three rows under the VAT rate and marketing spend, or further down if something's there
+        let top = null;
+        for (const r of [43, 64, 84]) {
+          const refs = [0, 1, 2].flatMap(i => [at('B', r + i), at('D', r + i)]);
+          const got = await store.readValues(refs);
+          if (refs.every(k => got[k] === '' || got[k] === null || got[k] === undefined)) { top = r; break; }
+        }
+        if (top === null) return;
+        const s = 'Model Parameters Dashboard', look = { sz: 9, fc: '#393939', fill: '#F4F7FB' };
+        const line = (i, label, value, nf, note) => [Object.assign({ s, a: 'B' + (top + i), v: label }, look),
+          Object.assign({ s, a: 'D' + (top + i), v: value }, look, nf ? { nf } : {}), Object.assign({ s, a: 'F' + (top + i), v: note }, look)];
+        await store.writeCells([...line(0, 'VAT Registered', 'YES', null, 'YES or NO: whether the business is registered for VAT'),
+          ...line(1, 'VAT Registered From', '', 'dd/mm/yyyy', 'Only if the business registers during the plan'),
+          ...line(2, 'VAT Registration Threshold', 90000, '#,##0', 'Sales in 12 months at which an unregistered business must register')]);
+        await store.ensureNames(Object.fromEntries(T.VAT_NAMES.map((nm, i) => [nm, `='${s}'!$D$${top + i}`])));
+      });
+    } catch (e) { console.warn('VAT settings not added', e); }   // the model then treats the business as registered
+  };
+  /** Product cost formulas this workbook has an older version of (Products, ProductElements, ElementSources): [] when up to date */
+  T.costFormulaGaps = async function (store) {
+    const specs = T.TEMPLATE ? T.TEMPLATE.tables.filter(t => ['Products', 'ProductElements', 'ElementSources'].includes(t.name)) : [];
+    return specs.length && store.inspectTables ? (await store.inspectTables(specs)).filter(r => r.gaps.length || (r.missingCols || []).length) : [];
+  };
+  T.updateCostFormulas = async function (store, found) {
+    await T.ensureTermTables(store);   // the import duty columns read DefaultTerms
+    await T.ensureVat(store);          // the landed cost reads the VAT settings
+    for (const r of found) if ((r.missingCols || []).length) await store.ensureColumns(r.name, r.missingCols, r.calcCols);
+    const failed = [];
+    for (const r of found) failed.push(...((await store.repairTable(r.name, { formulas: r.gaps })) || []));
+    if (failed.length) throw new Error(failed.join('; '));
+  };
+  /** The VAT settings as { VatRate, VatRegistered, VatRegisteredFrom, VatThreshold }; any the workbook lacks take their default */
+  T.readVat = async function (store) {
+    const out = { VatRate: 0, VatRegistered: 'YES', VatRegisteredFrom: null, VatThreshold: 90000 };
+    const names = Object.keys(out);
+    const take = r => { for (const k of Object.keys(r)) if (r[k] !== null && r[k] !== undefined && r[k] !== '') out[k] = r[k]; };
+    try { take(await store.readValues(names)); }
+    catch (e) { for (const nm of names) { try { take(await store.readValues([nm])); } catch (e2) { /* keep the default */ } } }
+    return out;
+  };
+  /**
+   * Must an unregistered business register? Sales (the Ledger's Revenue rows, in GBP) in any 12 months over the threshold.
+   * rows: one scenario, version and case. Returns null, or { month (month start), sales, from (when registration takes effect) }.
+   * Registration takes effect on the first of the second month after the month the threshold is passed.
+   */
+  T.vatThresholdCheck = function (rows, values) {
+    const limit = T.num(values.VatThreshold) ?? 90000, vat = T.vatRules(values, []);
+    if (!(limit > 0)) return null;
+    const by = new Map();
+    for (const r of rows) if (r.Section === 'Revenue' && r.Period && r.Amount) by.set(r.Period, (by.get(r.Period) || 0) + Number(r.Amount));
+    for (const m of [...by.keys()].sort((a, b) => a - b)) {
+      const start = T.addMonths(m, -11);
+      let sales = 0; for (const [p, a] of by) if (p >= start && p <= m) sales += a;
+      const from = T.addMonths(m, 2);
+      if (sales > limit) return vat.us(from) ? null : { month: m, sales, from };
+    }
+    return null;
   };
 
   /** Parameters the workbook reads by name (Entities[Currency] and Entities[PaymentDays] use TERMVALUE),

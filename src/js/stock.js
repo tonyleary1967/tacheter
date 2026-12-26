@@ -226,7 +226,7 @@ window.T = window.T || {};
     const qty = num(p.Qty) || 0;
     const brk = src ? T.breakFor(ctx.breaks.get(src.SourceID), qty) : null;
     const unit = num(p.UnitCost) ?? (brk ? brk.Cost : null);
-    const landed = src && unit !== null ? T.landedCost(src, ctx.rateOf, ctx.terms, num(p.OrderDate), unit).landed : null;
+    const landed = src && unit !== null ? T.landedCost(src, ctx.rateOf, ctx.terms, num(p.OrderDate), unit, ctx.vat).landed : null;
     const delivery = num(p.DeliveryDate) ?? (num(p.OrderDate) !== null ? num(p.OrderDate) + (src ? num(src.LeadTime) || 0 : 0) : null);
     return { src, brk, unit, landed, total: landed === null ? null : landed * qty, delivery };
   };

@@ -64,7 +64,9 @@ window.T = window.T || {};
     }
     const rows = [], warnings = [], counts = {};
     const planStart = n(v._PlanStart), planEnd = n(v.Plan_End);
-    const vatRate = n(v.VatRate);
+    // VAT (docs/vat-proposal.md): the seller's registration decides. sale() = the rate on our own invoices; bought() = the rate
+    // a supplier (or a customer charging us) adds, split into what we reclaim (vat) and what becomes part of the cost (cost)
+    const vat = T.vatRules(v, tb.Entities.rows);
     const SP = n(v.SP_Adjust), CP = n(v.CP_Adjust), OOC = n(v.OOC_Adjust), MKT = n(v.Mktg_Adjust);
     const fd = n(v.Factor_OnDelivery), fs = n(v.Factor_OnSettlement);
     const factoring = fd + fs > 0;
@@ -157,7 +159,8 @@ window.T = window.T || {};
     //   kind: 'Customer' or 'Supplier' (rebates: the base is sales or purchases, × pct),
     //         'Royalty' (the base is already the royalty), 'Marketing' (the base is net sales, × pct)
     const periodic = new Map();
-    function rebateBase(rb, kind, b, month, amount, partyId, extra) {
+    //   vr: the VAT rates on it, { vat (on the return), cost (can't be reclaimed) }
+    function rebateBase(rb, kind, b, month, amount, partyId, extra, vr) {
       if (!amount) return;
       const key = [kind, b.Scenario, b.Version || '', partyId, b.Currency, rb.term.TermID].join('|');
       const cust = kind === 'Customer' || kind === 'Marketing';
@@ -165,11 +168,14 @@ window.T = window.T || {};
         base: Object.assign({ Scenario: b.Scenario, Version: b.Version, Source: kind === 'Royalty' ? 'Royalty' : kind === 'Marketing' ? 'Marketing' : 'Rebate', SourceID: partyId,
           Customer: cust ? b.Customer : null, CustomerType: cust ? b.CustomerType : null, Supplier: cust ? null : b.Supplier, Currency: b.Currency, Term: rb.term.Name }, extra || {}) });
       const g = periodic.get(key), m = T.monthStart(month);
-      g.months.set(m, (g.months.get(m) || 0) + amount);
+      const x = g.months.get(m) || { a: 0, vat: 0, cost: 0 };
+      x.a += amount; x.vat += amount * (vr ? vr.vat : 0); x.cost += amount * (vr ? vr.cost : 0);
+      g.months.set(m, x);
     }
 
     /**
-     * A purchase from a supplier: the cost (amt, in the supplier's currency, input VAT on top) owed from `period` and
+     * A purchase from a supplier: the cost (amt, in the supplier's currency, before VAT; VAT that can't be reclaimed is
+     * added to the cost) owed from `period` and
      * paid on their terms - deposit (from the order date od), payment term from the invoice date inv (end of month,
      * creditor delay, days late), settlement discount and late payment interest (plans) - and counted towards their rebate.
      * section/line: 'Cost of sales'/'Product cost' for an order's own purchase, 'Stock'/'Stock purchases' into stock.
@@ -180,22 +186,23 @@ window.T = window.T || {};
       const paid = (sp_ ? T.payDate(inv, sp_) : inv + p.days) + n(v._CreditorDelay) + sLate;
       const sup = { Supplier: p.supplier, Currency: p.cur };
       const row = x => add(Object.assign({}, b, sup, { Section: section, Line: line }, x));
+      const vb = vat.bought(p.supplierId, period), net = 1 + vb.cost, all = 1 + vb.vat + vb.cost;   // our cost, and what's paid, per £1 before VAT
       // supplier deposit (every scenario): part paid around the order date, the rest on their terms
       const dps = terms && p.supplierId && amt > 0 ? terms.deposit(p.supplierId, od) : null;
       const dS = dps && n(dps.pct) > 0 ? Math.min(1, n(dps.pct)) : 0, rS = 1 - dS;
-      if (dS) row({ Period: period, CashPeriod: od + n(dps.days), Cash: -amt * (1 + vatRate) * dS, Balance: 'Creditors', Term: dps.term.Name });
+      if (dS) row({ Period: period, CashPeriod: od + n(dps.days), Cash: -amt * all * dS, Balance: 'Creditors', Term: dps.term.Name });
       // supplier settlement discount (plans): the share paid early, less the discount (finance income)
       const ss = live && p.supplierId && amt > 0 && rS > 0 ? terms.settlement(p.supplierId, od) : null;
       const early = ss && ss.pct && ss.takeUp ? Math.min(paid, inv + n(ss.days)) : null;
-      row(Object.assign({ Period: period, Amount: -amt, VAT: -amt * vatRate, CashPeriod: early === null ? paid : early,
-        Cash: -amt * (1 + vatRate) * rS * (early === null ? 1 : ss.takeUp), Balance: 'Creditors' }, extra || {}));
+      row(Object.assign({ Period: period, Amount: -amt * net, VAT: -amt * vb.vat, CashPeriod: early === null ? paid : early,
+        Cash: -amt * all * rS * (early === null ? 1 : ss.takeUp), Balance: 'Creditors' }, extra || {}));
       if (early !== null) {
         const X = amt * rS * ss.takeUp * n(ss.pct);
-        if (ss.takeUp < 1) row({ Period: period, CashPeriod: paid, Cash: -amt * (1 + vatRate) * rS * (1 - ss.takeUp), Balance: 'Creditors' });
-        add(Object.assign({}, b, sup, { Section: 'Finance', Line: 'Settlement discounts received', Period: early, Amount: X, VAT: X * vatRate, CashPeriod: early, Cash: X * (1 + vatRate), Balance: 'Creditors', Term: ss.term.Name }));
+        if (ss.takeUp < 1) row({ Period: period, CashPeriod: paid, Cash: -amt * all * rS * (1 - ss.takeUp), Balance: 'Creditors' });
+        add(Object.assign({}, b, sup, { Section: 'Finance', Line: 'Settlement discounts received', Period: early, Amount: X * net, VAT: X * vb.vat, CashPeriod: early, Cash: X * all, Balance: 'Creditors', Term: ss.term.Name }));
       }
       // late payment interest to the supplier (plans): on what's paid late, for the days late
-      const lateBase = amt * (1 + vatRate) * rS * (early === null ? 1 : 1 - ss.takeUp);
+      const lateBase = amt * all * rS * (early === null ? 1 : 1 - ss.takeUp);
       if (live && sl && n(sl.rate) && sLate && lateBase > 0) {
         const I = lateBase * n(sl.rate) * sLate / 365;
         add(Object.assign({}, b, sup, { Section: 'Finance', Line: 'Late payment interest', Period: paid, Amount: -I, CashPeriod: paid, Cash: -I, Balance: 'Bank', Term: sl.term.Name }));
@@ -203,7 +210,7 @@ window.T = window.T || {};
       // supplier rebate on purchases
       if (live && p.supplierId) {
         const rb = terms.rebate(p.supplierId, od);
-        if (rb && rb.pct) rebateBase(rb, 'Supplier', Object.assign({}, b, sup, { Customer: null, CustomerType: null, Product: null, SKU: null, Status: null, SourceID: p.supplierId }), period, amt, p.supplierId);
+        if (rb && rb.pct) rebateBase(rb, 'Supplier', Object.assign({}, b, sup, { Customer: null, CustomerType: null, Product: null, SKU: null, Status: null, SourceID: p.supplierId }), period, amt, p.supplierId, null, vb);
       }
     }
 
@@ -226,7 +233,8 @@ window.T = window.T || {};
       const unit = blankV(p.UnitCost) ? unitAt(s, q) : n(p.UnitCost);
       const sup = entById.get(s.SupplierID) || {};
       const du = terms && s.SupplierID ? terms.duty(s.SupplierID, n(p.OrderDate)) : null;
-      return { s, q, unit, od: n(p.OrderDate), delivery: n(p.DeliveryDate) || n(p.OrderDate) + n(s.LeadTime), du,
+      const delivery = n(p.DeliveryDate) || n(p.OrderDate) + n(s.LeadTime);
+      return { s, q, unit, od: n(p.OrderDate), delivery, du, vatCost: vat.bought(s.SupplierID, delivery).cost, importVat: vat.importVat(s.SupplierID, delivery),
         part: { supplierId: s.SupplierID || null, supplier: sup.Name || s.Supplier || null, cur: curOf(s.Currency), days: n(sup.PaymentDays) } };
     };
     // a case can switch stock buying off in the plans (CaseValues "Stock|Rules" / "Stock|Purchases" = 0), to compare
@@ -239,7 +247,7 @@ window.T = window.T || {};
       let worst = 0;
       for (const s of elementSources.get(el) || []) {
         if (s.Status !== 'Active') continue;
-        const c = T.landedCost(s, rateOf, terms, date, unitAt(s, 0)).landed;
+        const c = T.landedCost(s, rateOf, terms, date, unitAt(s, 0), vat).landed;
         if (c > worst) worst = c;
       }
       return worst;
@@ -269,10 +277,11 @@ window.T = window.T || {};
       pools.set(key, m);
       return m;
     };
-    /** a purchased lot's cost per unit in GBP: net × rate × the cost adjustment (plans), plus import duty */
+    /** a purchased lot's cost per unit in GBP: net × rate × the cost adjustment (plans), plus import duty and any VAT that can't be reclaimed */
     function lotUnit(pi, sc) {
       const net = pi.unit * rateOf(pi.s.Currency) * (adjusted(sc) ? 1 + CP : 1);
-      return net * (1 + (pi.du ? n(pi.du.pct) : 0)) + (pi.du ? n(pi.du.perUnit) : 0);
+      const landed = net * (1 + (pi.du ? n(pi.du.pct) : 0)) + (pi.du ? n(pi.du.perUnit) : 0);
+      return landed * (1 + pi.importVat) + net * pi.vatCost;
     }
 
     // ---------- stock rules (step 3): replenishment, planned at each build for Budget and Forecast ----------
@@ -310,7 +319,7 @@ window.T = window.T || {};
     };
     const lossOn = n(v.StockLossPct) > 0 || ruleRows.some(r => n(r.LossPct) > 0);
     const monthEnds = T.monthsBetween(planStart, planEnd).map(m => T.addMonths(m, 1) - 1);
-    const landedAt = (s, q, d) => T.landedCost(s, rateOf, terms, d, unitAt(s, q)).landed;
+    const landedAt = (s, q, d) => T.landedCost(s, rateOf, terms, d, unitAt(s, q), vat).landed;
     const moqOf = s => { const b = (breaks.get(s.SourceID) || [])[0]; return b ? n(b.MinQty) : 0; };
     const planned = [];   // replenishment purchases the rules plan: StockPurchases-like rows, Status Planned
     const planSeq = { n: 0 };
@@ -592,9 +601,11 @@ window.T = window.T || {};
           Currency: curOf(o.Currency) };
         Object.assign(base, familyOf(o['Product ID']) || { Family: o['Product Ordered'] || null });
         // Sales, invoiced on shipment (at the list value; a trade discount from the terms is its own line)
-        const gross = Vn * (1 + vatRate);
-        add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: sh, Amount: V, VAT: V * vatRate, Balance: 'Debtors', Cash: 0, Quantity: n(o.Quantity) * (o.Type === 'Return' ? -1 : 1) }));
-        if (D) add(Object.assign({}, base, { Section: 'Revenue', Line: 'Trade discounts', Period: sh, Amount: -D, VAT: -D * vatRate, Balance: 'Debtors', Cash: 0, Term: dt.term.Name }));
+        const vs = vat.sale(cust, sh);   // the VAT rate on this invoice (0 when we aren't registered)
+        const vc = vat.bought(cust, sh);   // the VAT the customer adds when they charge us (fees, marketing contributions)
+        const gross = Vn * (1 + vs);
+        add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: sh, Amount: V, VAT: V * vs, Balance: 'Debtors', Cash: 0, Quantity: n(o.Quantity) * (o.Type === 'Return' ? -1 : 1) }));
+        if (D) add(Object.assign({}, base, { Section: 'Revenue', Line: 'Trade discounts', Period: sh, Amount: -D, VAT: -D * vs, Balance: 'Debtors', Cash: 0, Term: dt.term.Name }));
         // Deposit (every scenario, like the payment term): part of the order, with its VAT, paid around the order date
         const dp = terms && Vn > 0 ? terms.deposit(cust, od) : null;
         const depShare = dp && n(dp.pct) > 0 ? Math.min(1, n(dp.pct)) : 0;
@@ -618,7 +629,7 @@ window.T = window.T || {};
           const share = sd.takeUp, X = Vn * restShare * share * n(sd.pct);
           add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: early, CashPeriod: early, Cash: rest * share, Balance: 'Debtors' }));
           if (share < 1) add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: settle, CashPeriod: settle, Cash: rest * (1 - share), Balance: 'Debtors' }));
-          add(Object.assign({}, base, { Section: 'Finance', Line: 'Settlement discounts', Period: early, Amount: -X, VAT: -X * vatRate, CashPeriod: early, Cash: -X * (1 + vatRate), Balance: 'Debtors', Term: sd.term.Name }));
+          add(Object.assign({}, base, { Section: 'Finance', Line: 'Settlement discounts', Period: early, Amount: -X, VAT: -X * vs, CashPeriod: early, Cash: -X * (1 + vs), Balance: 'Debtors', Term: sd.term.Name }));
           atSettle = rest * (1 - share);
         } else {
           add(Object.assign({}, base, { Section: 'Revenue', Line: 'Sales', Period: settle, CashPeriod: settle, Cash: rest, Balance: 'Debtors' }));
@@ -630,21 +641,23 @@ window.T = window.T || {};
           add(Object.assign({}, base, { Section: 'Finance', Line: 'Late payment interest', Period: settle, Amount: I, CashPeriod: settle, Cash: I, Balance: 'Bank', Term: lp.term.Name }));
         }
         // Returns: credited when the return window closes, deducted from what the customer pays
-        if (R) add(Object.assign({}, base, { Section: 'Revenue', Line: 'Returns', Period: retBy, Amount: -R, VAT: -R * vatRate, CashPeriod: Math.max(settle, retBy), Cash: -R * (1 + vatRate), Balance: 'Debtors', Term: rt ? rt.term.Name : null }));
-        // Customer unit fees: deducted from what the customer pays
-        if (F) add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Customer fees', Period: sh, Amount: -F, CashPeriod: settle, Cash: -F, Balance: 'Debtors', Term: null }));
-        for (const { ft, amt } of fts) add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Customer fees', Period: sh, Amount: -amt, CashPeriod: settle, Cash: -amt, Balance: 'Debtors', Term: ft.term.Name }));
+        if (R) add(Object.assign({}, base, { Section: 'Revenue', Line: 'Returns', Period: retBy, Amount: -R, VAT: -R * vs, CashPeriod: Math.max(settle, retBy), Cash: -R * (1 + vs), Balance: 'Debtors', Term: rt ? rt.term.Name : null }));
+        // Customer unit fees: the customer's charge to us (with their VAT), deducted from what the customer pays
+        const feeRow = (amt, term) => add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Customer fees', Period: sh, Amount: -amt * (1 + vc.cost), VAT: -amt * vc.vat,
+          CashPeriod: settle, Cash: -amt * (1 + vc.vat + vc.cost), Balance: 'Debtors', Term: term }));
+        if (F) feeRow(F, null);
+        for (const { ft, amt } of fts) feeRow(amt, ft.term.Name);
         // Customer rebate: collected here, worked out per period below (net sales = invoiced less returns)
         if (liveTerms) {
           const rb = terms.rebate(cust, od);
-          if (rb && rb.pct) rebateBase(rb, 'Customer', base, sh, Vn - R, cust);
+          if (rb && rb.pct) rebateBase(rb, 'Customer', base, sh, Vn - R, cust, null, { vat: vs, cost: 0 });
           // marketing contribution: a share of net sales, paid to the customer after each period
           const mc = terms.marketing(cust, od);
-          if (mc && mc.pct) rebateBase(mc, 'Marketing', base, sh, Vn - R, cust);
+          if (mc && mc.pct) rebateBase(mc, 'Marketing', base, sh, Vn - R, cust, null, vc);
           // royalties to licensors on this product (unless the order has its own licence fee)
           if (!L) for (const ry of terms.royalties([o['Product ID'], skuOf.get(o['Product ID']), o['Product Ordered']], od)) {
             const amt = ry.pct ? (Vn - R) * ry.pct : qty * n(ry.perUnit) * sign;
-            if (amt) rebateBase(ry, 'Royalty', Object.assign({}, base, { Supplier: (entById.get(ry.entityId) || {}).Name || ry.entityId }), sh, amt, ry.entityId);
+            if (amt) rebateBase(ry, 'Royalty', Object.assign({}, base, { Supplier: (entById.get(ry.entityId) || {}).Name || ry.entityId }), sh, amt, ry.entityId, null, vat.bought(ry.entityId, sh));
           }
         }
         // Product cost, when the order ships. What stock covers (allocated above, oldest lots first) is cost of sales at
@@ -671,15 +684,21 @@ window.T = window.T || {};
             // import duty (every scenario): the supplier's Import duty term, a % of the cost in GBP (scaled like the cost)
             // plus a charge per element unit, paid to customs in GBP; the supplier is paid the net cost above
             const du = terms && p.supplierId ? terms.duty(p.supplierId, od) : null;
+            let duty = 0;
             if (du && (du.pct || du.perUnit)) {
-              const duty = (p.gbp * cp * n(du.pct) + p.qty * n(du.perUnit)) * sign;
+              duty = (p.gbp * cp * n(du.pct) + p.qty * n(du.perUnit)) * sign;
               if (duty) add(Object.assign({}, base, { Supplier: p.supplier }, { Section: 'Cost of sales', Line: 'Import duty', Account: 'Customs', Period: sh, Amount: -duty,
                 CashPeriod: inv + n(du.days), Cash: -duty, Balance: 'Creditors', Currency: 'GBP', Term: du.term.Name }));
             }
+            // import VAT that can't be reclaimed (an overseas supplier while we aren't registered): on the goods plus duty, paid to customs
+            const iv = vat.importVat(p.supplierId, sh) * (p.gbp * cp * sign + duty);
+            if (iv) add(Object.assign({}, base, { Supplier: p.supplier }, { Section: 'Cost of sales', Line: 'Import duty', Account: 'Customs (import VAT)', Period: sh, Amount: -iv,
+              CashPeriod: inv + (du ? n(du.days) : 0), Cash: -iv, Balance: 'Creditors', Currency: 'GBP' }));
           }
-        } else if (C) add(Object.assign({}, base, { Section: 'Cost of sales', Line: accountFor(null).line, Account: accountFor(null).account, Supply: 'Bought for order', Period: sh, Amount: -C, VAT: -C * vatRate, CashPeriod: paySupp, Cash: -C * (1 + vatRate), Balance: 'Creditors' }));
-        // Licence fees: paid to the licensor after the creditor delay
-        if (L) add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Licence fees', Period: sh, Amount: -L, CashPeriod: sh + n(v._CreditorDelay), Cash: -L, Balance: 'Creditors' }));
+        } else if (C) add(Object.assign({}, base, { Section: 'Cost of sales', Line: accountFor(null).line, Account: accountFor(null).account, Supply: 'Bought for order', Period: sh, Amount: -C * (1 + vat.bought(null, sh).cost), VAT: -C * vat.bought(null, sh).vat, CashPeriod: paySupp, Cash: -C * (1 + vat.bought(null, sh).charged), Balance: 'Creditors' }));
+        // Licence fees: paid to the licensor after the creditor delay (an order doesn't name its licensor, so the default VAT applies)
+        const vl = vat.bought(null, sh);
+        if (L) add(Object.assign({}, base, { Section: 'Cost of sales', Line: 'Licence fees', Period: sh, Amount: -L * (1 + vl.cost), VAT: -L * vl.vat, CashPeriod: sh + n(v._CreditorDelay), Cash: -L * (1 + vl.charged), Balance: 'Creditors' }));
       }
     }
 
@@ -696,14 +715,23 @@ window.T = window.T || {};
         // Saving: against buying the same units at the first price break
         bookSupplier(b, pi.part, X, pi.od, pi.delivery, pi.delivery, 'Stock', 'Stock purchases', adjusted(sc) && !!terms, { Saving: (unitAt(pi.s, 0) - pi.unit) * pi.q * cpS });
         // into stock: Quantity = the units bought
-        add(Object.assign({}, b, { Supplier: pi.part.supplier, Currency: pi.part.cur, Section: 'Stock', Line: 'Stock purchases', Period: pi.delivery, Amount: X, Cash: 0, Balance: 'Stock', Quantity: pi.q }));
+        add(Object.assign({}, b, { Supplier: pi.part.supplier, Currency: pi.part.cur, Section: 'Stock', Line: 'Stock purchases', Period: pi.delivery, Amount: X * (1 + pi.vatCost), Cash: 0, Balance: 'Stock', Quantity: pi.q }));
+        let dutyIn = 0;
         if (pi.du && (pi.du.pct || pi.du.perUnit)) {
           const D = X * rateOf(pi.s.Currency) * n(pi.du.pct) + pi.q * n(pi.du.perUnit);
+          dutyIn = D;
           if (D) {
             const d = Object.assign({}, b, { Supplier: pi.part.supplier, Currency: 'GBP', Section: 'Stock', Line: 'Import duty', Period: pi.delivery, Term: pi.du.term.Name, Quantity: null });
             add(Object.assign({}, d, { Account: 'Customs', Amount: -D, CashPeriod: pi.delivery + n(pi.du.days), Cash: -D, Balance: 'Creditors' }));
             add(Object.assign({}, d, { Amount: D, Cash: 0, Balance: 'Stock' }));
           }
+        }
+        // import VAT that can't be reclaimed is part of the stock's cost too
+        const IV = pi.importVat * (X * rateOf(pi.s.Currency) + dutyIn);
+        if (IV) {
+          const d = Object.assign({}, b, { Supplier: pi.part.supplier, Currency: 'GBP', Section: 'Stock', Line: 'Import duty', Period: pi.delivery, Quantity: null });
+          add(Object.assign({}, d, { Account: 'Customs (import VAT)', Amount: -IV, CashPeriod: pi.delivery + (pi.du ? n(pi.du.days) : 0), Cash: -IV, Balance: 'Creditors' }));
+          add(Object.assign({}, d, { Amount: IV, Cash: 0, Balance: 'Stock' }));
         }
       }
     }
@@ -734,15 +762,17 @@ window.T = window.T || {};
           per.get(i).push([m, amt]);
         }
         for (const [i, list] of per) {
-          const total = list.reduce((s, x) => s + x[1], 0);
+          const total = list.reduce((s, x) => s + x[1].a, 0);
           if (total <= 0 || (g.rb.threshold && total < g.rb.threshold)) continue;
           const payOn = T.addMonths(anchor, (i + 1) * g.rb.months) - 1 + n(g.rb.days);   // last day of the period + days
-          for (const [m, amt] of list) {
-            if (g.kind === 'Royalty') { add(Object.assign({}, g.base, { Section: 'Cost of sales', Line: 'Royalties', Period: m, Amount: -amt, CashPeriod: payOn, Cash: -amt, Balance: 'Creditors' })); continue; }
-            const r = amt * n(g.rb.pct);
-            if (g.kind === 'Marketing') add(Object.assign({}, g.base, { Section: 'Overheads', Line: 'Marketing contributions', Account: 'Marketing contributions', Period: m, Amount: -r, CashPeriod: payOn, Cash: -r, Balance: 'Creditors' }));
-            else if (g.kind === 'Customer') add(Object.assign({}, g.base, { Section: 'Revenue', Line: 'Rebates', Period: m, Amount: -r, VAT: -r * vatRate, CashPeriod: payOn, Cash: -r * (1 + vatRate), Balance: 'Debtors' }));
-            else add(Object.assign({}, g.base, { Section: 'Cost of sales', Line: 'Supplier rebates', Period: m, Amount: r, VAT: r * vatRate, CashPeriod: payOn, Cash: r * (1 + vatRate), Balance: 'Creditors' }));
+          for (const [m, x] of list) {
+            const k = g.kind === 'Royalty' ? 1 : n(g.rb.pct);
+            const cost = (x.a + x.cost) * k, tax = x.vat * k;   // what we bear (with VAT that can't be reclaimed), and the VAT on the return
+            const sums = sg => ({ Period: m, Amount: sg * cost, VAT: sg * tax, CashPeriod: payOn, Cash: sg * (cost + tax) });
+            if (g.kind === 'Royalty') add(Object.assign({}, g.base, { Section: 'Cost of sales', Line: 'Royalties', Balance: 'Creditors' }, sums(-1)));
+            else if (g.kind === 'Marketing') add(Object.assign({}, g.base, { Section: 'Overheads', Line: 'Marketing contributions', Account: 'Marketing contributions', Balance: 'Creditors' }, sums(-1)));
+            else if (g.kind === 'Customer') add(Object.assign({}, g.base, { Section: 'Revenue', Line: 'Rebates', Balance: 'Debtors' }, sums(-1)));
+            else add(Object.assign({}, g.base, { Section: 'Cost of sales', Line: 'Supplier rebates', Balance: 'Creditors' }, sums(1)));
           }
         }
       }
@@ -755,8 +785,8 @@ window.T = window.T || {};
       for (const r of rows) if (r.Section === 'Revenue' && r.Amount) { const k = `${r.Scenario}|${r.Version || ''}|${r.Period}|${r.Currency}`; rev.set(k, (rev.get(k) || 0) + r.Amount); }
       for (const [k, total] of rev) {
         const [sc, ver, p, cur] = k.split('|');
-        const amt = total * mktPct * (adjusted(sc) ? 1 + MKT : 1);
-        add({ Scenario: sc, Version: ver, Source: 'Marketing', SourceID: 'MarketingSpend', Section: 'Overheads', Line: 'ADVERTISING_PROMOTION', Account: 'Marketing (share of revenue)', Period: +p, Amount: -amt, VAT: -amt * vatRate, CashPeriod: +p, Cash: -amt * (1 + vatRate), Balance: 'Bank', Currency: cur });
+        const amt = total * mktPct * (adjusted(sc) ? 1 + MKT : 1), vm = vat.bought(null, +p);
+        add({ Scenario: sc, Version: ver, Source: 'Marketing', SourceID: 'MarketingSpend', Section: 'Overheads', Line: 'ADVERTISING_PROMOTION', Account: 'Marketing (share of revenue)', Period: +p, Amount: -amt * (1 + vm.cost), VAT: -amt * vm.vat, CashPeriod: +p, Cash: -amt * (1 + vm.charged), Balance: 'Bank', Currency: cur });
       }
     }
 
@@ -775,7 +805,10 @@ window.T = window.T || {};
       const group = grp.Name || acc.Group || '';
       let amount = n(o.Amount);   // in the overhead's own currency
       if (adjusted(o.Scenario)) amount *= (1 + OOC) * (isMarketing(grp, group) ? 1 + MKT : 1);
-      const vat = amount * n(o.VatRate);
+      // VAT: the line's own rate, else the supplier's, else the business's; none from a supplier who isn't registered.
+      // Other income is our own charge, so there our registration decides.
+      const income = section === 'Other income';
+      const vatOn = d => (income ? vat.income(o.SupplierID, d, o.VatRate) : vat.bought(o.SupplierID, d, o.VatRate));
       // paid after the overhead's own pay days, or its supplier's payment term on the date, or the creditor delay
       const ownDays = o.PayDays !== null && o.PayDays !== '' && o.PayDays !== undefined;
       const paidOn = d => {
@@ -787,12 +820,12 @@ window.T = window.T || {};
       };
       const step = stepOf(o.Frequency);
       const dates = step ? T.occurrences(o.StartDate, n(o.EndDate) || planEnd, step) : [n(o.StartDate)];
-      dates.forEach((d, i) => add({
+      dates.forEach((d, i) => { const vo = vatOn(d); add({
         Scenario: o.Scenario, Version: o.Version, Source: 'Overhead', SourceID: dates.length > 1 ? `${o.OverheadID}/${i + 1}` : o.OverheadID,
         Section: section === 'Other income' ? 'Other income' : section, Line: group, Account: acc.Name,
-        Period: d, Amount: -amount, VAT: -vat, CashPeriod: paidOn(d), Cash: -(amount + vat), Balance: 'Creditors',
+        Period: d, Amount: -amount * (1 + vo.cost), VAT: -amount * vo.vat, CashPeriod: paidOn(d), Cash: -amount * (1 + vo.charged), Balance: 'Creditors',
         Supplier: o.SupplierID ? entName.get(o.SupplierID) : null, Currency: o.Currency
-      }));
+      }); });
     }
 
     // ================================================================== payroll (paid in the month)
@@ -837,7 +870,7 @@ window.T = window.T || {};
     }
 
     // ================================================================== VAT returns (calendar quarters, paid 1 month 7 days after the quarter)
-    if (vatRate || rows.some(r => r.VAT)) {
+    if (rows.some(r => r.VAT)) {
       const due = new Map();   // scenario|version|quarterEnd -> VAT owed
       for (const r of rows) {
         if (!r.VAT) continue;

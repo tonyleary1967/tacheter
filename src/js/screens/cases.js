@@ -39,9 +39,10 @@ T.screens = T.screens || {};
     }
     return { params: out, base };
   };
-  const show = (p, v) => (v === null || v === undefined || v === '' ? '—' : p.kind === 'pct' ? T.formatPct(v, 2) : p.kind === 'money' ? T.formatMoney(v) : p.kind === 'days' ? `${v} days` : String(v));
-  const toInput = (p, v) => (v === null || v === undefined || v === '' ? '' : p.kind === 'pct' ? String(+(Number(v) * 100).toFixed(6)) : String(v));
-  const fromInput = (p, s) => { const x = T.num(s); return x === null ? null : p.kind === 'pct' ? +(x / 100).toFixed(8) : x; };
+  const show = (p, v) => (v === null || v === undefined || v === '' ? '—' : p.kind === 'pct' ? T.formatPct(v, 2) : p.kind === 'money' ? T.formatMoney(v) : p.kind === 'days' ? `${v} days` : p.kind === 'yesno' ? (T.vatYes(v) ? 'Yes' : 'No') : p.kind === 'date' ? T.formatDate(v) : String(v));
+  // a case's value is always a number: a yes/no is 1 or 0, a date its serial
+  const toInput = (p, v) => (v === null || v === undefined || v === '' ? '' : p.kind === 'yesno' ? (T.vatYes(v) ? '1' : '0') : p.kind === 'date' ? T.serialToIso(v) : p.kind === 'pct' ? String(+(Number(v) * 100).toFixed(6)) : String(v));
+  const fromInput = (p, s) => { if (p.kind === 'date') return T.isoToSerial(s); const x = T.num(s); return x === null ? null : p.kind === 'pct' ? +(x / 100).toFixed(8) : x; };
 
   T.screens.cases = {
     async mount(root, store) {
@@ -50,7 +51,8 @@ T.screens = T.screens || {};
       async function load() {
         await T.ensureCaseTables(store);
         data = await store.loadTables(['Cases', 'CaseValues']);
-        base = await store.readValues(T.CASE_PARAMS.map(p => p.ref));
+        await T.ensureVat(store);
+        base = Object.assign(await store.readValues(T.CASE_PARAMS.map(p => p.ref).filter(r => !T.VAT_NAMES.includes(r))), await T.readVat(store));
         let tt = {};
         for (const n of ['CommercialTerms', 'TermParameters', 'TermTypes']) { try { Object.assign(tt, await store.loadTables([n])); } catch (e) { /* older workbook */ } }
         const tp = T.termCaseParams(tt);
@@ -108,7 +110,7 @@ T.screens = T.screens || {};
         const used = new Set(draft.values.map(v => v.ref));
         const groups = new Map();
         for (const p of caseParams) if (!used.has(p.ref)) { if (!groups.has(p.group)) groups.set(p.group, []); groups.get(p.group).push(p); }
-        const picker = h('select', { 'aria-label': 'Parameter to change', onchange: ev => { if (ev.target.value) { draft.values.push({ ref: ev.target.value, text: toInput(param(ev.target.value), base[ev.target.value]) }); validate(); renderDetail(); } } },
+        const picker = h('select', { 'aria-label': 'Parameter to change', onchange: ev => { if (ev.target.value) { draft.values.push({ ref: ev.target.value, text: param(ev.target.value).kind === 'yesno' ? (T.vatYes(base[ev.target.value]) ? '0' : '1') : toInput(param(ev.target.value), base[ev.target.value]) }); validate(); renderDetail(); } } },
           h('option', { value: '' }, groups.size ? 'Change a parameter…' : 'All parameters are in this case'),
           [...groups].map(([g, ps]) => h('optgroup', { label: g }, ps.map(p => h('option', { value: p.ref }, p.label)))));
 
@@ -136,8 +138,10 @@ T.screens = T.screens || {};
                   h('span', p.label),
                   h('div.input-wrap' + (p.kind === 'money' ? '.prefix' : ''),
                     p.kind === 'money' ? h('span.affix', '£') : null,
-                    h('input', { value: v.text, inputmode: 'decimal', 'data-k': 'v' + i, 'aria-label': p.label, oninput: ev => { v.text = ev.target.value; changed(); } }),
-                    p.kind !== 'money' ? h('span.affix', SUFFIX[p.kind]) : null),
+                    p.kind === 'yesno' ? h('select', { 'data-k': 'v' + i, 'aria-label': p.label, onchange: ev => { v.text = ev.target.value; changed(); } },
+                      [['1', 'Yes'], ['0', 'No']].map(([x, l]) => h('option', { value: x, selected: v.text === x }, l)))
+                    : h('input', { value: v.text, type: p.kind === 'date' ? 'date' : 'text', inputmode: p.kind === 'date' ? null : 'decimal', 'data-k': 'v' + i, 'aria-label': p.label, oninput: ev => { v.text = ev.target.value; changed(); } }),
+                    p.kind !== 'money' && SUFFIX[p.kind] !== undefined ? h('span.affix', SUFFIX[p.kind]) : null),
                   h('span.muted', show(p, base[v.ref])),
                   h('button.icon', { 'aria-label': 'Remove ' + p.label, title: 'Remove', onclick: () => { draft.values.splice(i, 1); validate(); renderDetail(); } }, '×'),
                   h('span.field-error.cv-err', { 'data-e': 'v' + i }));
@@ -163,6 +167,7 @@ T.screens = T.screens || {};
         else if (data.Cases.rows.some(c => c.CaseID !== draft.CaseID && String(c.Name).trim().toLowerCase() === name.toLowerCase())) errors.Name = 'Already used';
         draft.values.forEach((v, i) => {
           const p = param(v.ref), x = T.num(v.text);
+          if (p.kind === 'date') { if (!v.text || T.isoToSerial(v.text) === null) errors['v' + i] = 'Enter a date'; return; }
           if (String(v.text).trim() === '' || x === null) errors['v' + i] = 'Enter a number';
           else if (p.kind === 'days' && (!Number.isInteger(x) || x < 0)) errors['v' + i] = 'Whole days, 0 or more';
         });

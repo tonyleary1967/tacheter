@@ -22,6 +22,7 @@ T.screens = T.screens || {};
     tables: ['Overheads', 'Accounts', 'Entities', 'Fx'],
     values: ['VatRate', '_PlanStart', 'Plan_End', '_CreditorDelay'],
     searchPlaceholder: 'Search description, account or supplier',
+    async loadMore(store, data) { data.vat = T.vatRules(await T.readVat(store), data.Entities.rows); },
     prepare(data) {
       data.accountById = T.byKey(data.Accounts.rows, 'AccountID');
       data.suppliers = data.Entities.rows.filter(e => e.Relationship === 'Supplier').sort((a, b) => String(a.Name).localeCompare(b.Name));
@@ -41,7 +42,7 @@ T.screens = T.screens || {};
       badge: `${r.Scenario} ${T.formatMoney(r.Amount, 0, r.Currency || data.base)}`, badgeClass: r.Scenario === 'Actual' ? 'customer' : 'type'
     }),
     countNote: (rows, data) => { const curs = [...new Set(rows.map(r => r.Currency || data.base))]; return curs.length > 1 ? 'in ' + curs.join(', ') : 'total ' + T.formatMoney(rows.reduce((s, r) => s + (Number(r.Amount) || 0), 0), 0, curs[0]) + ' per occurrence'; },
-    defaults: (data, f) => ({ Scenario: f.scenario || 'Budget', Frequency: 'Monthly', Currency: data.base, VatRate: data.values.VatRate, StartDate: data.values._PlanStart || null }),
+    defaults: (data, f) => ({ Scenario: f.scenario || 'Budget', Frequency: 'Monthly', Currency: data.base, StartDate: data.values._PlanStart || null }),
     sections: [
       { title: 'Cost', keys: ['Description', 'AccountID', 'SupplierID', 'Amount', 'VatRate', 'Currency'] },
       { title: 'When', keys: ['Scenario', 'Version', 'Frequency', 'StartDate', 'EndDate', 'PayDays'] }
@@ -53,7 +54,10 @@ T.screens = T.screens || {};
       { k: 'SupplierID', label: 'Supplier', kind: 'select', blank: 'None', rerender: true, options: data => data.suppliers.map(s => [s.EntityID, s.Name]), hint: 'Optional. Choosing one fills in its currency.',
         onChange: (d, data) => { const s = data.supplierById.get(d.SupplierID); if (s && s.Currency) d.Currency = String(s.Currency); } },
       { k: 'Amount', label: 'Amount (net of VAT)', kind: 'money', currencyKey: 'Currency', required: true, hint: 'Per occurrence. A negative amount is a refund or credit.' },
-      { k: 'VatRate', label: 'VAT rate', kind: 'pct', min: 0, max: 100 },
+      { k: 'VatRate', label: 'VAT rate', kind: 'pct', min: 0, max: 100,
+        hint: (d, data) => { const st = data.vat.status(d.SupplierID), s = data.supplierById.get(d.SupplierID);
+          return s && st !== 'Yes' ? `${s.Name} ${st === 'No' ? 'isn’t VAT registered' : 'is overseas'}, so no VAT is charged whatever the rate here`
+            : `Blank uses ${s ? 'the supplier’s' : 'the business’s'} rate, ${T.formatPct(data.vat.rateOf(d.SupplierID), 1)}. Enter 0 for costs without VAT, such as insurance or bank charges.`; } },
       { k: 'Currency', label: 'Currency', kind: 'select', required: true, rerender: true, options: data => data.currencies.map(c => [c, c]), hint: 'Kept as entered; reports convert it' },
       { k: 'Scenario', label: 'Scenario', kind: 'select', required: true, options: () => SCENARIOS.map(s => [s, s]) },
       { k: 'Version', label: 'Version', kind: 'datalist', options: data => data.versions.map(v => [v]), hint: 'Optional, e.g. FC Q3-26' },
@@ -73,14 +77,16 @@ T.screens = T.screens || {};
       if (amount === null || start === null || !d.Frequency) return null;
       const end = val('EndDate') ?? data.values.Plan_End;
       const times = T.occurrences(start, end, T.FREQ_STEP[d.Frequency]);
-      const vat = val('VatRate') || 0;
+      const income = (data.accountById.get(d.AccountID) || {}).Section === 'Other income';
+      let tax = 0, lost = 0;   // VAT over all the occurrences, and how much of it can't be reclaimed
+      for (const t of times) { const x = income ? data.vat.income(d.SupplierID, t, val('VatRate')) : data.vat.bought(d.SupplierID, t, val('VatRate')); tax += amount * x.charged; lost += amount * x.cost; }
       const stat = (label, value, note) => h('div.stat', h('span.stat-label', label), h('span.stat-value', value), note ? h('span.hint', note) : null);
       return h('section.card',
         h('h3', 'Total'),
         h('div.stats',
           stat('Occurrences', String(times.length), times.length ? `${T.formatDate(times[0])} – ${T.formatDate(times[times.length - 1])}` : 'None before the end date'),
           stat('Net cost', T.formatMoney(amount * times.length, 2, d.Currency || data.base)),
-          stat('VAT', T.formatMoney(amount * times.length * vat, 2, d.Currency || data.base)),
+          stat('VAT', T.formatMoney(tax, 2, d.Currency || data.base), !tax ? 'None charged' : lost ? (Math.abs(lost - tax) < 0.005 ? 'Can’t be reclaimed, so part of the cost' : `${T.formatMoney(lost, 2, d.Currency || data.base)} of it can’t be reclaimed`) : income ? 'Owed to HMRC' : 'Reclaimed'),
           stat('Monthly average', T.formatMoney(d.Frequency === 'Lump sum' ? amount : amount / T.FREQ_STEP[d.Frequency], 2, d.Currency || data.base))));
     },
     onDuplicate: copy => { copy.Description = copy.Description ? copy.Description + ' (copy)' : ''; }

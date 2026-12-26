@@ -50,6 +50,7 @@ T.screens = T.screens || {};
         data.statuses = data.TxStatus.rows.map(r => r.Status).filter(Boolean);
         data.currencies = [...new Set([data.base, ...data.Fx.rows.map(r => r.Currency).filter(Boolean)])];
         data.elementTypes = data.ElementTypes.rows.map(r => r.Type).filter(Boolean);
+        data.vat = T.vatRules(await T.readVat(store), data.Entities.rows);   // VAT that can't be reclaimed is part of the cost
         // contract terms: a supplier's Import duty adds to its sources' cost (as ElementSources[LandedQ1GBP] does)
         data.today = T.dateToSerial(new Date());
         data.terms = null;
@@ -76,7 +77,7 @@ T.screens = T.screens || {};
         return b ? b.Cost : T.num(s.CostQ1);
       }
       /** a source's net, duty and landed cost per unit in GBP at its first break (the supplier's Import duty term valid today) */
-      const landed = s => T.landedCost(s, rate, data.terms, data.today, unitOf(s) ?? 0);
+      const landed = s => T.landedCost(s, rate, data.terms, data.today, unitOf(s) ?? 0, data.vat);
       const costGBP = s => landed(s).landed;
       /** a source's break 1 landed cost in the product's currency (blank = reporting currency), at the current rates */
       const costIn = (s, cur) => costGBP(s) / rate(cur || data.base);
@@ -645,9 +646,10 @@ T.screens = T.screens || {};
         if (unitOf(s) === null) return '';
         const c = landed(s), gbp = v => T.formatMoney(v, 4, 'GBP');
         const fx = s.Currency && s.Currency !== 'GBP' ? ` at ${rate(s.Currency).toFixed(4)}` : '';
-        if (!c.term || !c.duty) return fx ? `= ${gbp(c.net)} in GBP${fx}` : '';
+        const tax = c.vat ? ` + ${data.vat.status(s.SupplierID) === 'Overseas' ? 'import VAT' : 'VAT'} ${gbp(c.vat)}` : '';
+        if (!c.term || !c.duty) return tax ? `Landed ${gbp(c.landed)}: net ${gbp(c.net)}${fx}${tax}` : fx ? `= ${gbp(c.net)} in GBP${fx}` : '';
         const what = [c.term.pct ? `${+(c.term.pct * 100).toFixed(2)}%` : null, c.term.perUnit ? `${gbp(c.term.perUnit)}/unit` : null].filter(Boolean).join(' + ');
-        return `Landed ${gbp(c.landed)}: net ${gbp(c.net)}${fx} + duty ${what}`;
+        return `Landed ${gbp(c.landed)}: net ${gbp(c.net)}${fx} + duty ${what}${tax}`;
       };
 
       /** While typing: keep the GBP hints and the "used for cost" marker current without re-rendering */
@@ -912,18 +914,15 @@ T.screens = T.screens || {};
       renderMaster(); renderDetail();
       // workbooks from before variants or import duty still have the old cost formulas: offer to update them (as Workbook set-up would)
       try {
-        const specs = T.TEMPLATE ? T.TEMPLATE.tables.filter(t => ['Products', 'ProductElements', 'ElementSources'].includes(t.name)) : [];
-        const found = specs.length && store.inspectTables ? (await store.inspectTables(specs)).filter(r => r.gaps.length || (r.missingCols || []).length) : [];
-        if (found.length) {
-          const why = found.some(r => r.name !== 'Products') ? 'from before import duty, so a supplier’s import duty isn’t part of product cost yet' : 'from before variants, so variants would cost only their own elements';
+        const found = await T.costFormulaGaps(store);
+        // only the VAT part is missing: it makes no difference while the business is registered
+        const vatOnly = found.length === 1 && found[0].name === 'ElementSources' && !(found[0].missingCols || []).length && found[0].gaps.every(g => g.n === 'LandedQ1GBP');
+        if (found.length && !(vatOnly && data.vat.us(data.today))) {
+          const why = vatOnly ? 'from before the VAT settings, so VAT the business can’t reclaim isn’t part of product cost yet' : found.some(r => r.name !== 'Products') ? 'from before import duty, so a supplier’s import duty isn’t part of product cost yet' : 'from before variants, so variants would cost only their own elements';
           const box = h('div.notice.small', { 'data-write': '' }, `This workbook’s product cost calculation is ${why}. `,
             h('button.link', { onclick: async () => {
               try {
-                await T.ensureTermTables(store);   // the import duty columns read DefaultTerms
-                for (const r of found) if ((r.missingCols || []).length) await store.ensureColumns(r.name, r.missingCols, r.calcCols);
-                const failed = [];
-                for (const r of found) failed.push(...((await store.repairTable(r.name, { formulas: r.gaps })) || []));
-                if (failed.length) throw new Error(failed.join('; '));
+                await T.updateCostFormulas(store, found);
                 T.toast('Product cost calculation updated'); box.remove(); await load(); renderList();
               } catch (e) { T.toast('Couldn’t update it: ' + (e.message || e), 'bad'); }
             } }, 'Update it now'));

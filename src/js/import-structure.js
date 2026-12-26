@@ -230,6 +230,7 @@ window.T = window.T || {};
       d.terms = T.termResolver(tt);
     } catch (e) { d.terms = null; }
     d.base = (await store.readValues(['ReportingCurrency'])).ReportingCurrency || 'GBP';
+    d.vat = T.vatRules(await T.readVat(store), d.Entities.rows);
     return T.prepareStructureData(d);
   };
   /** Indexes for the plan (also used by the worked examples, which pass the tables directly) */
@@ -783,7 +784,7 @@ window.T = window.T || {};
         return pl ? Object.assign({}, s, { Currency: pl.currency, LeadTime: pl.lead, Status: pl.status, _breaks: pl.breaks || breaksOld.get(s.SourceID) }) : Object.assign({}, s, { _breaks: breaksOld.get(s.SourceID) });
       }).concat([...srcPlan.values()].filter(x => x.isNew && !x.failed).map(x => ({ SourceID: x.id, ElementID: x.elementId, SupplierID: x.supplierId, Currency: x.currency, LeadTime: x.lead, Status: x.status, _breaks: x.breaks })));
       for (const s of all) { if (!plannedSources.has(s.ElementID)) plannedSources.set(s.ElementID, []); plannedSources.get(s.ElementID).push(s); }
-      const landedGBP = s => { const b = (s._breaks || [])[0]; return T.landedCost(s, d.rate, d.terms, d.today, b ? b.Cost : 0).landed; };
+      const landedGBP = s => { const b = (s._breaks || [])[0]; return T.landedCost(s, d.rate, d.terms, d.today, b ? b.Cost : 0, d.vat).landed; };
       const payDays = id => T.num((supById.get(id) || {}).PaymentDays) || 0;
       const out = [];
       for (const pid of touched) {

@@ -21,6 +21,7 @@ T.screens = T.screens || {};
     await T.ensureCaseTables(store);
     await T.ensureTermTables(store);
     try { await T.ensureStockTables(store); } catch (e) { console.warn('Stock tables not added', e); }
+    await T.ensureVat(store);
     await step('Reading orders and products…');
     const tables = await store.loadTables(INPUT_TABLES);
     // contract terms (live) and stock: older workbooks may lack some of these tables
@@ -28,6 +29,7 @@ T.screens = T.screens || {};
     for (const n of TERM_TABLES) { try { Object.assign(tables, await store.loadTables([n])); } catch (e) { /* not there */ } }
     await step('Reading parameters…');
     const values = await store.readValues(PARAMS);
+    Object.assign(values, await T.readVat(store));   // the VAT settings (older workbooks: registered)
     // the planned stock loss (a name on the Stock sheet, so older workbooks may lack it)
     if (T.readStockLoss) { const loss = await T.readStockLoss(store); values[T.STOCK_LOSS_NAME] = loss || 0; }
     return { tables, values };
@@ -181,6 +183,9 @@ T.screens = T.screens || {};
         const low = bal.reduce((a, b) => (b.Bank < a.Bank ? b : a), bal[0]);
         const last = bal[bal.length - 1];
         const unbalanced = bal.filter(b => Math.abs(b.check) > 0.05);
+        // an unregistered business whose sales pass the VAT threshold (in GBP)
+        const cvals = cv ? cv.values : v, toGBP = T.fxFactor(T.fxRates(inputs.tables.AppliedFx.rows), cur, 'GBP', cur);
+        const over = T.vatThresholdCheck(pick.map(r => ({ Section: r.Section, Period: r.Period, Amount: (Number(r.Amount) || 0) * toGBP })), cvals);
         const stat = (label, value, note, bad) => h('div.stat', h('span.stat-label', label), h('span.stat-value' + (bad ? '.neg' : ''), value), note ? h('span.hint', note) : null);
         const pct = (a, b) => (b ? T.formatPct(a / b) : '—');
         const heading = `${caseName !== T.BASE_CASE ? caseName + ' · ' : ''}${scenario}${version ? ' · ' + version : ''}: ${T.formatDate(months[0]).slice(3)} to ${T.formatDate(monthEnds[monthEnds.length - 1]).slice(3)}, in ${cur}`;
@@ -205,6 +210,8 @@ T.screens = T.screens || {};
               stat('Lowest bank', T.formatMoney(low.Bank, 0), 'end of ' + T.formatDate(low.month).slice(3), low.Bank < 0),
               stat('Funding needed', T.formatMoney(Math.max(0, -low.Bank), 0), low.Bank < 0 ? 'to keep the bank above zero' : 'none'),
               bal.some(b => Math.abs(b.Stock) > 0.5) ? stat('Closing stock', T.formatMoney(Math.abs(last.Stock) < 0.5 ? 0 : last.Stock, 0), `at cost; highest ${T.formatMoney(Math.max(...bal.map(b => b.Stock)), 0)}`) : null)),
+          over ? h('div.notice.small', `VAT: sales in the 12 months to ${T.formatDate(over.month).slice(3)} are ${T.formatMoney(over.sales, 0, 'GBP')}, over the ${T.formatMoney(T.num(cvals.VatThreshold) ?? 90000, 0, 'GBP')} registration threshold, but the business isn’t VAT registered then. It would have to be registered from ${T.formatDate(over.from)}. `,
+            h('button.link', { onclick: () => T.go('parameters') }, 'Set the VAT registration')) : '',
           h('p.small' + (unbalanced.length ? '.status.bad' : '.muted'),
             unbalanced.length ? `Balance sheet check failed in ${unbalanced.length} months (first: ${T.formatDate(unbalanced[0].month)}, difference ${T.formatMoney(unbalanced[0].check)}).`
               : 'Balance sheet check: assets less liabilities equal opening bank' + (bal.some(b => b.OpeningStock) ? ' and stock' : '') + ', capital and retained profit in every month.')));

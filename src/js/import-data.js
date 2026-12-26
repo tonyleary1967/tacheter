@@ -617,7 +617,7 @@ window.T = window.T || {};
     const group = (s, v) => `${s}|${norm(v)}`;
     const key = (s, v, a, sup, desc, f, start) => [s, norm(v), a, sup || '', norm(desc), f, start].join('|');
     const match = nthMatcher(d.Overheads.rows, o => key(o.Scenario, o.Version, o.AccountID, o.SupplierID, o.Description, o.Frequency, T.num(o.StartDate)));
-    const vatDefault = filled(fixed.Vat) ? importPct(String(fixed.Vat) + '%') : T.num(d.values.VatRate);
+    const vatDefault = filled(fixed.Vat) ? importPct(String(fixed.Vat) + '%') : null;
     for (const rec of records) {
       const base = newRow(rec), r = reader(rec, base, def, d, fmt);
       const an = r.text('account', 120);
@@ -638,7 +638,7 @@ window.T = window.T || {};
         const old = match(key(scenario, version, acc.AccountID, sup && sup.EntityID, desc, freq, start));
         if (old) { updateRow(row, 'Overheads', old, { Amount: amount, EndDate: end, VatRate: vat, Currency: cur, PayDays: payDays }); return; }
         row.ops.push(addOp('Overheads', { OverheadID: nextId('Overheads', T.IDS.overhead), Scenario: scenario, Version: version, AccountID: acc.AccountID, SupplierID: sup ? sup.EntityID : null, Description: desc, Frequency: freq,
-          StartDate: start, EndDate: end, Amount: amount, VatRate: vat ?? vatDefault ?? 0, Currency: cur || d.base, PayDays: payDays }));
+          StartDate: start, EndDate: end, Amount: amount, VatRate: vat ?? vatDefault, Currency: cur || d.base, PayDays: payDays }));
       };
       if (months.length) {
         for (const [col, start] of months) {
@@ -675,10 +675,10 @@ window.T = window.T || {};
     label: 'Overheads', area: 'overheads', one: 'overhead', many: 'overheads', fields: OVERHEAD_FIELDS, check: checkOverheads,
     tables: ['Overheads', 'Accounts', 'Entities', 'EntityTypes', 'EntityContracts', 'CommercialTerms', 'TermTypes'], values: ['VatRate', '_PlanStart'],
     hint: 'Operating costs, one line per cost; or a budget with a line per account and a column per month (Jan 2027, Feb 2027…). QuickBooks Online: Reports › Transaction Detail by Account (or Budget Overview), then Export to Excel. Costs are positive; credits and refunds are negative. A line is matched to the one in Antic with the same scenario, version, account, supplier, description, frequency and start date.',
-    fresh: d => ({ fixed: { Scenario: '', Version: '', Frequency: 'Lump sum', Vat: T.num(d.values.VatRate) !== null ? String(+(T.num(d.values.VatRate) * 100).toFixed(4)) : '' }, createSuppliers: false, newSupplierType: firstSupplierType(d), replace: false, aliases: { account: {}, supplier: {} } }),
+    fresh: d => ({ fixed: { Scenario: '', Version: '', Frequency: 'Lump sum', Vat: '' }, createSuppliers: false, newSupplierType: firstSupplierType(d), replace: false, aliases: { account: {}, supplier: {} } }),
     choices: (def, d, c) => [scenarioChoice(def), versionChoice,
       c.months ? null : { k: 'Frequency', label: 'Frequency', opts: FREQS.map(f => [f, f === 'Lump sum' ? 'Once' : f]), hint: 'Where the file gives none' },
-      { k: 'Vat', label: 'VAT rate %', input: true, hint: 'For new overheads where the file gives none' }].concat(supplierChoices(def, d), [replaceChoice('overheads', c)]),
+      { k: 'Vat', label: 'VAT rate %', input: true, placeholder: 'Blank: the supplier’s or business’s', hint: 'For new overheads where the file gives none' }].concat(supplierChoices(def, d), [replaceChoice('overheads', c)]),
     unknownKinds: [accountsKind, SUPPLIERS_KIND], columns: stdColumns('Overhead'),
     exportRows: d => d.Overheads.rows.map(o => [T.accountLabel(d.accountById.get(o.AccountID)) || o.AccountID, o.Description || '', (d.entityById.get(o.SupplierID) || {}).Name || '', T.num(o.Amount) ?? '', T.num(o.StartDate) ?? '', T.num(o.EndDate) ?? '', o.Frequency || '', o.Scenario || '', o.Version || '',
       T.num(o.VatRate) !== null ? `${+(T.num(o.VatRate) * 100).toFixed(4)}%` : '', o.Currency || '', T.num(o.PayDays) ?? ''])

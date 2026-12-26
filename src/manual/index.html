@@ -162,7 +162,7 @@
     <header class="cover">
       <h1>Antic</h1>
       <div class="tagline">Business modelling and forecasting in Excel: user manual</div>
-      <div class="meta">Edition 4.1 · December 2026 · Covers the panel version of 19 December 2026</div>
+      <div class="meta">Edition 4.2 · December 2026 · Covers the panel version of 26 December 2026</div>
     </header>
 
     <div id="print-contents"><h2 style="page-break-before:auto">Contents</h2><ol></ol></div>
@@ -703,7 +703,7 @@
       <table>
         <tr id="import-targets"><th>You can import</th><th>Matched on</th><th>Notes</th></tr>
         <tr><td>Orders</td><td>Source reference (your chosen columns, such as invoice number, plus product)</td><td>Importing the same file again updates those orders instead of adding them twice. Products are found by SKU (from an SKU column, if there is one) or by name.</td></tr>
-        <tr><td>Customers and suppliers</td><td>Relationship and name</td><td>Payment terms such as "Net 45" or "Due on receipt", and currency, become contract terms. Missing terms can be created.</td></tr>
+        <tr><td>Customers and suppliers</td><td>Relationship and name</td><td>Payment terms such as "Net 45" or "Due on receipt", and currency, become contract terms. Missing terms can be created. <i>VAT registered</i> takes Yes, No, Overseas or a VAT number (which counts as Yes); <i>VAT rate</i> is only for those that differ from the default.</td></tr>
         <tr><td>Products</td><td>SKU, if given; otherwise name</td><td>A product matched by SKU can be renamed by the import, and one matched by name can be given an SKU. Margin from a margin column, or from price and cost, or a default. A cost creates one element with one supplier source.</td></tr>
         <tr><td>Product structure</td><td>SKU (then name) for products; element code (then name) for elements; supplier name</td><td>Everything a product’s cost depends on, in one go: suppliers, element types, elements, sources, price breaks, products with their variants, the bill of materials and opening stock. See <a href="#structure-import">Importing whole product structures</a>.</td></tr>
         <tr><td>Accounts structure</td><td>Nominal code, then name</td><td>Accounts, their groups and P&amp;L sections. A QuickBooks chart of accounts works as it is: account types become sections, and bank, asset, liability, equity and income accounts are left out.</td></tr>
@@ -750,7 +750,8 @@
       <p>Operating costs other than payroll and the cost of products: rent, software, professional fees, travel and so on.</p>
       <ul>
         <li><b>Description</b>, <b>Account</b> (from the chart of accounts) and optional <b>Supplier</b>.</li>
-        <li><b>Amount</b> net of VAT, per occurrence. A negative amount is a refund or credit. <b>VAT rate</b> and <b>Currency</b> (choosing a supplier fills in theirs).</li>
+        <li><b>Amount</b> net of VAT, per occurrence. A negative amount is a refund or credit. <b>Currency</b> (choosing a supplier fills in theirs).</li>
+        <li><b>VAT rate</b>: blank uses the supplier's rate, or the business's default. Enter 0 for costs without VAT. See <a href="#vat">VAT</a>.</li>
         <li><b>Scenario</b> and optional <b>Version</b>.</li>
         <li><b>Frequency</b> (Lump sum, Monthly, Quarterly, Annual), the <b>Date</b> and, for repeating costs, <b>Until</b> (blank = to the plan end).</li>
         <li><b>Paid after</b>: days between the cost and its payment.</li>
@@ -778,9 +779,32 @@
         <tr><td>Plan</td><td>Plan start · Plan end · Current report date (not used by the model yet) · Opening bank (in the reporting currency)</td></tr>
         <tr><td>Trading</td><td>Stock loss (planned): a year's share of stock lost in the plans (see <a href="#stock-loss">planned loss</a>) · Marketing spend (% of revenue)</td></tr>
         <tr><td>Cash flow: invoice factoring</td><td>Factored on delivery (the factor's advance when you invoice) · Factored on settlement (the further share when the customer pays). The factor's fee is the rest, shown under the two values. 0 and 0 means no factoring. It applies to every customer and every scenario, except customers with their own Factoring contract term.</td></tr>
-        <tr><td>General</td><td>Reporting currency (the default for new records and for reports; see <a href="#currencies">Currencies</a>) · VAT rate</td></tr>
+        <tr><td>General</td><td>Reporting currency (the default for new records and for reports; see <a href="#currencies">Currencies</a>)</td></tr>
+        <tr><td>VAT</td><td>Business is VAT registered (Yes or No) · Registered from (only if it registers during the plan) · Default VAT rate · Registration threshold. See <a href="#vat">VAT</a>.</td></tr>
       </table>
       <p>The what-if adjustments are on <a href="#adjusters">Adjusters</a>, and the National Insurance thresholds on <a href="#payroll-settings">Payroll settings</a>.</p>
+
+      <h3 id="vat">VAT</h3>
+      <p>The business, and each customer and supplier, may or may not be VAT registered. The rule is that <b>the seller's registration decides whether VAT is charged</b>; the buyer's decides whether it can be reclaimed.</p>
+      <table>
+        <tr><th>Your business</th><th>Supplier</th><th>What the model does</th></tr>
+        <tr><td>Registered</td><td>Registered</td><td>You charge VAT on sales, reclaim the VAT on costs, and pay the difference each quarter. Profit is worked out without VAT.</td></tr>
+        <tr><td>Registered</td><td>Not registered</td><td>You charge VAT on sales. There is no VAT on this cost to reclaim.</td></tr>
+        <tr><td>Not registered</td><td>Registered</td><td>No VAT on sales. The supplier's VAT is part of the cost: product cost, selling prices worked out from a margin, stock value and overheads all include it.</td></tr>
+        <tr><td>Not registered</td><td>Not registered</td><td>No VAT at all.</td></tr>
+      </table>
+      <ul>
+        <li><b>Customers who aren't registered</b> are still charged VAT when you are registered. They just can't reclaim it.</li>
+        <li><b>The rate</b> is the customer's or supplier's own <i>VAT rate</i> (on <a href="#entities">Customers and suppliers</a>), or the <i>Default VAT rate</i> when that is blank. 0% is a rate: use it for zero-rated sales.</li>
+        <li><b>Overheads</b> use their own VAT rate first, then the supplier's, then the default. Enter 0 for costs without VAT, such as insurance or bank charges. A supplier who isn't registered charges none, whatever the rate says.</li>
+        <li><b>Overseas customers</b> are treated as exports, without VAT. If one should be charged VAT, give them a VAT rate.</li>
+        <li><b>Overseas suppliers</b> charge no UK VAT, but goods they send carry import VAT, on the cost plus any <a href="#import-duty">import duty</a>. A registered business declares and reclaims it on the same return, so nothing is shown. If you aren't registered it is a cost, shown in the Import duty line under the account <i>Customs (import VAT)</i>.</li>
+        <li><b>Fees, royalties and marketing contributions</b> carry VAT when the customer or licensor charging them is registered. A licence fee typed on an order uses the default rate.</li>
+        <li><b>Registering part-way</b>: choose Yes and fill in <i>Registered from</i>. Before that date the business counts as not registered. VAT on stock you already hold then isn't reclaimed in the model. The costs and prices on Products use today's position.</li>
+        <li><b>The threshold</b>: if the business isn't registered, Reports warns when sales in any 12 months pass the <i>Registration threshold</i>, and says from when it would have to register. It counts all sales, including any that are exempt.</li>
+        <li><b>What if we registered?</b> On <a href="#parameter-cases">Parameter cases</a>, add <i>Business is VAT registered</i> or <i>VAT registered from</i> to a case. Selling prices stay as they are in the base plan.</li>
+      </ul>
+      <div class="box note"><b class="lbl">Not tax advice</b>This is how the model treats VAT. Ask your accountant about overseas trade, mixed VAT rates, the Flat Rate scheme and fees that customers deduct.</div>
 
       <h3 id="adjusters">Adjusters</h3>
       <p>Adjusters change values that come from elsewhere, to test "what if" without editing your data. One grid shows each adjuster for the <b>Base plan</b> and for every case side by side.</p>
@@ -1053,6 +1077,7 @@
         <tr><td>3.6</td><td>12/12/2026</td><td>Several fees at once: a customer can have any number of Fee terms together, each its own Customer fees line; fees can be limited to products; the customer's own fees replace the default fees.</td></tr>
         <tr><td>3.7</td><td>14/12/2026</td><td>Business parameters split: the what-if adjustments move to the new Adjusters screen (Base plan and every case side by side) and the NI thresholds to Payroll › Payroll settings. Invoice factoring stays a business parameter, with the factor's fee shown; a customer's Factoring term is the exception.</td></tr>
         <tr><td>3.8</td><td>15/12/2026</td><td>Licence: licence codes, the trial period, the notices, and read-only when a licence ends (Administration › Licence).</td></tr>
+        <tr><td>4.2</td><td>26/12/2026</td><td>VAT: whether the business and each customer and supplier is registered, a rate for each, registering part-way through the plan, import VAT, VAT on fees, royalties and marketing contributions, and a warning at the registration threshold.</td></tr>
         <tr><td>4.1</td><td>19/12/2026</td><td>Import data also brings in the accounts structure, commercial terms, customer and supplier terms, default terms, overheads (including budgets with a column per month), payroll, funding and stock purchases, with Import sheets for each. Excel (.xlsx) files can be read directly.</td></tr>
         <tr><td>4.0</td><td>18/12/2026</td><td>Importing whole product structures (elements, sources, price breaks, variants, bill of materials, opening stock) from an import pack, a flat sheet or the Import sheets, with a check, a cost preview and one undo. Elements can have their own Element code.</td></tr>
         <tr><td>3.9</td><td>15/12/2026</td><td>New Antic icon: the pie ant (an ant whose body is a pie chart) replaces the white "A" on the Excel ribbon and in the add-ins list. Reinstall the add-in if Excel still shows the old icon.</td></tr>
